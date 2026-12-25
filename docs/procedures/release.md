@@ -7,10 +7,11 @@ relecture qui la précède : signer un code qu'on n'a pas relu, c'est signer aus
 
 ## 1. Créer la clé de signature (une seule fois)
 
-Sur le poste de la personne qui publie, dans PowerShell (Windows 10 ou 11, OpenSSH est fourni) :
+Sur le poste de la personne qui publie, dans l'invite de commandes `cmd` (Windows 10 ou 11, OpenSSH est
+fourni). Dans PowerShell, remplacer `%USERPROFILE%` par `$HOME` :
 
-```powershell
-ssh-keygen -t ed25519 -C vigilium-release -f "$HOME\.ssh\vigilium-release"
+```bat
+ssh-keygen -t ed25519 -C vigilium-release -f "%USERPROFILE%\.ssh\vigilium-release"
 ```
 
 - Choisir une **phrase secrète longue**, et la ranger dans un gestionnaire de mots de passe.
@@ -20,8 +21,8 @@ ssh-keygen -t ed25519 -C vigilium-release -f "$HOME\.ssh\vigilium-release"
 
 Afficher ensuite la clé **publique** :
 
-```powershell
-Get-Content "$HOME\.ssh\vigilium-release.pub"
+```bat
+type "%USERPROFILE%\.ssh\vigilium-release.pub"
 ```
 
 L'inscrire à la fin de `deploy/signataires-autorises` par une pull request, sous cette forme :
@@ -56,9 +57,12 @@ gardent la configuration des serveurs installés avec cette version.
 
 ```bash
 git switch main && git pull
-git tag -a vX.Y.Z -m "Vigilium vX.Y.Z"
+git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
+
+Étiquette simple, sans `-a` : une étiquette annotée publierait le nom et l'adresse e-mail réglés dans Git. Les notes
+de version viennent de `CHANGELOG.md`, et l'authenticité vient de la signature de la section 5.
 
 GitHub rejoue les contrôles, compile, et crée un **brouillon** dans *Releases*. Il refuse si l'étiquette
 n'est pas sur `main`, si les notes manquent ou si aucune clé n'est inscrite.
@@ -86,10 +90,10 @@ cmp /tmp/version/SHA256SUMS SHA256SUMS && echo identique
 
 ## 5. Signer et publier
 
-Signer le `SHA256SUMS` **reconstruit**, copié sur le poste qui détient la clé, dans PowerShell :
+Signer le `SHA256SUMS` **reconstruit**, copié sur le poste qui détient la clé, dans `cmd` :
 
-```powershell
-ssh-keygen -Y sign -f "$HOME\.ssh\vigilium-release" -n vigilium-release SHA256SUMS
+```bat
+ssh-keygen -Y sign -f "%USERPROFILE%\.ssh\vigilium-release" -n vigilium-release SHA256SUMS
 ```
 
 Ajouter le fichier `SHA256SUMS.sig` obtenu au brouillon (*Edit*, glisser le fichier), puis *Publish
