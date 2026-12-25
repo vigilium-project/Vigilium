@@ -1,0 +1,8 @@
+{
+  "name": "vigilium-parcours",
+  "private": true,
+  "description": "Navigateur piloté par test/e2e.mjs. N'entre pas dans le binaire livré.",
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

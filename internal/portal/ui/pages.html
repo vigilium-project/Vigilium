@@ -1,0 +1,337 @@
+{{define "head"}}<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.}} | Vigilium</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/app.css"></head>{{end}}
+
+{{define "top"}}{{template "head" .Title}}<body><div class="app"><nav aria-label="Menu principal"><div class="brand"><img class="logo" src="/static/logo.svg" alt=""><span>Vigilium</span></div>
+{{if .P.full}}<div class="full">Administrateur complet</div>{{end}}
+{{if .P.connect}}<a href="/access" {{if eq .Nav "access"}}aria-current="page"{{end}}>Mes accès</a>{{end}}
+{{if or .P.sessions .P.audit .P.recordings}}<h6>Contrôle</h6>{{end}}
+{{if .P.sessions}}<a href="/dashboard" {{if eq .Nav "dashboard"}}aria-current="page"{{end}}>Tableau de bord</a>{{end}}
+{{if or .P.sessions .P.recordings}}<a href="/sessions" {{if eq .Nav "sessions"}}aria-current="page"{{end}}>Sessions</a>{{end}}
+{{if or .P.sessions .P.recordings}}<a href="/supervision" {{if eq .Nav "supervision"}}aria-current="page"{{end}}>Supervision</a>{{end}}
+{{if .P.audit}}<a href="/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Journal</a>{{end}}
+{{if or .P.grants .P.users .P.targets}}<h6>Accès</h6>{{end}}
+{{if .P.grants}}<a href="/grants" {{if eq .Nav "grants"}}aria-current="page"{{end}}>Autorisations</a>{{end}}
+{{if .P.users}}<a href="/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>Utilisateurs et groupes</a>{{end}}
+{{if .P.targets}}<a href="/targets" {{if eq .Nav "targets"}}aria-current="page"{{end}}>Cibles et groupes</a>{{end}}
+{{if .P.grants}}<a href="/timeframes" {{if eq .Nav "timeframes"}}aria-current="page"{{end}}>Plages horaires</a>{{end}}
+{{if or .P.roles .P.full}}<h6>Système</h6>{{if .P.roles}}<a href="/roles" {{if eq .Nav "roles"}}aria-current="page"{{end}}>Rôles</a>{{end}}{{if .P.full}}<a href="/maj" {{if eq .Nav "maj"}}aria-current="page"{{end}}>Mise à jour</a>{{end}}{{if .P.full}}<a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>Réglages SMTP</a>{{end}}{{end}}
+<div class="me">{{.Me.Display}}<br><a href="/password">Mot de passe</a> · <a href="/profil">Mes clés</a><form method="post" action="/logout"><button>Se déconnecter</button></form></div></nav>
+<main><header><div><h1>{{.Title}}</h1><p>{{.Sub}}</p></div>{{if eq .Nav "grants"}}{{if eq .Title "Autorisations"}}{{if ge .P.grants 2}}<a class="btn" href="/grants/0">Nouvelle autorisation</a>{{end}}{{end}}{{end}}</header>
+{{if .Alerte}}<div class="flash bad" role="status">{{.Alerte}}</div>{{end}}{{with .Flash}}<div class="flash {{if .Bad}}bad{{end}}" role="status">{{.Text}}</div>{{end}}{{end}}
+
+{{define "end"}}</main></div><script src="/static/idle.js" defer></script></body></html>{{end}}
+
+{{define "once"}}{{if .}}<div class="panel once"><h2>Mot de passe provisoire de {{.Name}}</h2><span class="mono">{{.Password}}</span><p>Il s'affiche une seule fois et expire dans 24 heures. Transmettez-le de vive voix. La personne devra inscrire son TOTP puis changer ce mot de passe.</p></div>{{end}}{{end}}
+
+{{define "chain"}}{{if .At.IsZero}}<b>Vérification</b><span>journal en cours de contrôle</span>{{else if .OK}}<b class="good">Journal intact</b><span>{{.Lines}} lignes, vérifiées à {{.At.Format "15:04"}}</span>{{else}}<b class="wrong">Journal modifié</b><span>contrôle à {{.At.Format "15:04"}}</span>{{end}}{{end}}
+
+{{define "login"}}{{template "head" "Connexion"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/login"><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
+{{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
+<label class="t" for="n">Identifiant</label><input id="n" type="text" name="name" autocomplete="username" autocapitalize="none" maxlength="64" required autofocus>
+<label class="t" for="p">Mot de passe</label><input id="p" type="password" name="password" autocomplete="current-password" required>
+<button class="btn">Continuer</button></form></div></body></html>{{end}}
+
+{{define "totp"}}{{template "head" "Code TOTP"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/totp"><h1>Code à 6 chiffres</h1>
+{{if .QR}}<p class="note">Scannez ce code avec votre application TOTP, puis saisissez le code affiché.</p><img class="qr" src="{{.QR}}" alt="QR code d'inscription TOTP"><p class="note">Saisie manuelle : <span class="mono" id="secret">{{.Secret}}</span></p>{{else}}<p class="note">Ouvrez votre application TOTP.</p>{{end}}
+{{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
+<label class="t" for="c">Code</label><input id="c" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>
+<button class="btn">Valider</button>{{if and .Enroll (not .QR)}}<p class="note"><a href="/totp">Afficher un nouveau QR code</a></p>{{end}}{{if .Cle}}<p class="note">ou</p><button type="button" class="btn s" id="wa-mfa" hidden>Utiliser ma clé de sécurité</button>{{end}}{{if .Courriel}}<p class="note"><a href="/mfa/email">Recevoir un code par e-mail à la place</a></p>{{end}}</form>{{if .Cle}}<div id="wa-err" class="flash bad" role="alert" hidden></div><script src="/static/webauthn.js" defer></script>{{end}}</div></body></html>{{end}}
+
+{{define "mfacourriel"}}{{template "head" "Code par e-mail"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><div class="panel"><h1>Code par e-mail</h1>
+<p class="note">Un code à usage unique vous est envoyé par e-mail. Il est valable quelques minutes et ne sert qu'une fois.</p>
+{{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
+{{if .Sent}}<p class="note">Code envoyé à votre adresse. Saisissez-le ci-dessous.</p>{{end}}
+<form method="post" action="/mfa/email/send"><button class="btn s">{{if .Sent}}Renvoyer un code{{else}}Envoyer le code{{end}}</button></form>
+<form method="post" action="/mfa/email/verify"><label class="t" for="c">Code</label><input id="c" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required{{if .Sent}} autofocus{{end}}>
+<button class="btn">Valider</button></form>{{if .Totp}}<p class="note"><a href="/totp">Utiliser le TOTP à la place</a></p>{{end}}</div></div></body></html>{{end}}
+
+{{/* frais : choix et saisie du facteur frais avant une action sensible. .TOTP et .Email disent quels
+facteurs le compte peut présenter. S'insère dans un formulaire d'action sensible (champ « code », et
+« facteur » quand un choix est possible). */}}
+{{define "frais"}}{{if .Email}}{{if .TOTP}}<p class="t">Valider par</p><label class="chk"><input type="radio" name="facteur" value="totp" checked><span>Code TOTP</span></label><label class="chk"><input type="radio" name="facteur" value="email"><span>Code reçu par e-mail</span></label>{{else}}<input type="hidden" name="facteur" value="email"><p class="t">Validation par code reçu par e-mail</p>{{end}}<p data-frais-send-wrap{{if .TOTP}} hidden{{end}}><button type="button" class="btn s" id="frais-send">Envoyer un code par e-mail</button> <span class="note" id="frais-sent" hidden>Code envoyé à votre adresse.</span></p><label class="t" for="fcode">Code</label><input id="fcode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required><div id="frais-err" class="flash bad" role="alert" hidden></div><script src="/static/frais.js" defer></script>{{else}}<input type="hidden" name="facteur" value="totp"><label class="t" for="fcode">Code TOTP</label><input id="fcode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>{{end}}{{end}}
+
+{{define "smtp"}}{{template "top" .}}{{$s := .D.S}}
+<form class="panel narrow" method="post"><h2>Serveur d'envoi (SMTP)</h2>
+<p class="note">Sert à envoyer les codes de connexion et d'action par e-mail, et les avis de modification de compte. Enregistrer est une action sensible : elle exige un facteur frais.</p>
+<label class="chk"><input type="checkbox" name="enabled" value="1" {{if $s.enabled}}checked{{end}}><span>Activer l'envoi par e-mail</span></label>
+<label class="t" for="h">Serveur</label><input id="h" type="text" name="host" value="{{$s.host}}" maxlength="255" placeholder="smtp.exemple.fr">
+<label class="t" for="po">Port</label><input id="po" type="number" name="port" min="1" max="65535" value="{{$s.port}}">
+<label class="t" for="se">Sécurité</label><select id="se" name="security"><option value="starttls"{{if eq $s.security "starttls"}} selected{{end}}>STARTTLS (587)</option><option value="tls"{{if eq $s.security "tls"}} selected{{end}}>TLS direct (465)</option></select>
+<label class="t" for="sn">Adresse d'expéditeur</label><input id="sn" type="email" name="sender" value="{{$s.sender}}" maxlength="254" placeholder="bastion@exemple.fr">
+<label class="t" for="un">Identifiant (facultatif)</label><input id="un" type="text" name="username" value="{{$s.username}}" maxlength="255" autocomplete="off">
+<label class="chk"><input type="checkbox" name="setpw" value="1"><span>Changer le mot de passe{{if $s.haspw}} (un mot de passe est enregistré){{end}}</span></label>
+<label class="t" for="pw">Mot de passe SMTP</label><input id="pw" type="password" name="password" maxlength="255" autocomplete="new-password"><small class="note">Jamais réaffiché. Laissez « Changer le mot de passe » décoché pour garder l'actuel.</small>
+{{template "frais" .D.Frais}}
+<div class="actions"><button class="btn">Enregistrer</button></div></form>
+{{template "end"}}{{end}}
+
+{{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="{{.Action}}"><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>
+{{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
+{{if not .First}}<label class="t" for="o">Mot de passe actuel</label><input id="o" type="password" name="old" autocomplete="current-password" required>{{end}}
+<label class="t" for="w">Nouveau mot de passe</label><input id="w" type="password" name="new" autocomplete="new-password" minlength="14" required>
+<label class="t" for="a">Confirmation</label><input id="a" type="password" name="again" autocomplete="new-password" minlength="14" required>
+<button class="btn">Enregistrer</button>{{if not .First}}<p class="note"><a href="/">Retour</a></p>{{end}}</form></div></body></html>{{end}}
+
+{{define "profil"}}{{template "top" .}}
+<div class="panel"><h2>Mes clés de sécurité</h2>
+<p class="note">Une clé FIDO2 (YubiKey, clé Titan, authentificateur matériel…) sert de second facteur fort, à la place du code TOTP lors de la connexion. Le code TOTP reste disponible en secours.</p>
+{{if .D.Cles}}<table><tr><th>Nom</th><th>Enrôlée le</th><th></th></tr>
+{{range .D.Cles}}<tr><td>{{.name}}</td><td class="nw">{{when .created}}</td><td class="r"><form method="post" action="/profil/webauthn/suppr" data-confirm="Retirer cette clé ? Vous ne pourrez plus l'utiliser pour vous connecter."><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Retirer</button></form></td></tr>{{end}}</table>
+{{else}}<p class="note">Aucune clé enrôlée. Le code TOTP reste votre second facteur.</p>{{end}}</div>
+{{if .D.Actif}}<div class="panel"><h2>Ajouter une clé</h2><p class="note">Donnez un nom pour reconnaître la clé, puis suivez l'invite du navigateur (code PIN ou empreinte de la clé).</p>
+<label class="t" for="wa-nom">Nom de la clé</label><input id="wa-nom" type="text" maxlength="64" placeholder="Ma YubiKey" autocomplete="off">
+<button type="button" class="btn" id="wa-add">Ajouter une clé</button>
+<div id="wa-err" class="flash bad" role="alert" hidden></div></div>
+{{else}}<div class="panel"><p class="note">La connexion par clé n'est pas configurée sur ce bastion.</p></div>{{end}}
+<script src="/static/webauthn.js" defer></script>
+{{template "end"}}{{end}}
+
+{{define "dashboard"}}{{template "top" .}}
+<div class="panel stats"><div><b>{{.D.Stats.open}}</b><span>sessions ouvertes</span></div><div><b>{{.D.Stats.blocked}}</b><span>blocages en cours</span></div><div><b>{{.D.Stats.users}}</b><span>utilisateurs actifs</span></div><div><b>{{.D.Stats.machines}}</b><span>cibles</span></div><div class="end">{{template "chain" .D.Chain}}</div></div>
+<div class="panel"><h2>Sessions en cours</h2>{{if .D.Open}}<table><tr><th>Utilisateur</th><th>Cible</th><th>Compte</th><th>Droits</th><th>Depuis</th><th></th></tr>
+{{range .D.Open}}<tr><td class="nw">{{.user_name}}<small>{{.ip}}</small></td><td>{{.machine_name}}</td><td class="mono">{{dash .account_name}}</td><td>{{if .web}}<span class="tag">Console web</span>{{end}}{{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td>{{ago .started}}</td><td class="r">{{if ge $.P.sessions 2}}<form method="post" action="/sessions"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Couper</button></form>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune session ouverte.</p>{{end}}</div>
+{{if .P.audit}}<div class="panel"><h2>À surveiller</h2>{{if .D.Watch}}<table><tr><th>Quand</th><th>Qui</th><th>Événement</th><th>Détail</th></tr>{{range .D.Watch}}<tr><td class="nw">{{when .ts}}</td><td class="nw">{{.actor}}<small>{{.ip}}</small></td><td>{{template "event" .event}}</td><td>{{.detail}}</td></tr>{{end}}</table>{{else}}<p class="note">Rien à signaler.</p>{{end}}</div>{{end}}
+{{template "end"}}{{end}}
+
+{{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec")}}bad{{else if eq . "connexion.administrateur_complet"}}warn{{end}}">{{.}}</span>{{end}}
+
+{{define "access"}}{{template "top" .}}
+<form class="filter" method="get"><input type="search" name="q" value="{{.D.Q}}" placeholder="Nom, adresse ou groupe" aria-label="Rechercher une cible"><button class="btn s">Rechercher</button></form>
+<div class="panel">{{if .D.Rows}}<table><tr><th></th><th>Cible</th><th>Ce que vous pouvez faire</th><th>Disponible</th><th></th></tr>
+{{range .D.Rows}}<tr><td class="r"><form method="post" action="/favori"><input type="hidden" name="grant" value="{{.grant_id}}"><input type="hidden" name="machine" value="{{.machine_id}}"><button class="btn s sm" title="{{if .favorite}}Retirer des favoris{{else}}Ajouter aux favoris{{end}}" aria-pressed="{{if .favorite}}true{{else}}false{{end}}">{{if .favorite}}★{{else}}☆{{end}}</button></form></td><td>{{.machine}}<small>{{.mgroup}}, {{.host}}</small></td><td><span class="tag">{{if eq .kind "ssh"}}SSH{{else if eq .kind "web"}}Web{{else}}VNC{{end}}</span> {{range features .features}}<span class="tag acc">{{.}}</span> {{end}}<small>{{.grant_name}}</small></td>
+<td>{{if not .open}}<span class="tag bad">Hors plage horaire</span>{{else if .exception}}<span class="tag warn">Débloqué jusqu'au {{when .debloque}}</span>{{else}}<span class="tag ok">Maintenant</span>{{end}}<small>{{.timeframe}}{{if .need_mfa}}, TOTP redemandé{{end}}</small></td>
+<td class="r">{{if .open}}{{if eq .kind "ssh"}}<a class="btn" href="/ssh?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Terminal SSH</a>{{else if eq .kind "web"}}<a class="btn" href="/console?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Console web</a>{{else}}<a class="btn" href="/vnc?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Se connecter</a>{{end}}{{else if .bg}}<a class="btn s" href="/breakglass?grant={{.grant_id}}&amp;machine={{.machine_id}}">Débloquer exceptionnellement</a>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune cible. Vos accès dépendent des autorisations données à vos groupes.</p>{{end}}</div>
+{{template "end"}}{{end}}
+
+{{define "breakglass"}}{{template "top" .}}{{$r := .D.R}}
+<div class="panel narrow"><h2>Déblocage exceptionnel hors plage horaire</h2>
+<p class="flash bad">Cette action lève <b>uniquement la plage horaire</b> pour <b>{{$r.machine}}</b> (autorisation « {{$r.grant_name}} »), pendant {{.D.Min}} minutes. {{if eq $r.kind "web"}}Une console web n'est pas filmée : <b>chaque page et chaque action</b> seront inscrites au journal, comme le déblocage.{{else}}La session sera <b>enregistrée</b> et le déblocage est <b>journalisé</b>.{{end}}</p>
+<form method="post"><input type="hidden" name="grant" value="{{$r.grant_id}}"><input type="hidden" name="machine" value="{{$r.machine_id}}">
+<label class="t" for="bgr">Motif (obligatoire)</label><input id="bgr" type="text" name="reason" maxlength="300" required autocomplete="off" placeholder="Pourquoi cet accès hors plage horaire ?">
+<p class="t">Facteur à renouveler maintenant</p>{{template "frais" .D.Frais}}
+<div class="actions"><button class="btn">Débloquer pour {{.D.Min}} minutes</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
+{{template "end"}}{{end}}
+
+{{define "console"}}{{template "top" .}}{{$r := .D.R}}
+<div class="panel narrow"><h2>{{$r.machine}}</h2><p>Autorisation « {{$r.grant_name}} », {{$r.max_min}} minutes au plus. Une console web n'est pas filmée : chaque page et chaque action sont inscrites au journal.</p>
+<form method="post"><input type="hidden" name="grant" value="{{$r.grant_id}}"><input type="hidden" name="machine" value="{{$r.machine_id}}">
+{{if $r.need_reason}}<label class="t" for="cr">Motif</label><input id="cr" type="text" name="reason" maxlength="150" required autocomplete="off">{{end}}
+{{if $r.need_mfa}}{{template "frais" .D.Frais}}{{end}}
+<div class="actions"><button class="btn">Ouvrir la console</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
+{{template "end"}}{{end}}
+
+{{define "consoleprete"}}{{template "top" .}}
+<div class="panel narrow"><h2>{{.D.R.machine}}</h2><p>La console s'ouvre. Si rien ne se passe, <a href="{{.D.URL}}" rel="noreferrer">ouvrir la console</a> dans les 30 secondes.</p></div>
+{{template "end"}}{{end}}
+
+{{define "vnc"}}{{template "head" .R.machine}}<body class="vnc" data-replay="{{if .Replay}}{{.Replay}}{{end}}" data-input="{{if and (not .Replay) (has .R.features 1)}}1{{end}}"{{if and (not .Replay) (not .R.need_reason) (not .R.need_mfa)}} data-direct="1"{{end}}>
+<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b>{{if .Replay}}<span class="tag warn">Relecture de la session n° {{.Replay}}</span>{{else}}{{range features .R.features}}<span class="tag ok">{{.}}</span>{{end}}{{end}}<span class="soft" id="status" role="status"></span></div>
+<div id="tools" hidden>{{if not .Replay}}<select id="quality" aria-label="Qualité d'image"><option value="-1">Image sans perte</option><option value="8">Image équilibrée</option><option value="4">Image rapide</option></select>{{end}}
+<select id="size" aria-label="Taille d'affichage"><option value="real">Pixels réels</option><option value="fit">Ajuster à la fenêtre</option></select>
+{{if not .Replay}}{{if has .R.features 2}}<button class="btn s sm" id="cad">Ctrl+Alt+Suppr</button>{{end}}{{if has .R.features 64}}<button class="btn s sm" id="clipbtn">Presse-papiers</button>{{end}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 128}}<button class="btn s sm" id="blockinput" aria-pressed="false">Bloquer le poste</button>{{end}}{{if has .R.features 4}}<select id="monitor" aria-label="Écran du poste"><option value="0">Écran principal</option><option value="1">Écran n° 1</option><option value="2">Écran n° 2</option></select>{{end}}{{if has .R.features 8}}<button class="btn s sm" id="chatbtn">Chat</button>{{end}}{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn">Fichiers</button>{{end}}{{end}}{{end}}
+<button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+{{if not .Replay}}{{if has .R.features 64}}<div class="panel" id="clip" hidden><label class="t" for="cliptext">Texte copié sur le poste, ou à y envoyer</label><textarea id="cliptext"></textarea><div class="actions"><button class="btn sm" id="clipsend">Envoyer au poste</button></div></div>{{end}}{{end}}
+{{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 8}}<div class="panel" id="chat" hidden><div id="chatlog" class="chatlog" aria-live="polite"></div><div class="chatrow"><input id="chattext" type="text" maxlength="4096" aria-label="Message au poste"><button class="btn sm" id="chatsend">Envoyer</button></div></div>{{end}}{{end}}{{end}}
+{{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if or (has .R.features 16) (has .R.features 32)}}<div class="panel" id="files" hidden><h2>Transfert de fichiers</h2>
+{{if has .R.features 16}}<div class="actions"><input type="file" id="upfile" aria-label="Fichier à envoyer au poste"><button class="btn sm" id="upsend">Envoyer au poste</button></div>{{end}}
+{{if has .R.features 32}}<div class="actions"><input id="dlname" type="text" maxlength="255" placeholder="nom du fichier sur le poste" aria-label="Fichier à récupérer depuis le poste"><button class="btn sm" id="dlget">Récupérer</button></div>{{end}}
+{{if .R.need_mfa}}<label class="t" for="ftcode">Code TOTP (redemandé pour chaque transfert)</label><input id="ftcode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">{{end}}
+<div class="soft" id="ftmsg" role="status"></div></div>{{end}}{{end}}{{end}}
+<div id="screen" hidden></div>
+<div class="panel" id="start"><h1>{{if .Replay}}Relire la session{{else}}Se connecter{{end}}</h1><div class="flash bad" id="msg" role="alert" hidden></div>
+<form id="form">{{if .Replay}}<p>{{.R.user_name}}, le {{when .R.started}}. Cette relecture est inscrite au journal.</p><label class="t" for="speed">Vitesse</label><select id="speed"><option>1</option><option>2</option><option>4</option><option>8</option></select>
+{{else}}<p>Autorisation « {{.R.grant_name}} », {{.R.max_min}} minutes au plus.</p><input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
+{{if .R.need_reason}}<label class="t" for="reason">Motif</label><input id="reason" type="text" name="reason" maxlength="150" required>{{end}}
+{{if .R.need_mfa}}<label class="t" for="code">Code TOTP</label><input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>{{end}}{{end}}
+<div class="actions"><button class="btn" disabled>{{if .Replay}}Lire{{else}}Se connecter{{end}}</button></div></form></div>
+<script type="module" src="/static/viewer.js"></script></body></html>{{end}}
+
+{{define "ssh"}}{{template "head" .R.machine}}<body class="vnc"{{if and (not .R.need_reason) (not .R.need_mfa)}} data-direct="1"{{end}}>
+<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b><span class="tag ok">Terminal SSH</span><span class="mono soft">{{dash .R.account}}</span><span class="soft" id="status" role="status"></span></div>
+<div id="tools" hidden><button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+<div id="screen" hidden></div>
+<div class="panel" id="start"><h1>Ouvrir le terminal</h1><div class="flash bad" id="msg" role="alert" hidden></div>
+<form id="form"><p>Autorisation « {{.R.grant_name}} », compte <span class="mono">{{dash .R.account}}</span>, {{.R.max_min}} minutes au plus.</p><input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
+{{if .R.need_reason}}<label class="t" for="reason">Motif</label><input id="reason" type="text" name="reason" maxlength="150" required>{{end}}
+{{if .R.need_mfa}}<label class="t" for="code">Code TOTP</label><input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>{{end}}
+<div class="actions"><button class="btn" disabled>Ouvrir le terminal</button></div></form></div>
+<link rel="stylesheet" href="/static/xterm/xterm.css">
+<script src="/static/xterm/xterm.js"></script><script src="/static/xterm/addon-fit.js"></script><script type="module" src="/static/terminal.js"></script></body></html>{{end}}
+
+{{define "sshreplay"}}{{template "head" .R.machine}}<body class="vnc" data-replay="{{.Replay}}">
+<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b><span class="tag warn">Relecture de la session n° {{.Replay}}</span><span class="soft" id="status" role="status"></span></div>
+<div id="tools" hidden><button class="btn s sm" id="full">Plein écran</button></div><span class="grow"></span></div>
+<div id="screen" hidden></div>
+<div class="panel" id="start"><h1>Relire la session</h1><div class="flash bad" id="msg" role="alert" hidden></div>
+<form id="form"><p>{{.R.user_name}}, le {{when .R.started}}. Cette relecture est inscrite au journal. Le terminal est en lecture seule.</p><label class="t" for="speed">Vitesse</label><select id="speed"><option>1</option><option>2</option><option>4</option><option>8</option></select>
+<div class="actions"><button class="btn" disabled>Lire</button></div></form></div>
+<link rel="stylesheet" href="/static/xterm/xterm.css">
+<script src="/static/xterm/xterm.js"></script><script src="/static/xterm/addon-fit.js"></script><script type="module" src="/static/terminal.js"></script></body></html>{{end}}
+
+{{define "sessions"}}{{template "top" .}}
+<div class="panel">{{if .D.Rows}}<table><tr><th>N°</th><th>Utilisateur</th><th>Cible</th><th>Droits</th><th>Début</th><th>Fin</th><th></th></tr>
+{{range .D.Rows}}<tr><td class="nw">{{.id}}</td><td class="nw">{{.user_name}}<small>{{.ip}}</small></td><td>{{.machine_name}}<small>{{dash .account_name}}{{if .reason}}, « {{.reason}} »{{end}}</small></td><td>{{if .web}}<span class="tag">Console web</span>{{end}}{{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td class="nw">{{when .started}}</td><td class="nw">{{if .ended}}{{when .ended}}<small>{{.end_reason}}</small>{{else}}<span class="tag ok">En cours</span>{{end}}</td>
+<td class="r">{{if .ended}}{{if and .web $.P.recordings}}<a class="btn s sm" href="/releve?id={{.id}}">Relevé</a>{{end}}{{if .recording}}{{if $.P.recordings}}<a class="btn s sm" href="/replay?id={{.id}}" target="_blank" rel="noopener">Relire</a>{{end}}{{if or (ge $.P.sessions 2) (ge $.P.recordings 2)}}{{if .hold}}<span class="tag warn">Gelé</span> <form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{.id}}"><button class="btn s sm">Dégeler</button></form>{{else}}<form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{.id}}"><input type="hidden" name="hold" value="1"><button class="btn s sm">Geler</button></form>{{end}}{{end}}{{end}}{{else if ge $.P.sessions 2}}<form method="post" action="/sessions"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Couper</button></form>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune session.</p>{{end}}</div>
+{{template "end"}}{{end}}
+
+{{define "releve"}}{{template "top" .}}{{$s := .D.S}}
+<div class="panel"><p><b>{{$s.user_name}}</b> sur <b>{{$s.machine_name}}</b>, du {{when $s.started}} au {{when $s.ended}} ({{$s.end_reason}}).{{if $s.reason}} Motif : « {{$s.reason}} ».{{end}}</p>
+{{if .D.Rows}}<table><tr><th>Quand</th><th>Événement</th><th>Détail</th></tr>
+{{range .D.Rows}}<tr><td class="nw">{{when .ts}}</td><td class="nw">{{if eq .event "session.web.action"}}<span class="tag warn">Action</span>{{else if eq .event "session.web.requete"}}<span class="tag">Réponse</span>{{else if eq .event "session.web.ouverte"}}<span class="tag ok">Ouverture</span>{{else}}<span class="tag ok">Fermeture</span>{{end}}</td><td class="mono">{{.detail}}</td></tr>{{end}}</table>
+{{if .D.Suite}}<div class="actions"><a class="btn s" href="/releve?id={{$s.id}}&amp;apres={{.D.Suite}}">Suite</a></div>{{end}}{{else}}<p class="note">Aucune ligne au journal pour cette console.</p>{{end}}
+<p class="note">Les pages affichées, les paramètres et ce qui a été saisi n'y figurent pas. Compléter au besoin par le journal de l'équipement.</p></div>
+{{template "end"}}{{end}}
+
+{{define "supervision"}}{{template "top" .}}
+<div class="panel"><h2>État des services</h2><table>
+<tr><td>Portail web</td><td><span class="tag ok">actif</span></td></tr>
+<tr><td>Passerelle (socket interne)</td><td>{{if .D.GwOK}}<span class="tag ok">joignable</span>{{else}}<span class="tag bad">injoignable</span>{{end}}</td></tr>
+<tr><td>Journal (chaîne d'intégrité)</td><td>{{template "chain" .D.Chain}}</td></tr>
+</table><p class="note">État mesuré par le portail lui-même : il répond, il joint la passerelle par la socket interne, et la chaîne du journal est revérifiée périodiquement. Ce n'est pas un état systemd.{{if .P.full}} Heure, sauvegarde, dépendances et autres contrôles du serveur : <a href="/maj#verifications">vérifications du bastion</a>.{{end}}</p></div>
+{{if or .D.Version .D.MajConnu}}<div class="panel"><table>
+{{if .D.Version}}<tr><td>Version installée</td><td>{{.D.Version}}{{if .D.Installe}}, le {{when .D.Installe}}{{end}}</td></tr>{{end}}
+{{if .D.Controle}}<tr><td>Dernier contrôle de sécurité</td><td>{{when .D.Controle}}{{if .D.Verdict}} ({{.D.Verdict}}){{end}}</td></tr>{{end}}
+{{if .D.MajConnu}}<tr><td>Correctifs Ubuntu en attente</td><td>{{.D.MajSecurite}} de sécurité, {{.D.MajTotal}} au total{{if .D.MajCalcule}}, au {{when .D.MajCalcule}}{{end}}</td></tr>{{end}}
+</table></div>{{end}}
+{{if .D.OK}}<div class="panel"><table>
+<tr><td>Enregistrements conservés</td><td>{{.D.Nombre}}</td></tr>
+<tr><td>Espace occupé par les enregistrements</td><td>{{.D.Taille}}</td></tr>
+<tr><td>Espace disque libre</td><td>{{.D.Libre}}</td></tr>
+<tr><td>Conservation</td><td>{{if .D.Purge}}{{.D.Jours}} jours, puis suppression automatique{{else}}illimitée (suppression automatique désactivée){{end}}</td></tr>
+</table><p class="note">Un enregistrement gelé sur la page Sessions n'est jamais supprimé, quelle que soit son ancienneté. Le journal et les empreintes SHA-256 d'un enregistrement supprimé sont conservés.</p></div>
+{{else}}<div class="panel"><div class="flash bad" role="status">{{.D.Err}}</div><p class="note">Réessayez dans un instant. Si le problème persiste, la passerelle est peut-être arrêtée.</p></div>{{end}}
+{{if or .D.CertBastionProche .D.CertsExpirants}}<div class="panel"><h2>Certificats à renouveler (sous 30 jours ou expirés)</h2><table><tr><th>Quoi</th><th>Expire le</th></tr>
+{{if .D.CertBastionProche}}<tr><td>Certificat TLS du bastion</td><td>{{when .D.CertBastion}}</td></tr>{{end}}
+{{range .D.CertsExpirants}}<tr><td>Cible {{.machine}} <small class="mono">{{.fingerprint}}</small></td><td>{{when .expire}}</td></tr>{{end}}
+</table><p class="note">Renouvelez ces certificats avant leur expiration. Pour une cible, réinspectez puis réépinglez l'empreinte après renouvellement.</p></div>{{end}}
+{{template "end"}}{{end}}
+
+{{define "maj"}}{{template "top" .}}
+<div class="panel"><h2>Versions</h2><table><tr><td>Installée</td><td>{{if .D.Version}}{{.D.Version}}{{if .D.Installe}}, installée le {{when .D.Installe}}{{end}}{{else}}inconnue{{end}}</td></tr>
+<tr><td>Publiée sur GitHub</td><td>{{with .D.Dispo}}{{if eq .Version $.D.Version}}<span class="tag ok">à jour</span> {{else}}<span class="tag warn">nouvelle version</span> <a href="https://github.com/vigilium-project/Vigilium/releases/tag/{{.Version}}" target="_blank" rel="noopener noreferrer">{{.Version}}, notes de version</a> {{end}}<small>Dernière recherche : {{when .Controle}}</small>{{else}}inconnue <small>Voir « Recherche sur GitHub » ci-dessous</small>{{end}}</td></tr></table></div>
+{{if .D.MajWeb}}<div class="panel narrow"><h2>Nouvelle version</h2>
+{{with .D.Res}}{{if $.D.EnCours}}<p class="flash">Installation de {{.Version}} en cours, demandée par {{.Demandeur}}. Rechargez la page dans une minute.</p>{{else if $.D.Interrompue}}<p class="flash bad">L'installation de {{.Version}}, commencée le {{when .Debut}}, s'est interrompue. Contrôlez l'état du bastion sur le serveur.</p>{{else}}<p class="note">Dernière demande : {{.Version}}, le {{when .Debut}}, par {{.Demandeur}}. <b>{{if eq .Etat "reussie"}}Installée{{else if eq .Etat "refusee"}}Refusée, rien n'a changé{{else if eq .Etat "annulee"}}Annulée, version précédente remise{{else}}Intervention requise sur le serveur{{end}}</b>{{if .Message}} : {{.Message}}{{end}}.</p>{{end}}{{end}}
+{{if .D.EnCours}}{{else if not .D.Dispo}}<p class="note">Aucune version contrôlée pour l'instant. Le service de téléchargement cherche une nouvelle version chaque jour.</p>{{else if eq .D.Dispo.Version .D.Version}}<p class="note">Ce bastion a la dernière version. Dernière recherche : {{when .D.Dispo.Controle}}.</p>{{else}}<p>Version <b>{{.D.Dispo.Version}}</b> prête, publiée le {{when .D.Dispo.Publiee}}. Signature contrôlée.</p>
+<form method="post" action="/maj"><input type="hidden" name="version" value="{{.D.Dispo.Version}}"><p class="t">Facteur à présenter</p>{{template "frais" .D.Frais}}
+<p class="note">Lisez d'abord les notes de version sur GitHub. Toutes les sessions en cours seront coupées. Le serveur contrôle de nouveau la signature, sauvegarde, installe, et remet l'ancienne version en cas d'échec.</p>
+<div class="actions"><button class="btn">Installer {{.D.Dispo.Version}}</button></div></form>{{end}}</div>{{end}}
+<div class="panel" id="verifications"><h2>Vérifications du bastion</h2><table>{{range .D.Verifs}}<tr><td class="nw">{{.Nom}}</td><td class="nw">{{if eq .Etat "ok"}}<span class="tag ok">bon</span>{{else if eq .Etat "info"}}<span class="tag">info</span>{{else if eq .Etat "defaut"}}<span class="tag bad">à corriger</span>{{else}}<span class="tag warn">à surveiller</span>{{end}}</td><td>{{.Constat}}{{if .Faire}}<small>{{.Faire}}</small>{{end}}</td></tr>{{end}}</table><p class="note">Le serveur est contrôlé toutes les 15 minutes. Les mêmes contrôles à la demande : <span class="mono">sudo /opt/bastion/verifier-bastion.sh</span>.</p></div>
+<div class="panel"><h2>Mettre à jour sur le serveur</h2><p class="note">La mise à jour est toujours décidée par une personne. Les sessions en cours seront coupées : prévenez les utilisateurs.</p>
+<p class="t">1. Télécharger la version</p><p class="note">Sur votre poste, page Releases du dépôt GitHub de Vigilium : lisez les notes, puis téléchargez <span class="mono">vigilium-vX.Y.Z-linux-amd64.tar.gz</span>, <span class="mono">SHA256SUMS</span> et <span class="mono">SHA256SUMS.sig</span>.</p>
+<p class="t">2. Copier les trois fichiers sur le serveur</p><p class="note">Dans un même dossier, par SSH.</p>
+<p class="t">3. Contrôler sans rien modifier</p><p class="note"><span class="mono">sudo /opt/bastion/mettre-a-jour.sh --verifier vigilium-vX.Y.Z-linux-amd64.tar.gz</span>. Le script contrôle la signature, l'empreinte SHA-256, puis le système et les dépendances que demande cette version. S'il refuse, n'installez pas.</p>
+<p class="t">4. Installer</p><p class="note"><span class="mono">sudo /opt/bastion/mettre-a-jour.sh vigilium-vX.Y.Z-linux-amd64.tar.gz</span>. Lancez toujours le script de <span class="mono">/opt/bastion</span>, jamais celui d'une archive.</p>
+<p class="t">5. Ce que fait le script</p><ul class="note"><li>Il demande confirmation, arrête les services et sauvegarde l'application, la base et les unités systemd.</li><li>Il essaie la migration sur une copie de la base et contrôle le journal d'audit.</li><li>Il installe, redémarre et vérifie que le portail et la passerelle répondent.</li><li><b>Retour arrière automatique</b> : si une étape échoue, l'ancienne version et l'ancienne base sont remises.</li></ul>
+<p class="t">6. Vérifier</p><p class="note">Rechargez cette page : la version doit avoir changé. Contrôlez aussi la page Supervision et ouvrez une session d'essai.</p>
+<p class="t">7. Revenir en arrière plus tard, si besoin</p><p class="note"><span class="mono">sudo /opt/bastion/mettre-a-jour.sh --revenir /var/backups/bastion/&lt;date&gt;</span>. La base revient à la date de la sauvegarde : les droits retirés depuis sont à retirer de nouveau.</p></div>
+{{if not .D.MajWeb}}<div class="panel"><h2>Pourquoi cette page ne fait que guider</h2><p class="note">La mise à jour depuis le portail est désactivée, car elle donne à un compte du portail le pouvoir de faire installer une version signée. Elle s'active sur le serveur : voir la documentation, « Mettre à jour Vigilium ».</p></div>{{end}}
+{{template "end"}}{{end}}
+
+{{define "audit"}}{{template "top" .}}
+<div class="panel stats"><div>{{template "chain" .D.Chain}}</div></div>
+<form class="filter" method="get"><input type="search" name="q" value="{{.D.Q}}" placeholder="Personne, adresse, événement ou détail" aria-label="Rechercher dans le journal"><button class="btn s">Rechercher</button></form>
+<div class="panel"><table><tr><th>N°</th><th>Date</th><th>Qui</th><th>Événement</th><th>Détail</th></tr>{{range .D.Rows}}<tr><td class="nw">{{.id}}</td><td class="nw">{{when .ts}}</td><td class="nw">{{.actor}}<small>{{.ip}}</small></td><td>{{template "event" .event}}</td><td>{{.detail}}</td></tr>{{end}}</table>{{if .D.Next}}<div class="actions"><a class="btn s" href="{{.D.Next}}">Lignes plus anciennes</a></div>{{end}}</div>
+{{template "end"}}{{end}}
+
+{{define "groups"}}{{$to := .Sel}}{{if .List}}<table>{{range .List}}<tr><td>{{.name}}<small>{{.n}} {{if eq $to "/users"}}personnes{{else}}cibles{{end}}</small></td><td class="r"><form method="post" action="{{$to}}"><input type="hidden" name="do" value="delgroup"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Supprimer</button></form></td></tr>{{end}}</table>{{else}}<p class="note">Aucun groupe.</p>{{end}}
+<form method="post" action="{{$to}}"><input type="hidden" name="do" value="group"><label class="t" for="g">Nouveau groupe</label><input id="g" type="text" name="name" maxlength="64" required><div class="actions"><button class="btn s">Créer le groupe</button></div></form>{{end}}
+
+{{define "users"}}{{template "top" .}}{{$edit := ge .P.users 2}}
+{{template "once" .D.Once}}
+<div class="panel"><h2>Utilisateurs</h2><table><tr><th>Personne</th><th>Rôles</th><th>Groupes</th><th>État</th><th></th></tr>{{range .D.Users}}<tr><td>{{.display}}<small>{{.name}}</small></td><td>{{dash .roles}}</td><td>{{dash .groups}}</td>
+<td>{{if .disabled}}<span class="tag bad">Désactivé</span>{{else if .blocked}}<span class="tag warn">Bloqué, trop d'essais</span>{{else if or .must_change (not .totp_ok)}}<span class="tag warn">À activer</span>{{else}}<span class="tag ok">Actif</span>{{end}}</td><td class="r"><a class="btn s sm" href="/users/{{.id}}">Ouvrir</a></td></tr>{{end}}</table></div>
+{{if $edit}}<div class="cols"><div class="panel"><h2>Groupes d'utilisateurs</h2>{{template "groups" opts .D.Groups "/users"}}</div>
+<form class="panel" method="post" action="/users"><h2>Nouvel utilisateur</h2><input type="hidden" name="do" value="user"><label class="t" for="d">Nom affiché</label><input id="d" type="text" name="display" maxlength="64" required><label class="t" for="n">Identifiant</label><input id="n" type="text" name="name" maxlength="32" pattern="[a-z0-9][a-z0-9._\-]{1,31}" autocapitalize="none" required><div class="actions"><button class="btn">Créer le compte</button></div></form></div>{{end}}
+{{template "end"}}{{end}}
+
+{{define "user"}}{{template "top" .}}{{template "once" .D.Once}}{{$u := .D.U}}{{$eu := ge .P.users 2}}{{$er := ge .P.roles 2}}
+<div class="cols"><form class="panel" method="post"><h2>Identité et groupes</h2><fieldset {{if not $eu}}disabled{{end}}><label class="t" for="d">Nom affiché</label><input id="d" type="text" name="display" value="{{$u.display}}" maxlength="64" required><p class="t">Groupes</p>{{range .D.Groups}}<label class="chk"><input type="checkbox" name="group" value="{{.id}}" {{if in $u.groups .id}}checked{{end}}><span>{{.name}}</span></label>{{else}}<p class="note">Aucun groupe créé.</p>{{end}}
+{{if $eu}}<div class="actions"><button class="btn" name="do" value="profile">Enregistrer</button></div>{{end}}</fieldset></form>
+<form class="panel" method="post"><h2>Rôles</h2><fieldset {{if or (not $er) .D.Self}}disabled{{end}}>{{range .D.Roles}}{{if or (not .full) (in $u.roles .id)}}<label class="chk"><input type="checkbox" name="role" value="{{.id}}" {{if in $u.roles .id}}checked{{end}}><span>{{.name}}{{if .full}}<small>Se retire depuis la console du serveur</small>{{end}}</span></label>{{end}}{{end}}
+{{if .D.Self}}<p class="note">Personne ne modifie ses propres rôles.</p>{{else if $er}}<div class="actions"><button class="btn" name="do" value="roles">Enregistrer les rôles</button></div>{{else}}<p class="note">Les rôles sont attribués par une autre personne que celle qui gère les comptes.</p>{{end}}</fieldset></form>
+{{if $eu}}<form class="panel" method="post"><h2>Compte</h2><p class="note">Créé le {{when $u.created}}. TOTP {{if $u.totp_ok}}inscrit{{else}}à inscrire{{end}}.</p><div class="actions"><button class="btn s" name="do" value="unlock">Débloquer</button>
+{{if not (or .D.Protected .D.Self)}}<button class="btn s" name="do" value="reset">Réinitialiser mot de passe et TOTP</button>{{if $u.disabled}}<button class="btn s" name="do" value="enable">Réactiver</button>{{else}}<button class="btn d" name="do" value="disable">Désactiver</button>{{end}}<button class="btn d" name="do" value="delete" formnovalidate>Supprimer l'utilisateur</button>{{end}}</div>
+{{if not (or .D.Protected .D.Self)}}<p class="note">La suppression est définitive : elle ferme les sessions du compte et retire ses rôles, groupes et favoris. L'historique d'audit, lui, est conservé.</p>{{end}}
+{{if or .D.Protected .D.Self}}<p class="note">La réinitialisation et la suppression de ce compte se font depuis la console du serveur, pour empêcher une prise de contrôle.</p>{{end}}</form>
+<form class="panel" method="post"><h2>Deuxième facteur</h2>{{if or .D.Protected .D.Self}}<p class="note">{{if .D.Self}}Personne ne change ses propres facteurs : demandez à un autre administrateur.{{else}}Seul un administrateur complet peut changer les facteurs de ce compte d'administration. S'il est lui-même administrateur complet, retirez-lui d'abord ce rôle depuis la console du serveur.{{end}}</p>{{else}}<input type="hidden" name="do" value="facteur"><label class="t" for="em">Adresse e-mail</label><input id="em" type="email" name="email" value="{{$u.email}}" maxlength="254" autocomplete="off"><small class="note">Sert à recevoir les codes par e-mail. Changer cette adresse prévient l'ancienne.</small>
+<p class="t">Facteur(s) du compte</p><label class="chk"><input type="radio" name="mfa_kind" value="totp" {{if eq $u.mfa_kind "totp"}}checked{{end}}><span>TOTP seulement</span></label>
+<label class="chk"><input type="radio" name="mfa_kind" value="email" {{if eq $u.mfa_kind "email"}}checked{{end}}><span>Code par e-mail seulement</span></label>
+<label class="chk"><input type="radio" name="mfa_kind" value="both" {{if eq $u.mfa_kind "both"}}checked{{end}}><span>Les deux, au choix de la personne<small>Elle présente l'un ou l'autre à chaque fois ; jamais les deux exigés ensemble.</small></span></label>
+<label class="chk"><input type="checkbox" name="sensible" value="1" {{if $u.email_sensible}}checked{{end}}><span>Autoriser le code e-mail pour les actions sensibles<small>Déblocage, rotation, mise à jour, réglages SMTP. Conseillé : réserver le TOTP aux administrateurs.</small></span></label>
+<div class="actions"><button class="btn">Enregistrer le facteur</button></div>{{end}}</form>{{end}}{{if and $eu .D.Annuaires}}<form class="panel" method="post"><h2>Source d'authentification</h2><input type="hidden" name="do" value="source"><label class="t" for="src">Vérifier le mot de passe</label><select id="src" name="source"><option value="local"{{if eq .D.Source "local"}} selected{{end}}>Localement (mot de passe du bastion)</option>{{range .D.Annuaires}}<option value="{{.}}"{{if eq $.D.Source .}} selected{{end}}>Annuaire : {{.}}</option>{{end}}</select><p class="note">Un compte sur annuaire est vérifié en LDAPS ; le MFA du bastion reste exigé par-dessus. Repasser en local impose une réinitialisation du mot de passe.</p>{{if or .D.Protected .D.Self}}<p class="note">{{if .D.Self}}Personne ne change sa propre source : demandez à un autre administrateur.{{else}}Seul un administrateur complet peut changer la source de ce compte d'administration. S'il est lui-même administrateur complet, retirez-lui d'abord ce rôle depuis la console du serveur.{{end}}</p>{{else}}<div class="actions"><button class="btn s">Enregistrer la source</button></div>{{end}}</form>{{end}}</div>
+{{template "end"}}{{end}}
+
+{{define "machinefields"}}<label class="t" for="k">Type de cible</label><select id="k" name="kind" data-kind><option value="vnc" {{if eq .kind "vnc"}}selected{{end}}>VNC (poste graphique)</option><option value="ssh" {{if eq .kind "ssh"}}selected{{end}}>SSH (terminal)</option><option value="web" {{if eq .kind "web"}}selected{{end}}>Web (console HTTP/HTTPS)</option></select>
+<label class="t" for="n">Nom</label><input id="n" type="text" name="name" value="{{.name}}" maxlength="64" required><label class="t" for="h">Adresse ou nom DNS</label><input id="h" type="text" name="host" value="{{.host}}" required><label class="t" for="o">Port</label><input id="o" type="number" name="port" min="1" max="65535" value="{{.port}}" required><small class="note">Rempli automatiquement selon le type (VNC 5900, SSH 22, Web 443/80). Modifiable.</small>
+<div data-when="vnc"><label class="t" for="a">Connexion au poste (VNC)</label><select id="a" name="auth"><option value="mslogon" {{if eq .auth "mslogon"}}selected{{end}}>Compte Windows (MS-Logon IV)</option><option value="vnc" {{if eq .auth "vnc"}}selected{{end}}>Mot de passe VNC, plus faible</option><option value="none" {{if eq .auth "none"}}selected{{end}}>Aucune, essais seulement</option></select>
+<label class="chk"><input type="checkbox" name="weak" value="1" {{if .allow_weak}}checked{{end}}><span>Accepter MS-Logon III<small>Chiffrement plus faible, à réserver aux postes pas encore mis à jour</small></span></label>
+<label class="chk"><input type="checkbox" name="ultravnc" value="1" {{if .ultravnc}}checked{{end}}><span>Poste UltraVNC<small>Active le transfert de fichiers, le chat, le choix d'écran et le blocage, même avec une authentification par mot de passe VNC. À cocher uniquement pour un vrai poste UltraVNC.</small></span></label></div>
+<div data-when="web"><label class="t" for="sc">Protocole de la console web</label><select id="sc" name="scheme" data-scheme><option value="https" {{if eq .scheme "https"}}selected{{end}}>HTTPS (chiffré, certificat épinglé)</option><option value="http" {{if eq .scheme "http"}}selected{{end}}>HTTP en clair</option></select>
+<p class="flash bad" data-http hidden>Attention : en HTTP, le trafic entre le bastion et la cible n'est pas chiffré et aucun certificat n'est épinglé. À réserver à un réseau d'administration de confiance et à choisir en connaissance de cause.</p></div>{{end}}
+
+{{define "targets"}}{{template "top" .}}{{$edit := ge .P.targets 2}}
+<div class="panel"><h2>Cibles</h2>{{if .D.Machines}}<table><tr><th>Nom</th><th>Type</th><th>Adresse</th><th>Groupes</th><th>Détail</th><th></th></tr>{{range .D.Machines}}<tr><td>{{.name}}</td><td>{{if eq .kind "ssh"}}<span class="tag acc">SSH</span>{{else if eq .kind "web"}}<span class="tag acc">Web</span>{{else}}<span class="tag acc">VNC</span>{{end}}</td><td class="mono">{{.host}}:{{.port}}</td><td>{{dash .groups}}</td><td>{{if eq .kind "web"}}{{if eq .scheme "http"}}<span class="tag bad">HTTP en clair</span>{{else}}<span class="tag ok">HTTPS</span>{{end}}{{else if eq .kind "vnc"}}{{if eq .auth "mslogon"}}<span class="tag ok">MS-Logon</span>{{else if eq .auth "vnc"}}<span class="tag warn">Mot de passe VNC</span>{{else}}<span class="tag bad">Sans authentification</span>{{end}}{{if .allow_weak}} <span class="tag warn">III accepté</span>{{end}}{{else}}<span class="soft">terminal</span>{{end}}</td><td class="r"><a class="btn s sm" href="/targets/{{.id}}">Ouvrir</a></td></tr>{{end}}</table>{{else}}<p class="note">Aucune cible.</p>{{end}}</div>
+{{if $edit}}<div class="cols"><div class="panel"><h2>Groupes de cibles</h2>{{template "groups" opts .D.Groups "/targets"}}</div>
+<form class="panel" method="post" action="/targets"><h2>Nouvelle cible</h2><input type="hidden" name="do" value="machine">{{template "machinefields" newmachine}}<div data-when="vnc,ssh"><p class="t">Identifiants de la cible (facultatif)</p><small class="note">Le bastion s'en sert pour se connecter. SSH : identifiant (requis) et mot de passe. VNC : identifiant seulement en MS-Logon, sinon le mot de passe suffit. Chiffrés par la passerelle, jamais réaffichés. Laissez vide pour les saisir plus tard sur la fiche.</small>
+<label class="t" for="au">Identifiant (requis pour SSH)</label><input id="au" type="text" name="acc_user" autocomplete="off" placeholder="DOMAINE\compte">
+<label class="t" for="as">Mot de passe</label><input id="as" type="password" name="acc_secret" maxlength="63" autocomplete="new-password">
+<label class="t" for="aw">Réseau autorisé (hôte en nom DNS)</label><input id="aw" type="text" name="acc_nets" placeholder="10.0.10.0/24"><small class="note">Déduit de l'adresse IP de la cible. À remplir seulement si l'hôte est un nom DNS. /16 au plus.</small></div><div class="actions"><button class="btn">Créer la cible</button></div></form></div>{{end}}
+<script src="/static/cibles.js"></script>
+{{template "end"}}{{end}}
+
+{{define "target"}}{{template "top" .}}{{$m := .D.M}}<form class="panel narrow" method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}>{{template "machinefields" $m}}<p class="t">Groupes</p>{{range .D.Groups}}<label class="chk"><input type="checkbox" name="group" value="{{.id}}" {{if in $m.groups .id}}checked{{end}}><span>{{.name}}</span></label>{{else}}<p class="note">Aucun groupe créé.</p>{{end}}
+{{if ge .P.targets 2}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete" formnovalidate>Supprimer la machine</button></div>{{end}}</fieldset></form>
+{{$idRequis := or (eq $m.kind "ssh") (eq $m.auth "mslogon")}}{{if and (ne $m.kind "web") (not (and (eq $m.kind "vnc") (eq $m.auth "none")))}}<div class="panel narrow"><h2>Identifiants de la cible</h2><form method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}><input type="hidden" name="do" value="creds">
+{{if $idRequis}}<label class="t" for="cu">Identifiant{{if eq $m.kind "ssh"}} (requis){{else}} (requis en MS-Logon, ex. DOMAINE\compte){{end}}</label><input id="cu" type="text" name="acc_user" value="{{.D.Cred.username}}" maxlength="200" autocomplete="off" placeholder="DOMAINE\compte">{{end}}
+<label class="t" for="cs">Mot de passe{{if and (eq $m.kind "vnc") (eq $m.auth "vnc")}} (UltraVNC classique : mot de passe seul){{end}}</label><input id="cs" type="password" name="acc_secret" maxlength="63" autocomplete="new-password">
+<p class="note">{{if .D.Cred.ready}}Un mot de passe est enregistré. Laissez le champ vide pour le conserver.{{else}}Aucun mot de passe enregistré pour l'instant.{{end}}{{if $idRequis}} Changer l'identifiant efface le mot de passe : ressaisissez-le alors ici.{{end}}</p>
+{{if not .D.Cred.linked}}<label class="t" for="cw">Réseau autorisé (hôte en nom DNS)</label><input id="cw" type="text" name="acc_nets" placeholder="10.0.10.0/24"><p class="note">Déduit de l'adresse IP de la cible ; à renseigner seulement si l'hôte est un nom DNS.</p>{{end}}
+{{if ge .P.targets 2}}<div class="actions"><button class="btn">Enregistrer les identifiants</button></div>{{end}}</fieldset></form></div>{{end}}
+{{if and (eq $m.kind "ssh") .D.Rotation (ge .P.accounts 2)}}<div class="panel narrow"><h2>Rotation du mot de passe</h2>
+{{if .D.Cred.pending}}<p class="flash bad">La dernière rotation n'est pas terminée. Relancez-la : le bastion cherchera d'abord lequel des deux mots de passe ouvre la cible.</p>{{end}}
+<form method="post" action="/targets/{{$m.id}}/rotate"><label class="t" for="rotmotif">Motif</label><input id="rotmotif" type="text" name="motif" maxlength="150" required>
+{{template "frais" .D.Frais}}
+<p class="note">Génère un nouveau mot de passe, le change sur la cible par SSH puis le vérifie par reconnexion. Exige un facteur frais et un motif. L'opération peut durer jusqu'à une minute. Le compte doit être root, ou pouvoir lancer <span class="mono">sudo -n chpasswd</span> ; sa clé d'hôte doit déjà être épinglée par une première session SSH.</p>
+<div class="actions"><button class="btn">Faire tourner le mot de passe</button></div></form></div>{{end}}
+{{if eq $m.kind "web"}}{{if eq $m.scheme "https"}}<div class="panel narrow"><h2>Certificat épinglé (première confiance)</h2>{{if .D.Certs}}<table><tr><th>Empreinte SHA-256</th><th>Épinglée par</th><th>Expire</th><th></th></tr>{{range .D.Certs}}<tr><td class="mono">{{.fingerprint}}</td><td>{{dash .pinned_by}}</td><td>{{if .cert_expires}}{{when .cert_expires}}{{else}}inconnue{{end}}</td><td class="r">{{if ge $.P.targets 2}}<form method="post"><input type="hidden" name="do" value="unpin"><input type="hidden" name="fingerprint" value="{{.fingerprint}}"><button class="btn d sm">Retirer</button></form>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune empreinte épinglée : la console web est refusée tant qu'aucune empreinte n'est épinglée.</p>{{end}}
+{{if ge .P.targets 2}}{{if .D.Inspected}}<p class="t">Empreinte présentée par la cible</p><p class="mono">{{.D.Inspected}}</p>{{if .D.Expire}}<p class="note">Certificat valable jusqu'au {{when .D.Expire}}.</p>{{end}}<form method="post"><input type="hidden" name="do" value="pin"><input type="hidden" name="fingerprint" value="{{.D.Inspected}}"><input type="hidden" name="expires" value="{{.D.Expire}}"><div class="actions"><button class="btn">Épingler cette empreinte</button></div></form><p class="note">Vérifiez l'empreinte par un canal de confiance avant d'épingler.</p>{{end}}<form method="post"><input type="hidden" name="do" value="inspect"><p class="note">L'inspection lit l'empreinte présentée par la cible, en bornant l'accès sur la plage réseau globale de la passerelle.</p><div class="actions"><button class="btn s">Inspecter le certificat</button></div></form>{{end}}</div>{{else}}<div class="panel narrow"><h2>Console web HTTP</h2><p class="flash bad">Console servie en HTTP : le trafic entre le bastion et la cible n'est pas chiffré et aucun certificat n'est épinglé. À réserver à un réseau d'administration de confiance.</p></div>{{end}}{{end}}
+<script src="/static/cibles.js"></script>
+{{template "end"}}{{end}}
+
+{{define "timeframes"}}{{template "top" .}}
+<div class="panel"><table><tr><th>Nom</th><th>Utilisée par</th><th></th></tr>{{range .D.Rows}}<tr><td>{{.name}}</td><td>{{.n}} autorisations</td><td class="r"><a class="btn s sm" href="/timeframes/{{.id}}">Ouvrir</a></td></tr>{{end}}</table></div>
+{{if ge .P.grants 2}}<form class="panel narrow" method="post" action="/timeframes"><h2>Nouvelle plage</h2><label class="t" for="n">Nom</label><input id="n" type="text" name="name" maxlength="64" required><div class="actions"><button class="btn">Créer la plage</button></div></form>{{end}}
+{{template "end"}}{{end}}
+
+{{define "timeframe"}}{{template "top" .}}<form class="panel" method="post"><fieldset {{if lt .P.grants 2}}disabled{{end}}><label class="t" for="n">Nom</label><input id="n" type="text" name="name" value="{{.D.T.name}}" maxlength="64" required><p class="t">Heures autorisées</p>
+<table class="hours"><tr><th></th>{{range .D.Hours}}<th>{{.}}</th>{{end}}</tr>{{range .D.Grid}}<tr><th>{{.Day}}</th>{{range .Cells}}<td><label><input type="checkbox" name="h" value="{{.Key}}" aria-label="{{.Name}}" {{if .On}}checked{{end}}></label></td>{{end}}</tr>{{end}}</table><p class="note">La case 7 couvre de 7 h à 8 h.</p>
+{{if ge .P.grants 2}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete">Supprimer la plage</button></div>{{end}}</fieldset></form>
+{{template "end"}}{{end}}
+
+{{define "grants"}}{{template "top" .}}
+<div class="panel">{{if .D.Rows}}<table><tr><th>Autorisation</th><th>Qui</th><th>Vers</th><th>Droits</th><th>Conditions</th><th></th></tr>{{range .D.Rows}}<tr><td>{{.name}}{{if not .enabled}}<small><span class="tag bad">Suspendue</span></small>{{end}}</td><td>{{.ugroup}}</td><td>{{.mgroup}}<small>{{dash .account}}</small></td><td>{{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td>{{.timeframe}}<small>{{if .record}}enregistrée{{else}}non enregistrée{{end}}</small></td><td class="r"><a class="btn s sm" href="/grants/{{.id}}">Ouvrir</a></td></tr>{{end}}</table>{{else}}<p class="note">Aucune autorisation : personne ne peut se connecter à une cible.</p>{{end}}</div>
+{{template "end"}}{{end}}
+
+{{define "options"}}{{$sel := .Sel}}{{range .List}}<option value="{{.id}}" {{if eq .id $sel}}selected{{end}}>{{.name}}</option>{{end}}{{end}}
+
+{{define "grant"}}{{template "top" .}}{{$g := .D.G}}
+{{if $g.id}}<div class="panel phrase">Le groupe <i>{{$g.ugroup}}</i> peut {{if has $g.features 1}}<i>contrôler</i>{{else}}<i>regarder</i>{{end}} les cibles <i>{{$g.mgroup}}</i> avec le compte <i>{{dash $g.account}}</i>, plage <i>{{$g.timeframe}}</i>, session {{if $g.record}}<i>enregistrée</i>{{else}}<i>non enregistrée</i>{{end}}{{if not $g.enabled}}, actuellement <i>suspendue</i>{{end}}.</div>{{end}}
+<form method="post"><fieldset {{if lt .P.grants 2}}disabled{{end}}><div class="cols">
+<div class="panel"><h2>Qui et quoi</h2><label class="t" for="n">Nom</label><input id="n" type="text" name="name" value="{{$g.name}}" maxlength="64" required>
+<label class="t" for="ug">Groupe d'utilisateurs</label><select id="ug" name="ugroup" required>{{template "options" opts .D.UGroups $g.ugroup_id}}</select>
+<label class="t" for="mg">Groupe de cibles</label><select id="mg" name="mgroup" required>{{template "options" opts .D.MGroups $g.mgroup_id}}</select>
+<input type="hidden" name="account" value="{{$g.account_id}}">
+<label class="t" for="tf">Plage horaire</label><select id="tf" name="timeframe" required>{{template "options" opts .D.Timeframes $g.timeframe_id}}</select>
+<label class="chk"><input type="checkbox" name="enabled" value="1" {{if $g.enabled}}checked{{end}}><span>Autorisation active</span></label></div>
+<div class="panel"><h2>Fonctions VNC</h2><label class="chk"><input type="checkbox" checked disabled><span>Voir l'écran</span></label>{{range .D.Features}}<label class="chk {{if not .Ready}}off{{end}}"><input type="checkbox" name="f{{printf "%d" .Bit}}" value="1" {{if has $g.features .Bit}}checked{{end}} {{if not .Ready}}disabled{{end}}><span>{{.Name}}{{if .Help}}<small>{{.Help}}</small>{{end}}</span></label>{{end}}</div>
+<div class="panel"><h2>Conditions</h2>
+<label class="chk"><input type="checkbox" name="reason" value="1" {{if $g.need_reason}}checked{{end}}><span>Motif obligatoire</span></label><label class="chk"><input type="checkbox" name="mfa" value="1" {{if $g.need_mfa}}checked{{end}}><span>Redemander le TOTP</span></label><label class="chk"><input type="checkbox" name="record" value="1" {{if $g.record}}checked{{end}}><span>Enregistrer la session<small>VNC et SSH. Une console web n'est pas filmée : ses requêtes sont au journal</small></span></label><label class="chk"><input type="checkbox" name="breakglass" value="1" {{if has $g.features 1024}}checked{{end}}><span>Déblocage exceptionnel hors plage<small>Permet de lever la plage horaire, sur MFA renouvelé ; borné, enregistré et journalisé. Console web : relevé au journal, pas de vidéo</small></span></label>
+<label class="t" for="mx">Durée maximale, en minutes</label><input id="mx" type="number" name="max" min="1" max="600" value="{{$g.max_min}}"><label class="t" for="id">Coupure après inactivité, en minutes</label><input id="id" type="number" name="idle" min="1" max="120" value="{{$g.idle_min}}"><p class="note">En lecture seule, ce délai court dès l'ouverture.</p></div></div>
+{{if ge .P.grants 2}}<div class="actions"><button class="btn">Enregistrer</button>{{if $g.id}}<button class="btn d" name="do" value="delete" formnovalidate>Supprimer l'autorisation</button>{{end}}</div>{{end}}</fieldset></form>
+{{template "end"}}{{end}}
+
+{{define "roles"}}{{template "top" .}}{{$edit := ge .P.roles 2}}{{$grid := .D.Grid}}
+<div class="panel"><table><tr><th>Permission</th>{{range .D.Roles}}<th class="c">{{.name}}<br>{{.n}} pers.</th>{{end}}</tr>{{range .D.Grid}}<tr><td>{{.Name}}</td>{{range .Cols}}<td class="c">{{if eq .Level 2}}<span class="tag acc">Modifier</span>{{else if eq .Level 1}}<span class="tag">Voir</span>{{else}}<span class="note">Aucun</span>{{end}}</td>{{end}}</tr>{{end}}</table></div>
+<div class="cols"><div class="panel"><h2>Séparation des tâches, imposée par le bastion</h2><ul class="note"><li>Personne ne modifie ses propres rôles.</li><li>Gérer les autorisations ne se cumule pas avec la gestion des rôles.</li><li>Ouvrir des sessions ne se cumule pas avec la relecture des enregistrements.</li><li>Seul l'administrateur complet échappe aux deux derniers points. Ce rôle se donne depuis la console du serveur.</li></ul></div>
+{{if $edit}}<form class="panel" method="post" action="/roles"><h2>Nouveau rôle</h2><input type="hidden" name="do" value="create"><label class="t" for="n">Nom</label><input id="n" type="text" name="name" maxlength="64" required><div class="actions"><button class="btn">Créer le rôle</button></div></form>{{end}}</div>
+{{if $edit}}<div class="cols">{{range $i, $r := .D.Roles}}{{if not (or $r.mine $r.full)}}<form class="panel" method="post" action="/roles"><h2>Modifier : {{$r.name}}</h2><input type="hidden" name="id" value="{{$r.id}}">{{range $grid}}{{$c := index .Cols $i}}<label class="t" for="{{.Key}}-{{$r.id}}">{{.Name}}</label><select id="{{.Key}}-{{$r.id}}" name="p-{{.Key}}"><option value="0">Aucun</option><option value="1" {{if eq $c.Level 1}}selected{{end}}>Voir</option><option value="2" {{if eq $c.Level 2}}selected{{end}}>Modifier ou exercer</option></select>{{end}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete">Supprimer le rôle</button></div></form>{{end}}{{end}}</div>{{end}}
+{{template "end"}}{{end}}

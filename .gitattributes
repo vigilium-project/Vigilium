@@ -1,0 +1,9 @@
+# Fins de ligne Unix partout, même sur un poste Windows : un script avec des fins de ligne Windows
+# ne s'exécute pas sur le serveur, et l'archive d'une version ne serait plus reproductible.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+
+# Code tiers embarqué : hors des statistiques et repliée dans les relectures.
+internal/portal/ui/static/novnc/** linguist-vendored
+internal/portal/ui/static/xterm/** linguist-vendored

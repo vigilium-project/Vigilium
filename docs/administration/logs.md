@@ -1,0 +1,94 @@
+# Journaux
+
+Vigilium produit trois traces différentes :
+
+| Trace | Contenu | Où | Conservation |
+| --- | --- | --- | --- |
+| **Journal d'audit** | Qui a fait quoi, sur quelle cible, quand, depuis quelle adresse | Base, page **Journal**, et copie dans journald | Sans limite dans la base |
+| **Journal des services** | Démarrages, erreurs techniques | journald | Réglée par Ubuntu (`journald.conf`) |
+| **Enregistrements** | Image ou texte des sessions, chiffrés | `/var/lib/bastion/recordings` | 30 jours, réglable |
+
+## Journal d'audit
+
+Chaque ligne porte un numéro, une date, un auteur, une adresse, un événement, un détail, et **l'empreinte de la
+ligne précédente**. Modifier, retirer ou insérer une ligne rompt la chaîne. La base refuse en plus toute
+modification et tout effacement.
+
+Le portail contrôle la chaîne toutes les 10 minutes. À la main :
+
+```bash
+sudo /opt/bastion/bastion audit-verify      # « journal intact : N lignes »
+```
+
+> [!IMPORTANT]
+> La chaîne prouve qu'une altération a eu lieu, elle ne l'empêche pas. Une personne root sur le serveur peut
+> recalculer toute la chaîne. Seule la copie sur un autre serveur l'en empêche.
+
+### Principaux événements
+
+| Famille | Événements |
+| --- | --- |
+| Connexion au portail | `connexion.ouverte`, `connexion.fermee`, `connexion.refusee`, `connexion.cle`, `connexion.administrateur_complet`, `connexion.code_envoye` |
+| Sessions VNC | `session.ouverte`, `session.fermee`, `session.refusee`, `session.echec`, `session.coupee` (VNC, SSH et web) |
+| Sessions SSH | `session.ssh.ouverte`, `session.ssh.fermee`, `session.ssh.refusee`, `session.ssh.echec`, `ssh.cle_epinglee`, `ssh.cle_refusee` |
+| Consoles web | `session.web.ouverte`, `session.web.fermee`, `session.web.action`, `session.web.requete`, `session.web.refusee`, `session.web.lecture_seule` (envoi refusé, accès en lecture seule), `cible.cert_inspecte`, `cible.cert_epingle`, `cible.cert_retire` |
+| Fichiers et chat | `session.fichier`, `session.fichier_refuse`, `session.fichier_echec`, `session.chat` |
+| Hors plage horaire | `acces.debloque` |
+| Droits | `autorisation.*`, `role.*`, `plage.*`, `groupe.*` |
+| Comptes et cibles | `utilisateur.*`, `cible.*`, `compte.*` (identifiant d'une cible), `secret.modifie`, `secret.rotation*`, `totp.inscrit`, `cle.*`, `motdepasse.change` |
+| Enregistrements | `session.enregistrement` (fichier et empreinte), `enregistrement.relu`, `enregistrement.supprime`, `enregistrement.gele`, `enregistrement.degele`, `enregistrement.espace_faible`, `enregistrement.espace_insuffisant`, `enregistrement.espace_retabli` |
+| Mise à jour depuis le portail | `maj.demande`, `maj.demande.annulee` |
+| Deuxième facteur et e-mail | `connexion.code_envoye` (code de connexion envoyé), `action.code_envoye` (code d'action sensible envoyé), `smtp.modifie` (réglages SMTP changés), `utilisateur.facteur` (facteur d'un compte changé), `utilisateur.courriel_notifie` (ancienne adresse prévenue) |
+| Serveur | `console.<commande>`, `certificat.expiration_proche`, `certificat.expire` |
+
+Pour une console web, le chemin de chaque requête est inscrit avec le numéro de la session, jamais ses paramètres ni ses en-têtes, qui
+peuvent contenir un mot de passe. `session.web.action` est écrit avant de relayer un envoi de données ou un écran
+distant ; `session.web.requete` l'est à la réponse. Le *Relevé* de la page **Sessions** réunit ces lignes.
+
+### Événements à surveiller en priorité
+
+`connexion.administrateur_complet`, `acces.debloque`, `ssh.cle_refusee`, `console.full-admin-grant`,
+`secret.rotation.echec`, `maj.demande`, `enregistrement.espace_insuffisant`, `connexion.refusee` répétés, et tout **trou dans les numéros** de ligne.
+
+## Consulter les journaux du serveur
+
+```bash
+journalctl -t bastion -f                                  # en direct
+journalctl -t bastion -p err --since today
+journalctl -t bastion -o cat --since today | grep '"msg":"audit"'
+```
+
+Les lignes sont en JSON. Une ligne `"level":"ERROR"` signale un vrai problème.
+
+## Envoyer le journal vers un collecteur
+
+Recommandé avant toute mise en service. rsyslog, fourni par Ubuntu, se charge du chiffrement, de la file
+d'attente et de la reprise après une coupure.
+
+1. Sur le collecteur (Graylog, Wazuh, rsyslog ou autre) : écouter en syslog TLS, port 6514, conserver en **ajout
+   seul**, avec des administrateurs différents de ceux du bastion.
+2. Sur le bastion :
+
+   ```bash
+   apt install rsyslog-gnutls
+   install -d -m 0700 /etc/bastion/syslog      # y déposer ca.pem, client-cert.pem, client-key.pem
+   cp deploy/rsyslog/50-bastion-audit.conf.example /etc/rsyslog.d/50-bastion-audit.conf
+   nano /etc/rsyslog.d/50-bastion-audit.conf   # adresse et nom du collecteur
+   rsyslogd -N1 && systemctl restart rsyslog
+   ```
+
+3. Ouvrir le port 6514 vers le collecteur dans le pare-feu.
+4. Vérifier : se connecter au portail, puis retrouver la ligne `connexion.ouverte` sur le collecteur.
+
+## Enregistrements
+
+- Activés par autorisation, relus par les rôles qui ont **Relire un enregistrement**. Chaque relecture est
+  inscrite au journal.
+- Supprimés après 30 jours (`BASTION_REC_KEEP_DAYS`). Le journal garde leur empreinte.
+- **Geler** un enregistrement, dans la page **Sessions**, le protège de cette suppression : à faire dès qu'un
+  incident est soupçonné.
+- Sous 2 Gio libres, une alerte est inscrite. Sous 512 Mio, les sessions à enregistrer sont refusées plutôt
+  qu'ouvertes sans trace.
+
+Les enregistrements et le journal contiennent des données personnelles : informer les personnes concernées, et
+fixer les durées de conservation selon les règles qui s'appliquent à l'organisation.

@@ -1,0 +1,51 @@
+# Régler le dépôt GitHub
+
+Pour l'administrateur du dépôt. Ces réglages ne sont pas dans le code : les refaire après avoir créé un dépôt, et les
+relire une fois par an. GitHub déplace parfois ses menus ; les noms ci-dessous sont ceux de décembre 2026.
+
+## 1. Protéger `main` et les versions
+
+Les règles sont écrites dans deux fichiers, à importer tels quels. Avec un compte GitHub gratuit, elles ne
+s'appliquent qu'à un dépôt **public**.
+
+1. *Settings*, puis *Rulesets*, *New ruleset*, *Import a ruleset*.
+2. Choisir `.github/rulesets/main.json`, relire, puis *Create*.
+3. Recommencer avec `.github/rulesets/versions.json`.
+
+| Règle | Effet |
+| --- | --- |
+| `main` | Ni suppression, ni réécriture de l'historique, ni poussée directe : tout passe par une pull request |
+| `main` | Fusion impossible si l'un des quatre contrôles échoue, si la branche est en retard ou si une remarque reste ouverte |
+| `versions` | Une étiquette `v*` ne peut être ni déplacée ni supprimée |
+
+Personne n'y échappe, administrateur compris. Aucune approbation n'est exigée, car GitHub interdit d'approuver sa
+propre pull request : avec un second mainteneur, passer `required_approving_review_count` à 1.
+
+**Vérifier** : la page *Rulesets* montre deux règles actives, et une pull request d'essai affiche les quatre contrôles
+comme obligatoires.
+
+## 2. Sécurité
+
+Dans *Settings*, *Advanced Security*, activer :
+
+| Réglage | Pourquoi |
+| --- | --- |
+| *Private vulnerability reporting* | Bouton *Report a vulnerability*, annoncé dans [SECURITY.md](../../SECURITY.md#signaler-une-faille). Dépôt public seulement |
+| *Dependabot alerts* et *Dependabot security updates* | Alerte et correctif proposé dès qu'une faille est publiée dans une dépendance |
+| *Secret scanning* et *Push protection* | Refuse une poussée qui contient un secret reconnu |
+
+Dans *Settings*, *Actions*, *General* : sous *Workflow permissions*, le jeton en lecture seule ; et *Require approval
+for all external contributors*, pour qu'aucun contrôle ne se lance sur le code d'un inconnu sans accord.
+
+Dans *Settings*, *General*, *Releases* : *Enable release immutability*, si l'option est proposée.
+
+## 3. Ce qui tourne tout seul
+
+| Quand | Quoi |
+| --- | --- |
+| Chaque pull request, chaque fusion | Les quatre contrôles de `.github/workflows/controles.yml` |
+| Chaque lundi | Les mêmes, dont govulncheck : une faille peut être publiée sans que le code ait bougé |
+| Chaque semaine | Dependabot propose les nouvelles versions des dépendances, une semaine au moins après leur sortie. Les correctifs de sécurité n'attendent pas |
+
+Une pull request de Dependabot se relit comme une autre. Rien n'est fusionné automatiquement.
+GitHub suspend les contrôles programmés d'un dépôt public resté 60 jours sans activité : les réactiver dans *Actions*.

@@ -1,0 +1,27 @@
+[Unit]
+Description=Vigilium : installation d'une version demandée depuis le portail
+Documentation=file:/opt/bastion/INSTALLATION.md
+
+[Service]
+Type=oneshot
+SyslogIdentifier=bastion
+# Lancé en root : il remplace le programme et redémarre les services, par mettre-a-jour.sh.
+ExecStart=/opt/bastion/installer-version.sh
+# Un arrêt laisse le temps au retour arrière de finir.
+TimeoutStartSec=45min
+TimeoutStopSec=15min
+
+# Durcissement compatible avec une installation.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

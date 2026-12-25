@@ -1,0 +1,8 @@
+# Réglages de la recherche de secrets (gitleaks). Règles d'origine, moins le code tiers minifié, où
+# des noms de variables ressemblent à des clés.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "xterm.js, publié tel quel par son projet"
+paths = ['''^internal/portal/ui/static/xterm/xterm\.js$''']

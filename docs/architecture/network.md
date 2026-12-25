@@ -1,0 +1,91 @@
+# Réseau et pare-feu
+
+Tous les noms et toutes les adresses de cette page sont des exemples.
+
+## Flux
+
+```mermaid
+flowchart LR
+    U[Utilisateurs] -->|443 HTTPS| B[Vigilium]
+    A[Postes d'administration] -->|22 SSH| B
+    B -->|5900 VNC| V[Postes]
+    B -->|22 SSH| S[Serveurs]
+    B -->|443 HTTPS ou 80 HTTP| W[Consoles web]
+    B -->|636 LDAPS| L[Annuaire]
+    B -->|6514 syslog TLS| J[Collecteur de journaux]
+    B -->|53 DNS| I[Serveur DNS]
+    B -->|4460 NTS, 123 NTP| T[Serveurs de temps publics]
+    B -->|80, 443| D[Dépôts Ubuntu]
+```
+
+| Sens | Port | De | Vers | Nécessaire |
+| --- | --- | --- | --- | --- |
+| Entrée | TCP 443 | Utilisateurs | Portail et console web | Oui |
+| Entrée | TCP 22 | Postes d'administration | SSH du serveur | Oui |
+| Sortie | TCP 5900 | Passerelle | Cibles VNC | Selon les cibles |
+| Sortie | TCP 22 | Passerelle | Cibles SSH | Selon les cibles |
+| Sortie | TCP 443, 80 | Passerelle | Consoles web | Selon les cibles |
+| Sortie | TCP 636 | Portail | Annuaire, en LDAPS | Si un annuaire est configuré |
+| Sortie | TCP 6514 | rsyslog | Collecteur de journaux | Recommandé |
+| Sortie | TCP 587 ou 465 | Passerelle | Serveur SMTP, codes et avis par e-mail | Si le 2ᵉ facteur par e-mail est utilisé |
+| Sortie | UDP et TCP 53 | Serveur | DNS | Oui |
+| Sortie | UDP 123 | Serveur | [Serveurs de temps](../administration/maintenance.md#heure-du-serveur) | Oui |
+| Sortie | TCP 4460 | Compte `_chrony` | `1.ntp.ubuntu.com` à `4.ntp.ubuntu.com`, `ntp-bootstrap.ubuntu.com` | Oui, avec les serveurs publics authentifiés (NTS) |
+| Sortie | TCP 80, 443 | Serveur | Dépôts Ubuntu officiels | Pour les correctifs système |
+| Sortie | TCP 443 | Compte `bastion-maj` | GitHub (`github.com` et ses serveurs de fichiers) | Seulement si la [mise à jour depuis le portail](../procedures/upgrade.md#7-mettre-à-jour-depuis-le-portail-facultatif) est activée |
+
+Le port de chaque cible est réglable sur sa fiche : ouvrir dans le pare-feu ceux que l'on utilise. Le TOTP
+repose sur l'heure : régler [l'heure du serveur](../administration/maintenance.md#heure-du-serveur) est indispensable.
+
+Par défaut, Vigilium ne se connecte **jamais** à Internet de lui-même, ni à GitHub. Le système, lui, y prend l'heure
+et ses correctifs.
+
+## Noms DNS
+
+| Nom | Usage |
+| --- | --- |
+| `bastion.exemple.lan` | Portail. C'est la valeur de `BASTION_HOST` ; toute requête à un autre nom est refusée |
+| `console.bastion.exemple.lan` | Consoles web. Nécessaire seulement si l'on déclare des cibles Web |
+
+Les deux noms pointent vers le même serveur et **doivent figurer dans le certificat TLS**. Un certificat
+générique `*.exemple.lan` ne couvre pas `console.bastion.exemple.lan`, qui a un niveau de plus.
+
+## Segmentation conseillée
+
+- Placer le bastion dans un réseau d'administration à part.
+- N'autoriser l'administration des cibles (5900, 22, 443) **que depuis le bastion**. Sans cette règle, on peut
+  le contourner, et ses contrôles ne protègent plus rien.
+- Réserver le SSH du serveur aux seuls postes d'administration.
+
+## Pare-feu du serveur
+
+[`deploy/bastion.nft`](../../deploy/bastion.nft) bloque tout par défaut, en entrée comme en sortie. Avant de
+l'appliquer, adapter :
+
+| Élément | À renseigner |
+| --- | --- |
+| `USERS` | Réseau des utilisateurs du portail |
+| `CIBLES` | Réseau des cibles |
+| `VNC_PORT`, `SSH_PORT`, `WEB_PORT` | Ports utilisés par les cibles |
+| `admin_ssh` | Adresses des postes d'administration |
+| `depots_apt` | Adresses des dépôts Ubuntu, à rafraîchir : elles changent |
+
+Des flux facultatifs y sont en commentaire, à activer au besoin : l'annuaire (636), le collecteur (6514), le
+serveur SMTP (587 ou 465) et la recherche de versions sur GitHub (443, compte `bastion-maj` seul). Installer le paquet
+`chrony` avant de charger ces règles, et ne pas le purger ensuite : l'une d'elles nomme son compte, `_chrony`. Sans ce
+compte, nftables refuse tout le fichier et le serveur démarre **sans pare-feu**, ce que signale la page **Mise à jour**.
+Les règles d'exemple sont en IPv4 : en IPv6, les flux utiles sont à ajouter.
+
+La mise en place, avec retour arrière automatique pour ne pas perdre l'accès SSH, est dans le
+[guide d'installation](../../INSTALLATION.md#5-pare-feu).
+
+## Limiter les adresses atteintes
+
+Le pare-feu est complété par un contrôle dans la passerelle. L'adresse d'une cible est résolue une seule fois,
+vérifiée, puis utilisée telle quelle : un nom DNS ne peut pas être détourné entre le contrôle et la connexion.
+
+- **SSH et VNC avec identifiant** : l'adresse doit appartenir aux réseaux autorisés de la cible. Pour une cible
+  déclarée par son adresse IP, c'est cette adresse seule.
+- **Web** : l'adresse doit appartenir aux réseaux de `BASTION_RESEAUX`. Variable vide : accès refusé.
+- **VNC sans authentification** (essais seulement) : pas de réseau à comparer. Seule la règle suivante s'applique.
+- **Toujours** : la boucle locale, le multicast et les adresses de lien local sont refusés.

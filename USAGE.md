@@ -1,0 +1,131 @@
+# Utiliser Vigilium
+
+Guide pour les techniciens, les administrateurs et les auditeurs. Chacun ne voit dans le menu que ce que ses
+[rôles](docs/administration/users-and-roles.md) lui permettent.
+
+## Première connexion
+
+1. Ouvrir l'adresse du bastion et saisir l'identifiant et le mot de passe provisoire reçus.
+2. Scanner le code affiché avec une application TOTP, puis saisir le code à 6 chiffres. Si le compte est réglé sur
+   l'e-mail : *Envoyer le code*, puis saisir celui reçu, valable 10 minutes.
+3. Choisir un mot de passe d'au moins 14 caractères. Une phrase convient.
+
+Ensuite, chaque connexion demande le mot de passe puis un code. Si le compte accepte les deux, *Recevoir un code par
+e-mail à la place* remplace l'application TOTP. **Mes clés** permet d'ajouter une clé de sécurité
+FIDO2 à utiliser à la place du code ; le code reste le secours. La session se ferme après 10 minutes d'inactivité.
+
+## Ouvrir une cible
+
+![Page « Mes accès » : liste des cibles autorisées](docs/images/screenshots/mes-acces.png)
+
+**Mes accès** liste les cibles autorisées. L'étoile place une cible en tête de liste.
+
+| Type | Bouton | Ce qui s'ouvre |
+| --- | --- | --- |
+| Poste (VNC) | *Se connecter* | L'écran du poste |
+| Serveur (SSH) | *Terminal SSH* | Un terminal |
+| Équipement (Web) | *Console web* | La page de l'équipement, où l'on saisit ses propres identifiants |
+
+Selon l'autorisation, un motif ou un nouveau code est demandé. Le motif est inscrit au journal : écrire une raison
+utile, par exemple un numéro de ticket.
+
+### Pendant une session VNC
+
+La barre propose, selon les droits : Ctrl+Alt+Suppr, presse-papiers, qualité d'image, choix de l'écran, chat, fichiers,
+blocage du poste, plein écran. **Terminer** ferme la session.
+
+Le presse-papiers passe par une zone de texte : y coller un texte puis *Envoyer au poste*. Ne pas y laisser un mot
+de passe.
+
+### Accès en lecture seule
+
+Sans le droit « Clavier et souris », on regarde sans agir : aucune frappe ne part vers un poste ou un serveur, et une
+console web n'accepte que les consultations. Une page de connexion par formulaire n'y fonctionne donc pas.
+
+### Fin d'une session
+
+Elle se ferme d'elle-même à la durée maximale, après inactivité, à la fin de la plage horaire, ou si un
+administrateur la coupe ou modifie les droits.
+
+## Accès hors plage horaire
+
+Si l'autorisation le permet, *Débloquer exceptionnellement* apparaît sur les cibles fermées. Saisir un motif et un
+**nouveau** code (TOTP, ou e-mail si l'administrateur l'a permis) : l'accès s'ouvre pour 60 minutes. La session est enregistrée et le déblocage est inscrit au
+journal, au nom de la personne.
+
+La cible affiche alors *Débloqué jusqu'au…* et s'ouvre normalement. Le déblocage vaut pour cette cible seulement.
+Une console web n'est pas filmée : chaque page et chaque action sont inscrites au journal.
+
+## Administrer
+
+### Déclarer une cible
+
+1. **Cibles et groupes**, *Nouvelle cible* : type, nom, adresse, port.
+2. Identifiants de la cible :
+   - **SSH** : identifiant et mot de passe ;
+   - **VNC** : compte Windows (MS-Logon) ou mot de passe VNC ;
+   - **Web** : aucun, l'utilisateur se connecte lui-même.
+3. Si la cible est déclarée par un nom DNS, indiquer son réseau autorisé, le plus étroit possible.
+4. L'ajouter à un groupe de cibles.
+
+Utiliser sur la cible un compte réservé au bastion, avec les seuls droits utiles. Pour changer son mot de passe :
+[maintenance](docs/administration/maintenance.md#mot-de-passe-dune-cible).
+
+**Console web en HTTPS** : ouvrir la fiche, *Inspecter le certificat*, comparer l'empreinte affichée avec celle lue
+sur l'équipement lui-même, puis *Épingler cette empreinte*. Sans cela, l'accès reste refusé.
+
+### Donner un accès
+
+![Fiche d'une autorisation](docs/images/screenshots/autorisation.png)
+
+1. Placer les personnes dans un groupe d'utilisateurs, les cibles dans un groupe de cibles.
+2. Choisir ou créer une **plage horaire**.
+3. **Autorisations**, *Nouvelle autorisation* : relier les deux groupes, cocher les fonctions et les conditions.
+4. Relire la phrase en haut de la fiche : elle résume l'accès donné.
+
+Réglage prudent pour commencer : motif obligatoire, enregistrement, heures ouvrées, 120 minutes, et seulement les
+fonctions nécessaires. Le détail de chaque réglage est dans
+[utilisateurs et rôles](docs/administration/users-and-roles.md#autorisations).
+
+### Envoyer les codes par e-mail
+
+Facultatif. **Réglages SMTP**, réservé à l'administrateur complet, déclare le serveur d'envoi
+([réglages](CONFIGURATION.md#envoi-des-e-mails-smtp)). Choisir ensuite le facteur de chaque compte sur sa fiche :
+[deuxième facteur](docs/administration/users-and-roles.md#deuxième-facteur-dun-compte).
+
+### Suivre et couper une session
+
+![Page « Sessions »](docs/images/screenshots/sessions.png)
+
+Le **tableau de bord** et la page **Sessions** montrent les sessions VNC, SSH et les consoles web ouvertes. *Couper* en
+ferme une en quelques secondes. *Geler* protège un enregistrement de la suppression automatique.
+
+Une console web n'est pas filmée. *Relevé* montre chaque page demandée et chaque action envoyée, d'après le journal,
+aux mêmes rôles que la relecture des enregistrements.
+
+### Superviser
+
+**Supervision** montre l'état des services, la version, les correctifs Ubuntu en attente, l'espace disque et les
+certificats qui expirent dans les 30 jours.
+
+**Mise à jour**, réservée à l'administrateur complet, annonce la dernière version publiée et liste les
+[vérifications du bastion](docs/administration/maintenance.md#vérifications-automatiques) : heure, services,
+sauvegarde, dépendances, certificat. Chaque défaut est suivi de ce qu'il faut faire.
+
+## Contrôler et auditer
+
+![Page « Journal »](docs/images/screenshots/journal.png)
+
+- **Journal** : recherche par personne, cible ou événement. En haut, l'état de la chaîne : « Journal intact ».
+- **Sessions**, *Relire* : relecture d'une session enregistrée, en lecture seule. La relecture est elle-même
+  inscrite au journal.
+
+Signification des événements : [journaux](docs/administration/logs.md#principaux-événements).
+
+## En cas de problème
+
+| Situation | Que faire |
+| --- | --- |
+| Mot de passe ou téléphone perdu | Demander une réinitialisation à un administrateur |
+| Message de refus ou écran noir | [Dépannage](docs/procedures/troubleshooting.md) |
+| Connexion ou session que l'on n'a pas faite | Prévenir tout de suite un responsable de la sécurité |

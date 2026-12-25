@@ -1,0 +1,110 @@
+# Contrôles joués sur chaque pull request, sur main, et chaque lundi : une faille peut être publiée
+# dans une dépendance sans que le code ait bougé.
+name: Contrôles
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+# Lecture seule : aucun contrôle n'a besoin d'écrire dans le dépôt.
+permissions:
+  contents: read
+
+concurrency:
+  group: controles-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: local # la version de Go est celle de go.mod, jamais une autre téléchargée en route
+
+jobs:
+  code:
+    name: Format, analyse et tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Les actions sont épinglées par empreinte : une étiquette peut être déplacée, pas un commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: |
+          mal="$(gofmt -l .)"
+          [ -z "$mal" ] || { echo "$mal"; exit 1; }
+      - name: Dépendances intactes et à jour dans go.mod
+        run: |
+          go mod verify
+          go mod tidy -diff
+      - run: go vet ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+      - run: go test -race ./...
+
+  scripts:
+    name: Scripts et mise à jour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: shellcheck -x deploy/scripts/*.sh outils/*.sh test/*.sh
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Documentation fidèle au code
+        run: bash outils/verifier-doc.sh
+      - name: Mise à jour, refus et retour arrière
+        run: bash deploy/scripts/test-maj.sh
+      - name: L'archive est reproductible
+        run: |
+          outils/construire-archive.sh v0.0.0-alpha.0 "$RUNNER_TEMP/a"
+          cp -r . "$RUNNER_TEMP/ailleurs"
+          "$RUNNER_TEMP/ailleurs/outils/construire-archive.sh" v0.0.0-alpha.0 "$RUNNER_TEMP/b"
+          cmp "$RUNNER_TEMP/a/SHA256SUMS" "$RUNNER_TEMP/b/SHA256SUMS"
+
+  securite:
+    name: Failles connues et secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # un secret retiré d'un fichier reste dans l'historique
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Failles connues dans le code appelé
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Aucun secret dans le code ni dans l'historique
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner .
+
+  parcours:
+    name: Parcours complet dans un navigateur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Poste VNC d'essai et navigateur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tigervnc-standalone-server tigervnc-tools xterm imagemagick
+          npm ci --prefix test --ignore-scripts
+          npx --prefix test playwright install --with-deps chromium
+      - run: bash test/lancer.sh

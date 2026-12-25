@@ -1,0 +1,19 @@
+[Unit]
+Description=Vigilium : comptage des mises à jour Ubuntu en attente
+Documentation=file:/opt/bastion/INSTALLATION.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+SyslogIdentifier=bastion
+# Lancé en root : apt-get update a besoin des privilèges. Le script ne modifie rien (simulation).
+ExecStart=/opt/bastion/maj-systeme.sh
+Environment=BASTION_MAJ_SYSTEME=/var/lib/bastion/maj-systeme.json
+
+# Durcissement : apt a besoin du réseau et d'écrire ses caches ; on borne le reste.
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ReadWritePaths=/var/lib/bastion /var/lib/apt /var/cache/apt

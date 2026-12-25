@@ -1,0 +1,187 @@
+# Configuration de Vigilium
+
+Vigilium se règle à deux endroits :
+
+- **les services**, par des variables d'environnement dans systemd : nom, certificat, réseaux, conservation ;
+- **le portail**, pour tout le reste : utilisateurs, cibles, droits, plages horaires, envoi des e-mails.
+
+## Modifier un réglage
+
+Ne pas modifier les unités livrées : passer par une surcharge, conservée lors des mises à jour.
+
+```bash
+sudo systemctl edit bastion-portal      # ou bastion-gateway
+```
+
+```ini
+[Service]
+Environment=BASTION_HOST=bastion.exemple.lan
+```
+
+```bash
+sudo systemctl restart bastion-portal
+systemctl show -p Environment bastion-portal      # valeurs réellement appliquées
+```
+
+Redémarrer l'un ou l'autre service **coupe les sessions en cours**. Redémarrer la passerelle redémarre aussi le
+portail.
+
+> [!WARNING]
+> Ne jamais mettre un mot de passe ou une clé dans une variable : elle est lisible par `systemctl show`. Les
+> secrets se déposent dans des fichiers réservés à root, remis au service par `LoadCredential`.
+
+## Portail (`bastion-portal`)
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `BASTION_HOST` | aucun, **obligatoire** | Nom DNS du portail. Toute requête à un autre nom est refusée |
+| `BASTION_LISTEN` | `:443` | Adresse et port d'écoute |
+| `BASTION_CERT`, `BASTION_CERT_KEY` | remis par systemd | Certificat TLS et sa clé. Après un renouvellement, [redémarrer le portail](docs/administration/maintenance.md#certificat-du-portail) |
+| `BASTION_CERT_ALERT_DAYS` | `21` | Jours avant expiration où l'alerte est inscrite au journal |
+| `BASTION_LDAP_CONFIG` | vide | Fichier des annuaires. Vide : comptes locaux seulement |
+| `BASTION_WEBAUTHN_RPID` | `BASTION_HOST` | Domaine des clés FIDO2 |
+| `BASTION_WEBAUTHN_ORIGINS` | `https://` + `BASTION_HOST` | Origines acceptées, séparées par des virgules. À régler si le port n'est pas 443 |
+| `BASTION_ETAT` | `/var/lib/bastion/etat.json` | Version installée, écrite par la mise à jour |
+| `BASTION_MAJ_SYSTEME` | `/var/lib/bastion/maj-systeme.json` | Correctifs Ubuntu en attente, écrits par le minuteur |
+| `BASTION_VERIFS` | `/run/bastion-verifs/etat.json` | Résultat des [vérifications](docs/administration/maintenance.md#vérifications-automatiques) du serveur |
+
+Changer `BASTION_WEBAUTHN_RPID` rend inutilisables les clés FIDO2 déjà inscrites. Si `BASTION_HOST` est une
+adresse IP, les clés FIDO2 sont désactivées : la norme exige un nom. Le TOTP continue de fonctionner.
+
+## Passerelle (`bastion-gateway`)
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `BASTION_RESEAUX` | vide | Réseaux où se trouvent les consoles **web**. Vide : tout accès web est refusé |
+| `BASTION_REC_KEEP_DAYS` | `30` | Jours de conservation des enregistrements ; `0` pour tout garder |
+| `BASTION_REC_WARN_FREE` | `2048` | Alerte quand l'espace libre passe sous ce seuil, en Mio |
+| `BASTION_REC_MIN_FREE` | `512` | Sous ce seuil, en Mio, une session à enregistrer est refusée |
+| `BASTION_RECORDINGS` | `/var/lib/bastion/recordings` | Dossier des enregistrements |
+| `BASTION_FT_CAP` | `0` | Taille maximale d'un fichier transféré, en Mio. `0` : transfert désactivé |
+| `BASTION_FT_QUOTA` | `2048` | Espace total des transferts, en Mio |
+| `BASTION_FT_DIR` | `/var/lib/bastion/transfert` | Dossier de passage des transferts |
+| `BASTION_KEY_FILE` | remis par systemd | Clé du coffre |
+| `BASTION_MAJ_DEMANDE` | `/run/bastion-maj/demande.json` | Demande de mise à jour transmise au service d'installation |
+
+`BASTION_RESEAUX` accepte plusieurs réseaux séparés par des virgules, **sans espace** : systemd couperait la
+valeur au premier. Indiquer les seuls réseaux d'administration, jamais `0.0.0.0/0`.
+
+```ini
+Environment=BASTION_RESEAUX=10.10.20.0/24,10.10.30.0/24
+```
+
+## Vérifications (`bastion-verifs`)
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `BASTION_SAUVEGARDES` | `/var/backups/vigilium-quotidien` | Dossier où chercher la dernière sauvegarde, fichiers `bastion-*.db` |
+
+## Variables communes
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `BASTION_MAJ_WEB` | vide (désactivée) | `1` : [mise à jour depuis le portail](docs/procedures/upgrade.md#7-mettre-à-jour-depuis-le-portail-facultatif), avec d'autres étapes à suivre |
+| `BASTION_MAJ_DISPONIBLE` | `/var/lib/vigilium-maj/depot/disponible.json` | Version prête à installer |
+| `BASTION_MAJ_RESULTAT` | `/var/lib/vigilium-maj/resultat.json` | Résultat de la dernière installation demandée |
+| `BASTION_ROTATION` | vide (désactivée) | `1` : permet de changer le mot de passe d'une [cible SSH](docs/administration/maintenance.md#mot-de-passe-dune-cible) depuis sa fiche |
+| `BASTION_DATA` | `/var/lib/bastion` | Dossier des données |
+| `BASTION_SOCKET` | `/run/bastion/gateway.sock` | Socket entre portail et passerelle |
+
+Ces valeurs doivent être identiques dans les deux services. Pour `BASTION_ROTATION` et
+`BASTION_MAJ_WEB`, la passerelle décide ; le portail ne fait qu'afficher le formulaire. Les chemins `BASTION_MAJ_*`
+sont fixes dans les scripts : ne pas les changer sur un serveur.
+
+`BASTION_DEV_LOOPBACK`,
+`BASTION_RACINE_ESSAI` et `BASTION_DELAI_ESSAI` servent aux essais : **jamais sur un vrai serveur**.
+`BASTION_DEV_LOOPBACK` lève l'interdiction de joindre le serveur lui-même.
+
+## Annuaire Active Directory ou LDAP
+
+Facultatif. L'annuaire vérifie le mot de passe, rien d'autre : le compte est créé dans le bastion, ses droits y
+sont donnés, et le second facteur du bastion reste exigé. LDAPS est obligatoire.
+
+1. Créer dans l'annuaire un compte de service en **lecture seule**.
+2. Déposer trois fichiers, propriété de root, en `0400` :
+
+   | Fichier | Contenu |
+   | --- | --- |
+   | `/etc/bastion/ldap/annuaires.json` | Configuration ci-dessous, sans secret |
+   | `/etc/bastion/ldap/service` | Mot de passe du compte de service |
+   | `/etc/bastion/ldap/ca.pem` | Autorité qui a signé le certificat de l'annuaire |
+
+   ```json
+   [
+     {
+       "nom": "entreprise",
+       "url": "ldaps://annuaire.exemple.lan:636",
+       "base_dn": "DC=exemple,DC=lan",
+       "profil": "ad",
+       "service_dn": "CN=svc-vigilium,OU=Services,DC=exemple,DC=lan",
+       "service_mdp_fichier": "/run/credentials/bastion-portal.service/ldap-mdp",
+       "ca_fichier": "/run/credentials/bastion-portal.service/ldap-ca"
+     }
+   ]
+   ```
+
+3. Remettre ces fichiers au portail, par `systemctl edit bastion-portal` :
+
+   ```ini
+   [Service]
+   LoadCredential=ldap-config:/etc/bastion/ldap/annuaires.json
+   LoadCredential=ldap-mdp:/etc/bastion/ldap/service
+   LoadCredential=ldap-ca:/etc/bastion/ldap/ca.pem
+   Environment=BASTION_LDAP_CONFIG=%d/ldap-config
+   ```
+
+4. Ouvrir le port 636 vers l'annuaire dans le pare-feu, puis redémarrer le portail.
+5. Sur la fiche de chaque utilisateur concerné, choisir l'annuaire dans **Source d'authentification**.
+
+| Champ | Valeur |
+| --- | --- |
+| `nom` | Nom affiché dans le portail. « local » est réservé |
+| `profil` | `ad` : connexion par `sAMAccountName`. `posix` : par `uid` (OpenLDAP, FreeIPA) |
+| `ca_fichier` | Vide : autorités reconnues par le système |
+
+Un fichier absent désactive l'annuaire ; un fichier invalide empêche le portail de démarrer. Garder toujours un
+administrateur complet **local** : si l'annuaire tombe, ses comptes ne peuvent plus se connecter.
+
+## Envoi des e-mails (SMTP)
+
+Facultatif. Sert aux codes par e-mail et à l'avis envoyé à l'ancienne adresse quand celle d'un compte change. Se règle
+dans **Réglages SMTP**, page réservée à l'administrateur complet. Enregistrer demande un nouveau code.
+
+| Champ | Valeur |
+| --- | --- |
+| Serveur, port | Nom du serveur, tel qu'il figure dans son certificat. 587 en STARTTLS, 465 en TLS direct |
+| Sécurité | STARTTLS ou TLS direct. Un serveur sans chiffrement est refusé |
+| Adresse d'expéditeur | Adresse que ce serveur accepte |
+| Identifiant, mot de passe | Facultatifs. Le mot de passe est chiffré par le coffre et jamais réaffiché |
+
+1. Ouvrir le port vers ce serveur dans le pare-feu : ligne en commentaire dans `deploy/bastion.nft`.
+2. Si son certificat vient d'une autorité interne, l'ajouter au système (`/usr/local/share/ca-certificates/`, puis
+   `update-ca-certificates`) et redémarrer la passerelle.
+3. Enregistrer, puis essayer avec un compte sans privilège avant d'y passer d'autres comptes.
+
+Envois limités à un par minute et cinq par heure, par personne et par usage. Garder un administrateur complet **en
+TOTP** : si la messagerie tombe, les comptes en e-mail seul ne se connectent plus.
+
+## Rôles et permissions
+
+Ils se règlent dans le portail. Rôles fournis, niveaux et cumuls refusés :
+[utilisateurs et rôles](docs/administration/users-and-roles.md).
+
+## Journalisation
+
+| Réglage | Où |
+| --- | --- |
+| Journal d'audit | Toujours actif, non désactivable |
+| Envoi vers un collecteur distant | rsyslog : [journaux](docs/administration/logs.md#envoyer-le-journal-vers-un-collecteur) |
+| Enregistrement d'une session | Par autorisation, dans le portail |
+| Durée de conservation des enregistrements | `BASTION_REC_KEEP_DAYS` |
+| Durée de conservation du journal système | `journald.conf` d'Ubuntu |
+
+## Limites fixes
+
+Elles sont dans le code et ne se règlent pas : 10 minutes d'inactivité et 10 heures au plus pour une session du
+portail, 14 caractères au moins par mot de passe, 5 sessions ouvertes par personne et 50 en tout, 60 minutes par
+déblocage exceptionnel, TLS 1.3 au minimum sur le portail.

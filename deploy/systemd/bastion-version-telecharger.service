@@ -1,0 +1,44 @@
+[Unit]
+Description=Vigilium : recherche et téléchargement d'une nouvelle version (n'installe rien)
+Documentation=file:/opt/bastion/INSTALLATION.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Compte sans droit : ni la base, ni la clé du coffre, ni le programme installé ne lui sont ouverts.
+User=bastion-maj
+Group=bastion-maj
+SyslogIdentifier=bastion
+ExecStart=/opt/bastion/telecharger-version.sh
+TimeoutStartSec=45min
+LoadCredential=signataires:/etc/bastion/signataires-autorises
+# Seul endroit où il écrit. Le dossier parent appartient à root.
+StateDirectory=vigilium-maj/depot
+StateDirectoryMode=0755
+
+# Durcissement.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/var/lib/bastion -/var/backups -/run/bastion -/run/bastion-maj
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallArchitectures=native

@@ -1,0 +1,10 @@
+[Unit]
+Description=Vigilium : comptage quotidien des mises à jour Ubuntu
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

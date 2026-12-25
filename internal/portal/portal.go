@@ -1,0 +1,907 @@
+// Package portal sert l'interface web : comptes, administration et affichage VNC.
+//
+// Il ne détient pas la clé du coffre. Pour tout secret et toute session, il passe par la passerelle,
+// qui refait ses propres vérifications.
+package portal
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vigilium-project/vigilium/internal/access"
+	"github.com/vigilium-project/vigilium/internal/audit"
+	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/fido"
+	"github.com/vigilium-project/vigilium/internal/gateway"
+	"github.com/vigilium-project/vigilium/internal/ldapauth"
+)
+
+//go:embed ui
+var ui embed.FS
+
+type Portal struct {
+	db          *sql.DB
+	host        string // nom DNS attendu du portail, sans port
+	consoleHost string // sous-domaine dédié servant UNIQUEMENT la console web (isolation d'origine)
+	gw          *http.Client
+	tr          *http.Transport
+	tpl         *template.Template
+
+	Version       string           // version du binaire, posée à la compilation (« dev » hors version publiée)
+	Rotation      bool             // rotation du mot de passe d'un compte cible SSH activée (BASTION_ROTATION) ; AFFICHAGE seulement, la passerelle fait foi
+	EtatFichier   string           // fichier d'état écrit par le script de mise à jour (vide = pas de bandeau)
+	MajSysteme    string           // fichier des mises à jour Ubuntu en attente, écrit par le minuteur système
+	MajWeb        bool             // mise à jour depuis le web (BASTION_MAJ_WEB) : affichage et relais, la passerelle décide
+	MajDisponible string           // version prête à installer, lue pour l'affichage
+	MajResultat   string           // avancement de la dernière installation, lu pour l'affichage
+	Verifs        string           // résultat du contrôle du serveur, écrit en root par bastion-verifs.service
+	CertExpiry    func() time.Time // expiration du certificat TLS servi par le bastion (nil si inconnue)
+
+	CertCouvre func(nom string) bool // le certificat servi couvre-t-il ce nom DNS (nil si inconnu)
+
+	// Annuaires AD/LDAP connus, par nom (la valeur d'auth_source d'un utilisateur). Vide = aucun
+	// annuaire configuré : tous les comptes s'authentifient localement. Rempli par cmd/bastion.
+	Annuaires map[string]ldapauth.Config
+	// ldapAuth vérifie un couple (identifiant, mot de passe) contre un annuaire. Par défaut
+	// ldapauth.Authentifier ; remplaçable en test pour éviter un vrai serveur LDAPS.
+	ldapAuth func(context.Context, ldapauth.Config, string, string) (ldapauth.Resultat, error)
+
+	// Fido mène les cérémonies WebAuthn (MFA par clé de sécurité). nil = non configuré. Vérifié
+	// CÔTÉ PORTAIL : la clé publique n'est pas un secret, donc aucun besoin du coffre et
+	// l'invariant « le portail ne charge jamais la clé du coffre » est préservé (contraste avec le
+	// TOTP, qui passe par la passerelle). Rempli par cmd/bastion. Le TOTP reste le MFA obligatoire.
+	Fido *fido.Service
+	// waMu/waSess gardent la donnée de session d'une cérémonie WebAuthn en cours, le temps que le
+	// navigateur réponde. Clé = hash de la session ; valeur à usage unique, expirée après un court
+	// délai. En mémoire seulement : une cérémonie interrompue est simplement à reprendre.
+	waMu   sync.Mutex
+	waSess map[string]ceremonie
+
+	mu      sync.Mutex
+	flash   map[string]flash
+	chain   chainState
+	guarded []string // routes protégées, relues par les tests
+}
+
+type flash struct {
+	Text string
+	Bad  bool
+}
+
+type chainState struct {
+	OK    bool
+	Lines int64
+	At    time.Time
+}
+
+func New(d *sql.DB, host, socket string) (*Portal, error) {
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var dl net.Dialer
+		return dl.DialContext(ctx, "unix", socket)
+	}}
+	h := strings.ToLower(host)
+	p := &Portal{db: d, host: h, consoleHost: "console." + h, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
+	t, err := template.New("").Option("missingkey=error").Funcs(funcs).ParseFS(ui, "ui/*.html")
+	p.tpl = t
+	return p, err
+}
+
+// Watch vérifie régulièrement la chaîne du journal.
+func (p *Portal) Watch(ctx context.Context) {
+	for {
+		n, err := audit.Verify(ctx, p.db)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			slog.Error("journal", "err", err)
+		}
+		p.mu.Lock()
+		p.chain = chainState{err == nil, n, time.Now()}
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Minute):
+		}
+	}
+}
+
+func (p *Portal) Handler() http.Handler {
+	m := http.NewServeMux()
+	static, _ := fs.Sub(ui, "ui/static")
+	files := http.StripPrefix("/static/", http.FileServerFS(static))
+	m.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	})
+	// Sans session complète
+	m.HandleFunc("GET /login", p.loginPage)
+	m.HandleFunc("POST /login", p.login)
+	m.HandleFunc("GET /totp", p.stage(auth.StageMFA, p.totpPage))
+	m.HandleFunc("POST /totp", p.stage(auth.StageMFA, p.totp))
+	// Second facteur par clé FIDO2 (facultatif, à la place du code TOTP). Cérémonie WebAuthn menée
+	// côté portail, pendant l'étape MFA, avant toute session complète.
+	m.HandleFunc("POST /mfa/webauthn/begin", p.stage(auth.StageMFA, p.mfaWebauthnBegin))
+	m.HandleFunc("POST /mfa/webauthn/finish", p.stage(auth.StageMFA, p.mfaWebauthnFinish))
+	m.HandleFunc("GET /mfa/email", p.stage(auth.StageMFA, p.mfaEmailPage))
+	m.HandleFunc("POST /mfa/email/send", p.stage(auth.StageMFA, p.mfaEmailSend))
+	m.HandleFunc("POST /mfa/email/verify", p.stage(auth.StageMFA, p.mfaEmailVerify))
+	m.HandleFunc("GET /first-password", p.stage(auth.StageChange, p.passwordPage))
+	m.HandleFunc("POST /first-password", p.stage(auth.StageChange, p.password))
+	// État de session, pour la déconnexion après inactivité (idle.js). Lecture seule :
+	// /session ne touche pas la session (le minuteur n'est pas remis à zéro) ;
+	// /keepalive la prolonge quand l'utilisateur est actif.
+	m.HandleFunc("GET /session", func(w http.ResponseWriter, r *http.Request) {
+		c, _ := p.load(w, r)
+		reply(w, http.StatusOK, map[string]bool{"vivante": c != nil && c.s.Stage == auth.StageFull})
+	})
+	m.HandleFunc("GET /keepalive", func(w http.ResponseWriter, r *http.Request) {
+		c, _ := p.load(w, r)
+		alive := c != nil && c.s.Stage == auth.StageFull
+		if alive {
+			auth.Touch(r.Context(), p.db, c.s.Hash)
+		}
+		reply(w, http.StatusOK, map[string]bool{"vivante": alive})
+	})
+	// Session complète, droit vérifié pour chaque route
+	on := func(route, perm string, level int, h handler) {
+		p.guarded = append(p.guarded, route)
+		m.HandleFunc(route, p.need(perm, level, h))
+	}
+	on("GET /{$}", "", 0, p.home)
+	on("GET /password", "", 0, p.passwordPage)
+	on("POST /password", "", 0, p.password)
+	on("POST /logout", "", 0, p.logout)
+	// Gestion par chacun de ses propres clés de sécurité (enrôlement et retrait), session complète.
+	on("GET /profil", "", 0, p.profilPage)
+	on("POST /profil/webauthn/begin", "", 0, p.profilWebauthnBegin)
+	on("POST /profil/webauthn/finish", "", 0, p.profilWebauthnFinish)
+	on("POST /profil/webauthn/suppr", "", 0, p.profilWebauthnSuppr)
+	on("GET /dashboard", "sessions", 1, p.dashboard)
+	on("GET /access", "connect", 2, p.accessPage)
+	on("POST /favori", "connect", 2, p.favori) // favori purement visuel : même garde que la page des accès, aucun droit accordé
+	on("GET /vnc", "connect", 2, p.vncPage)
+	on("GET /ssh", "connect", 2, p.sshPage)
+	on("POST /ticket", "connect", 2, p.ticket)
+	on("GET /console", "connect", 2, p.console)
+	on("POST /console", "connect", 2, p.consolePost)
+	on("GET /breakglass", "connect", 2, p.breakGlassPage)
+	on("POST /breakglass", "connect", 2, p.breakGlassPost)
+	on("GET /sessions", "", 0, p.sessionsPage)
+	on("POST /sessions", "sessions", 2, p.kill)
+	on("POST /sessions/hold", "", 0, p.hold) // droit vérifié dans le gestionnaire (sessions ou recordings, édition)
+	on("GET /supervision", "", 0, p.supervision)
+	on("GET /replay", "recordings", 1, p.replayPage)
+	on("GET /releve", "recordings", 1, p.releve)
+	on("GET /audit", "audit", 1, p.auditPage)
+	on("GET /users", "users", 1, p.usersPage)
+	on("POST /users", "users", 2, p.usersPost)
+	on("GET /users/{id}", "users", 1, p.userPage)
+	on("POST /users/{id}", "", 0, p.userPost) // droit vérifié selon l'action
+	on("GET /targets", "targets", 1, p.targetsPage)
+	on("POST /targets", "targets", 2, p.targetsPost)
+	on("GET /targets/{id}", "targets", 1, p.targetPage)
+	on("POST /targets/{id}", "targets", 2, p.targetPost)
+	// Rotation du mot de passe d'un compte cible SSH : réservée au droit « comptes » en édition.
+	// La passerelle revérifie tout (verrou, droit, TOTP frais, motif) : c'est elle qui fait foi.
+	on("POST /targets/{id}/rotate", "accounts", access.Edit, p.targetRotate)
+	on("GET /timeframes", "grants", 1, p.timeframesPage)
+	on("POST /timeframes", "grants", 2, p.timeframesPost)
+	on("GET /timeframes/{id}", "grants", 1, p.timeframePage)
+	on("POST /timeframes/{id}", "grants", 2, p.timeframePost)
+	on("GET /grants", "grants", 1, p.grantsPage)
+	on("GET /grants/{id}", "grants", 1, p.grantPage)
+	on("POST /grants/{id}", "grants", 2, p.grantPost)
+	on("GET /roles", "roles", 1, p.rolesPage)
+	on("POST /roles", "roles", 2, p.rolesPost)
+	// Réservées à l'administrateur complet.
+	on("GET /maj", access.Full, access.View, p.maj)
+	on("POST /maj", access.Full, access.View, p.majDemander)
+	on("GET /smtp", access.Full, access.View, p.smtpPage)
+	on("POST /smtp", access.Full, access.View, p.smtpPost)
+	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
+
+	proxy := &httputil.ReverseProxy{Transport: p.tr, Rewrite: func(r *httputil.ProxyRequest) {
+		r.Out.URL.Scheme, r.Out.URL.Host = "http", "gateway"
+		r.Out.Host = r.In.Host // la passerelle compare l'origine à ce nom
+		r.Out.Header.Set("X-Bastion-Client", clientIP(r.In))
+	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		slog.Error("passerelle injoignable", "err", err)
+		http.Error(w, "passerelle indisponible", http.StatusBadGateway)
+	}}
+	m.Handle("GET /ws/vnc", proxy)
+	m.Handle("GET /ws/ssh", proxy)
+	m.Handle("GET /ws/replay", proxy)
+	// Ouverture de la console : servie SUR L'HÔTE CONSOLE (le guard n'y laisse passer que /web/*).
+	// Motif exact, plus spécifique que le sous-arbre /web/ : le ServeMux le préfère au relais. Il
+	// consomme le passage à usage unique posé par /console et pose le cookie de session web sur cette
+	// origine, puis redirige vers /web/.
+	m.HandleFunc("GET /web/_ouvrir", p.ouvrirConsole)
+	// Console web HTTPS (lot 5), toutes méthodes et sous-chemins. La passerelle revérifie tout
+	// (jeton de session web, droit, plage horaire) et établit la connexion TLS épinglée vers la cible.
+	m.Handle("/web/", proxy)
+	// Transfert de fichiers (modèle courtier) : le navigateur fournit un ticket de transfert
+	// (POST /ticket avec transfert=1) puis parle à la passerelle via ce relais. Les octets ne
+	// transitent jamais en clair hors du bastion ; la passerelle revérifie tout (ticket, droit).
+	m.Handle("POST /fichier/envoi", proxy)
+	m.Handle("GET /fichier/reception", proxy)
+
+	return p.guard(http.NewCrossOriginProtection().Handler(m))
+}
+
+func (p *Portal) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		onConsole := strings.EqualFold(host, p.consoleHost)
+		if !onConsole && !strings.EqualFold(host, p.host) {
+			http.Error(w, "nom de serveur inconnu", http.StatusMisdirectedRequest)
+			return
+		}
+		isWeb := strings.HasPrefix(r.URL.Path, "/web/")
+		// Isolation d'origine : la console web est servie UNIQUEMENT sur le sous-domaine dédié, et le
+		// portail ne la sert JAMAIS en same-origin. Ainsi le JavaScript d'une console (iRMC
+		// éventuellement vulnérable) tourne sous une origine distincte et ne peut pas atteindre
+		// l'API du portail avec la session de l'administrateur.
+		if onConsole {
+			if !isWeb { // l'hôte console n'expose aucun endpoint du portail
+				http.NotFound(w, r)
+				return
+			}
+			// La console relayée est une application tierce (la cible) : elle porte ses propres
+			// en-têtes de sécurité et peut recevoir de gros corps (firmware). On ne lui impose donc
+			// ni la CSP stricte du portail — qui la casserait — ni le plafond de corps de 64 Kio.
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isWeb { // sur l'hôte portail, la console n'est jamais servie (origine séparée)
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func clientIP(r *http.Request) string {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return "inconnue"
+	}
+	return h
+}
+
+// ---- Contexte d'une requête
+
+type req struct {
+	p     *Portal
+	w     http.ResponseWriter
+	r     *http.Request
+	s     *auth.Session
+	perms map[string]int
+	ip    string
+}
+
+type handler func(*req) error
+
+// bad est une erreur destinée à l'utilisateur ; toute autre erreur reste dans le journal technique.
+type bad string
+
+func (b bad) Error() string { return string(b) }
+
+var errForbidden = errors.New("interdit")
+
+func (p *Portal) load(w http.ResponseWriter, r *http.Request) (*req, error) {
+	c, err := r.Cookie(gateway.Cookie)
+	if err != nil {
+		return nil, nil
+	}
+	s, err := auth.Lookup(r.Context(), p.db, auth.Hash(c.Value))
+	if err != nil || s == nil {
+		return nil, err
+	}
+	return &req{p: p, w: w, r: r, s: s, ip: clientIP(r)}, nil
+}
+
+func (p *Portal) stage(stage string, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := p.load(w, r)
+		if err == nil && (c == nil || c.s.Stage != stage) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if err == nil {
+			err = h(c)
+		}
+		p.finish(w, r, c, err)
+	}
+}
+
+func (p *Portal) need(perm string, level int, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := p.load(w, r)
+		if err == nil && (c == nil || c.s.Stage != auth.StageFull) {
+			if r.URL.Path == "/ticket" {
+				reply(w, http.StatusUnauthorized, map[string]string{"error": "Session expirée, reconnectez-vous."})
+			} else {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+			}
+			return
+		}
+		if err == nil {
+			c.perms, err = perms(r.Context(), p.db, c.s.UserID)
+		}
+		if err == nil && perm != "" && c.perms[perm] < level {
+			err = errForbidden
+		}
+		if err == nil {
+			auth.Touch(r.Context(), p.db, c.s.Hash)
+			err = h(c)
+		}
+		p.finish(w, r, c, err)
+	}
+}
+
+func (p *Portal) finish(w http.ResponseWriter, r *http.Request, c *req, err error) {
+	var b bad
+	switch {
+	case err == nil:
+	case errors.Is(err, errForbidden):
+		http.Error(w, "Accès refusé.", http.StatusForbidden)
+	case errors.As(err, &b) && r.Method == http.MethodPost && c != nil:
+		c.say(string(b), true)
+		// La page d'où vient le formulaire, paramètres compris : sans eux, /console et /breakglass ne
+		// sauraient plus de quelle cible il s'agit et le message serait perdu.
+		http.Redirect(w, r, (&url.URL{Path: r.URL.Path, RawQuery: r.URL.RawQuery}).String(), http.StatusSeeOther)
+	case errors.As(err, &b):
+		http.Error(w, string(b), http.StatusBadRequest)
+	default:
+		slog.Error("portail", "chemin", r.URL.Path, "err", err)
+		http.Error(w, "Erreur interne, inscrite au journal technique.", http.StatusInternalServerError)
+	}
+}
+
+func perms(ctx context.Context, q querier, uid int64) (map[string]int, error) {
+	m := map[string]int{access.Full: 0}
+	for _, k := range access.Perms {
+		m[k] = 0
+	}
+	rs, err := rows(ctx, q, `SELECT p.perm AS perm,max(p.level) AS level FROM user_roles r JOIN role_perms p ON p.role_id=r.role_id WHERE r.user_id=? GROUP BY p.perm`, uid)
+	for _, r := range rs {
+		m[r["perm"].(string)] = int(r["level"].(int64))
+	}
+	return m, err
+}
+
+func (c *req) ctx() context.Context { return c.r.Context() }
+
+func (c *req) say(text string, isBad bool) {
+	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	if len(c.p.flash) > 1000 { // messages jamais lus
+		clear(c.p.flash)
+	}
+	c.p.flash[c.s.Hash] = flash{text, isBad}
+}
+
+func (c *req) done(text, to string) error {
+	c.say(text, false)
+	http.Redirect(c.w, c.r, to, http.StatusSeeOther)
+	return nil
+}
+
+// totpFrais fait vérifier et consommer un facteur frais par la passerelle, avant une action sensible.
+// Le facteur dépend du compte : TOTP, code e-mail, ou l'un des deux pour un compte à deux facteurs. Le
+// portail transmet le facteur choisi (champ « facteur » du formulaire, vide = laisser la passerelle
+// choisir le seul facteur actif, ou le TOTP pour un compte à deux facteurs). La passerelle (facteurFrais)
+// reste seule juge. Il rend le message à montrer si le facteur est refusé, vide sinon.
+func (c *req) totpFrais(refus string) (string, error) {
+	code, out, err := c.call("/totp/verify", map[string]any{"User": c.s.UserID, "Code": c.f("code"), "Facteur": c.f("facteur")})
+	if err != nil || code == http.StatusOK {
+		return "", err
+	}
+	if e, _ := out["error"].(string); code == http.StatusForbidden && e != "" {
+		return "Action refusée : " + e + ".", nil
+	}
+	return refus, nil
+}
+
+// frais renvoie, pour le compte courant, les facteurs frais qu'il peut présenter avant une action
+// sensible : le TOTP (facteur 'totp' ou 'both') et le code e-mail (facteur 'email' ou 'both' ET autorisé
+// au sensible). Les formulaires d'action sensible s'en servent pour proposer le bon choix ; la passerelle
+// (facteurFrais) reste seule juge à la validation.
+func (c *req) frais() (map[string]any, error) {
+	m, err := c.one(`SELECT mfa_kind,email_sensible FROM users WHERE id=?`, c.s.UserID)
+	if err != nil {
+		return nil, err
+	}
+	kind, _ := m["mfa_kind"].(string)
+	sens, _ := m["email_sensible"].(int64)
+	return map[string]any{
+		"TOTP":  kind == "totp" || kind == "both",
+		"Email": (kind == "email" || kind == "both") && sens == 1,
+	}, nil
+}
+
+// mfaEmailSensible fait envoyer par la passerelle un code e-mail pour une ACTION SENSIBLE, pendant une
+// session complète. La passerelle vérifie le facteur du compte et l'autorisation au sensible. Répond en
+// JSON : appelé en fetch depuis la page de l'action (script /static/frais.js).
+func (p *Portal) mfaEmailSensible(c *req) error {
+	code, out, err := c.call("/email-code/send-sensible", map[string]any{})
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		msg, _ := out["error"].(string)
+		if msg == "" {
+			msg = "Envoi du code impossible."
+		}
+		reply(c.w, code, map[string]any{"error": msg})
+		return nil
+	}
+	reply(c.w, http.StatusOK, map[string]bool{"ok": true})
+	return nil
+}
+
+// smtpPage affiche les réglages SMTP (sans le mot de passe, jamais réaffiché). Pleine session, droit
+// d'administrateur complet.
+func (p *Portal) smtpPage(c *req) error {
+	m, err := c.one(`SELECT enabled,host,port,security,sender,username,(password_enc IS NOT NULL AND length(password_enc)>0) AS haspw FROM smtp WHERE id=1`)
+	if err != nil {
+		return err
+	}
+	fr, err := c.frais()
+	if err != nil {
+		return err
+	}
+	return c.render("smtp", "smtp", "Réglages SMTP", "Serveur d'envoi des codes et avis par e-mail.", map[string]any{"S": m, "Frais": fr})
+}
+
+// smtpPost relaie les réglages SMTP à la passerelle, qui seule les écrit (mot de passe scellé par le
+// coffre) et exige un facteur frais (action sensible). Le portail ne manipule jamais le mot de passe scellé.
+func (p *Portal) smtpPost(c *req) error {
+	in := map[string]any{
+		"Enabled":     c.on("enabled"),
+		"Host":        c.f("host"),
+		"Port":        int(c.num("port")),
+		"Security":    c.f("security"),
+		"Sender":      c.f("sender"),
+		"Username":    c.f("username"),
+		"SetPassword": c.on("setpw"),
+		"Password":    c.r.PostFormValue("password"),
+		"Code":        c.f("code"),
+		"Facteur":     c.f("facteur"),
+	}
+	code, out, err := c.call("/smtp/save", in)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Réglages refusés : %v.", out["error"]), true)
+	} else {
+		c.say("Réglages SMTP enregistrés.", false)
+	}
+	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
+	return nil
+}
+
+func (c *req) audit(event, detail string) error {
+	return audit.Log(c.ctx(), c.p.db, c.s.Name, c.ip, event, detail)
+}
+
+// change inscrit l'action au journal AVANT de la faire : sans journal, pas de changement.
+func (c *req) change(event, detail string, fn func(*sql.Tx) error) error {
+	if err := c.audit(event, detail); err != nil {
+		return err
+	}
+	tx, err := c.p.db.BeginTx(c.ctx(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = fn(tx); err == nil {
+		err = tx.Commit()
+	}
+	if err == nil {
+		return nil
+	}
+	tx.Rollback()
+	switch s := err.Error(); {
+	case strings.Contains(s, "UNIQUE constraint"):
+		err = bad("Ce nom existe déjà.")
+	case strings.Contains(s, "FOREIGN KEY constraint"):
+		err = bad("Cet élément est encore utilisé par une autorisation, ou un élément choisi n'existe plus.")
+	case strings.Contains(s, "constraint failed"):
+		err = bad("Une valeur est hors limites.")
+	}
+	c.audit(event+".annule", detail+" : "+err.Error())
+	return err
+}
+
+func (c *req) f(name string) string { return strings.TrimSpace(c.r.PostFormValue(name)) }
+func (c *req) on(name string) bool  { return c.f(name) != "" }
+
+func (c *req) num(name string) int64 {
+	n, _ := strconv.ParseInt(c.f(name), 10, 64)
+	return n
+}
+
+func (c *req) id() int64 {
+	n, _ := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	return n
+}
+
+func (c *req) ids(name string) (l []int64) {
+	c.r.ParseForm()
+	for _, s := range c.r.PostForm[name] {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			l = append(l, n)
+		}
+	}
+	return
+}
+
+// label valide un nom affiché : court, sur une ligne, sans caractère de contrôle.
+func (c *req) label(name string) (string, error) {
+	s := c.f(name)
+	if s == "" || len([]rune(s)) > 64 || strings.ContainsFunc(s, func(r rune) bool { return r < 32 || r == 127 }) {
+		return "", bad("Le nom doit faire entre 1 et 64 caractères.")
+	}
+	return s, nil
+}
+
+// names rend des noms lisibles pour le journal, à partir d'identifiants.
+func (c *req) names(table string, ids ...int64) string {
+	l := []string{}
+	for _, id := range ids {
+		if r, err := c.one(`SELECT name FROM `+table+` WHERE id=?`, id); err == nil {
+			l = append(l, r["name"].(string))
+		}
+	}
+	if len(l) == 0 {
+		return "aucun"
+	}
+	return strings.Join(l, ", ")
+}
+
+func yes(b bool) string {
+	if b {
+		return "oui"
+	}
+	return "non"
+}
+
+// ---- Base
+
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+type row map[string]any
+
+func rows(ctx context.Context, q querier, query string, args ...any) ([]row, error) {
+	rs, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	cols, err := rs.Columns()
+	if err != nil {
+		return nil, err
+	}
+	out := []row{}
+	for rs.Next() {
+		v := make([]any, len(cols))
+		ptr := make([]any, len(cols))
+		for i := range v {
+			ptr[i] = &v[i]
+		}
+		if err := rs.Scan(ptr...); err != nil {
+			return nil, err
+		}
+		m := row{}
+		for i, n := range cols {
+			m[n] = v[i]
+		}
+		out = append(out, m)
+	}
+	return out, rs.Err()
+}
+
+func (c *req) rows(q string, a ...any) ([]row, error) { return rows(c.ctx(), c.p.db, q, a...) }
+
+func (c *req) one(q string, a ...any) (row, error) {
+	l, err := c.rows(q, a...)
+	if err != nil {
+		return nil, err
+	}
+	if len(l) == 0 {
+		return nil, bad("Élément introuvable.")
+	}
+	return l[0], nil
+}
+
+// ---- Affichage
+
+type page struct {
+	Title, Sub, Nav string
+	Me              *auth.Session
+	P               map[string]int
+	Alerte          string // bandeau d'alerte de mise à jour, pour les administrateurs ; vide sinon
+	Flash           *flash
+	D               map[string]any
+}
+
+func (c *req) render(tpl, nav, title, sub string, d map[string]any) error {
+	pg := page{Title: title, Sub: sub, Nav: nav, Me: c.s, P: c.perms, D: d}
+	if c.perms["roles"] >= access.Edit {
+		pg.Alerte = c.p.alerteMaj()
+	}
+	c.p.mu.Lock()
+	if f, ok := c.p.flash[c.s.Hash]; ok {
+		pg.Flash = &f
+		delete(c.p.flash, c.s.Hash)
+	}
+	c.p.mu.Unlock()
+	return c.p.write(c.w, 200, tpl, pg)
+}
+
+func (p *Portal) write(w http.ResponseWriter, code int, tpl string, v any) error {
+	var b bytes.Buffer
+	if err := p.tpl.ExecuteTemplate(&b, tpl, v); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	b.WriteTo(w)
+	return nil
+}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+// etatFichier est l'état d'installation écrit par le script de mise à jour. Le bastion étant
+// isolé, il ne peut pas détecter seul une mise à jour : ce fichier local en tient lieu.
+type etatFichier struct {
+	Version  string `json:"version"`
+	Installe int64  `json:"installe"` // date d'installation (epoch)
+	Controle int64  `json:"controle"` // date du dernier contrôle de sécurité (epoch), 0 si aucun
+	Verdict  string `json:"verdict"`  // résultat du dernier contrôle
+}
+
+// etat lit le fichier d'état. Sans fichier (dossier de dev, ou chemin vide), il rend nil et
+// aucun bandeau ne s'affiche. La lecture échoue en silence : un état illisible n'empêche rien.
+func (p *Portal) etat() *etatFichier {
+	if p.EtatFichier == "" {
+		return nil
+	}
+	b, err := os.ReadFile(p.EtatFichier)
+	if err != nil {
+		return nil
+	}
+	var e etatFichier
+	if json.Unmarshal(b, &e) != nil {
+		return nil
+	}
+	return &e
+}
+
+// installee rend la version affichée et sa date d'installation. La version compilée dans le binaire
+// fait foi ; le fichier d'état ne sert de repli que pour un binaire sans version. La date n'est
+// rendue que si le fichier d'état parle bien de cette version.
+func (p *Portal) installee() (string, int64) {
+	e := p.etat()
+	if p.Version != "" && p.Version != "dev" {
+		if e != nil && e.Version == p.Version {
+			return p.Version, e.Installe
+		}
+		return p.Version, 0
+	}
+	if e != nil {
+		return e.Version, e.Installe
+	}
+	return p.Version, 0
+}
+
+// majSysteme est le décompte des mises à jour Ubuntu en attente, écrit chaque jour par un
+// minuteur systemd côté système (avec apt). Le portail ne fait que le lire.
+type majSysteme struct {
+	Securite int   `json:"securite"` // correctifs de sécurité en attente
+	Total    int   `json:"total"`    // mises à jour en attente, toutes catégories
+	Calcule  int64 `json:"calcule"`  // date du calcul (epoch)
+}
+
+func (p *Portal) majSysteme() *majSysteme {
+	if p.MajSysteme == "" {
+		return nil
+	}
+	b, err := os.ReadFile(p.MajSysteme)
+	if err != nil {
+		return nil
+	}
+	var m majSysteme
+	if json.Unmarshal(b, &m) != nil {
+		return nil
+	}
+	return &m
+}
+
+// alerteMaj rend le texte d'un bandeau d'alerte pour les administrateurs : correctifs de
+// sécurité Ubuntu en attente, ou mise à jour / contrôle de sécurité datant de plus de 35 jours
+// (cycle mensuel choisi), et points à corriger sur le serveur (horloge, services). Vide si rien n'appelle l'attention.
+func (p *Portal) alerteMaj() string {
+	var msgs []string
+	if e := p.etat(); e != nil {
+		if e.Installe > 0 {
+			if j := int(time.Since(time.Unix(e.Installe, 0)).Hours() / 24); j > 35 {
+				msgs = append(msgs, fmt.Sprintf("Dernière mise à jour il y a %d jours.", j))
+			}
+		}
+		if e.Controle > 0 {
+			if j := int(time.Since(time.Unix(e.Controle, 0)).Hours() / 24); j > 35 {
+				msgs = append(msgs, fmt.Sprintf("Dernier contrôle de sécurité il y a %d jours.", j))
+			}
+		}
+	}
+	if m := p.majSysteme(); m != nil && m.Securite > 0 {
+		msgs = append(msgs, fmt.Sprintf("%d correctif(s) de sécurité Ubuntu en attente.", m.Securite))
+	}
+	alerte := p.alerteVerifs()
+	if len(msgs) == 0 {
+		return alerte
+	}
+	return strings.TrimSpace(alerte + " " + strings.Join(msgs, " ") + " Le cycle mensuel de contrôle et de mise à jour est à respecter.")
+}
+
+// call interroge la passerelle.
+func (c *req) call(path string, in any) (int, map[string]any, error) {
+	return c.callDelai(path, in, 15*time.Second)
+}
+
+// rotationDelai laisse à la passerelle le temps de finir une rotation (45 s sur la cible, voir
+// delaiRotation) tout en restant sous le délai d'écriture du serveur web (60 s).
+const rotationDelai = 55 * time.Second
+
+func (c *req) callDelai(path string, in any, delai time.Duration) (int, map[string]any, error) {
+	ctx, annuler := context.WithTimeout(c.ctx(), delai)
+	defer annuler()
+	b, err := json.Marshal(in)
+	if err != nil {
+		return 0, nil, err
+	}
+	r, err := http.NewRequestWithContext(ctx, "POST", (&url.URL{Scheme: "http", Host: "gateway", Path: path}).String(), bytes.NewReader(b))
+	if err != nil {
+		return 0, nil, err
+	}
+	r.Header.Set("X-Bastion-Client", c.ip)
+	if k, err := c.r.Cookie(gateway.Cookie); err == nil {
+		r.AddCookie(&http.Cookie{Name: k.Name, Value: k.Value})
+	}
+	res, err := c.p.gw.Do(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return 0, nil, err
+	}
+	if res.StatusCode >= 500 {
+		return 0, nil, fmt.Errorf("passerelle : %v", out["error"])
+	}
+	return res.StatusCode, out, nil
+}
+
+type feature struct {
+	Bit   access.Features
+	Name  string
+	Help  string
+	Ready bool
+}
+
+var featureNames = []feature{
+	{access.Input, "Clavier et souris", "Décoché : lecture seule, imposée par la passerelle. En SSH, aucune frappe n'est transmise ; en console web, seules les consultations passent, donc une page de connexion par formulaire ne fonctionnera pas.", true},
+	{access.CtrlAltDel, "Ctrl+Alt+Suppr", "", true},
+	{access.Clipboard, "Presse-papiers", "Dans les deux sens", true},
+	{access.Screen, "Choisir l'écran", "Postes UltraVNC à plusieurs écrans", true},
+	{access.Chat, "Chat", "Discuter avec l'utilisateur du poste (UltraVNC) ; tracé au journal", true},
+	{access.FileSend, "Envoyer des fichiers vers le poste", "UltraVNC ; à activer par BASTION_FT_CAP côté passerelle", true},
+	{access.FileRecv, "Récupérer des fichiers du poste", "UltraVNC ; à activer par BASTION_FT_CAP côté passerelle", true},
+	{access.BlockInput, "Bloquer le clavier de l'utilisateur", "Gèle le clavier et la souris locaux du poste (UltraVNC)", true},
+}
+
+var permNames = []struct{ Key, Name string }{
+	{"users", "Utilisateurs et groupes"}, {"targets", "Cibles et groupes"},
+	{"grants", "Autorisations"}, {"sessions", "Sessions en cours, les couper"},
+	{"recordings", "Relire un enregistrement"}, {"audit", "Journal"}, {"roles", "Rôles"}, {"connect", "Se connecter à une cible autorisée"},
+}
+
+type options struct {
+	List []row
+	Sel  any
+}
+
+func features(f access.Features) (l []string) {
+	if !f.Has(access.Input) {
+		l = append(l, "Lecture seule")
+	}
+	for _, x := range featureNames {
+		if x.Ready && f.Has(x.Bit) {
+			l = append(l, x.Name)
+		}
+	}
+	return
+}
+
+var funcs = template.FuncMap{
+	"opts": func(l []row, sel any) options { return options{l, sel} },
+	"newmachine": func() row {
+		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0)}
+	},
+	"when": func(ts any) string {
+		n, _ := ts.(int64)
+		if n == 0 {
+			return ""
+		}
+		return time.Unix(n, 0).Format("02/01/2006 15:04")
+	},
+	"ago": func(ts int64) string {
+		d := time.Since(time.Unix(ts, 0))
+		if d < time.Hour {
+			return fmt.Sprintf("%d min", int(d.Minutes()))
+		}
+		return fmt.Sprintf("%d h %02d", int(d.Hours()), int(d.Minutes())%60)
+	},
+	"has": func(f any, bit access.Features) bool {
+		n, _ := f.(int64)
+		return access.Features(n).Has(bit)
+	},
+	"features": func(f int64) []string { return features(access.Features(f)) },
+	"dash": func(v any) any {
+		if v == nil || v == "" {
+			return "Aucun"
+		}
+		return v
+	},
+	"in": func(l any, id int64) bool {
+		s, _ := l.(string)
+		return strings.Contains(","+s+",", fmt.Sprintf(",%d,", id))
+	},
+}

@@ -1,0 +1,86 @@
+#!/usr/sbin/nft -f
+# Pare-feu du serveur bastion. En entrée, le bastion n'accepte QUE le portail web
+# (HTTPS 443) et l'administration par SSH (22). Tout le reste est bloqué.
+# À adapter à ton réseau : les lignes « define » et le jeu « admin_ssh » ci-dessous.
+#
+# Chargement, sans se verrouiller le SSH :
+#   sudo cp deploy/bastion.nft /etc/bastion.nft
+#   sudo nft -c -f /etc/bastion.nft                       # vérifie la syntaxe, sans appliquer
+#   # Sauvegarde l'état courant. « flush ruleset » est indispensable : sans lui, le retour arrière
+#   # laisserait en place les règles ci-dessous, donc le blocage.
+#   sudo sh -c '{ echo "flush ruleset"; nft list ruleset; } > /etc/bastion-precedent.nft'
+#   # Retour arrière automatique dans 5 min au cas où la nouvelle règle te coupe le SSH :
+#   sudo sh -c '(sleep 300 && nft -f /etc/bastion-precedent.nft) & echo $! > /run/nft-revert.pid'
+#   sudo nft -f /etc/bastion.nft
+#   # Si ta session SSH répond toujours, annule le retour arrière :
+#   sudo kill "$(cat /run/nft-revert.pid)"
+# Persistance au redémarrage : voir INSTALLATION.md, section 5.
+
+define USERS    = 192.168.1.0/24   # réseau d'où les utilisateurs ouvrent le portail (443). À ADAPTER.
+define CIBLES   = 192.168.1.0/24   # postes et serveurs atteints par le bastion (VNC et SSH). À ADAPTER.
+define VNC_PORT = 5900
+define SSH_PORT = 22
+define WEB_PORT = 443    # port de la console web HTTPS des cibles (iRMC). À ADAPTER (ex. un jeu { 443, 8443 } si tes cibles varient).
+
+table inet bastion {
+	# Postes autorisés à joindre le SSH d'administration du serveur (22).
+	# Modifie cette liste pour la restreindre à tes seuls postes d'admin.
+	set admin_ssh {
+		type ipv4_addr
+		flags interval
+		elements = { 192.168.1.0/24 }   # À RESTREINDRE : mets ici les IP de tes postes d'admin.
+	}
+
+	# Dépôts Ubuntu officiels : seule sortie Internet autorisée (mises à jour système).
+	# nftables filtre par IP, pas par nom : mets ici les IP de security.ubuntu.com et
+	# archive.ubuntu.com, à rafraîchir car ces miroirs changent d'adresses :
+	#   dig +short security.ubuntu.com archive.ubuntu.com
+	set depots_apt {
+		type ipv4_addr
+		flags interval
+		elements = { 185.125.190.0/24, 91.189.91.0/24 }   # EXEMPLE : à remplacer par les IP résolues chez toi.
+	}
+
+	chain entree {
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+		ip protocol icmp accept
+		ip6 nexthdr ipv6-icmp accept
+		# Administration du serveur par SSH, depuis les seuls postes d'admin.
+		ip saddr @admin_ssh tcp dport 22 accept
+		# Portail web (HTTPS).
+		ip saddr $USERS tcp dport 443 accept
+	}
+	chain sortie {
+		type filter hook output priority filter; policy drop;
+		ct state established,related accept
+		oif lo accept
+		# Résolution de noms et heure.
+		udp dport { 53, 123 } accept
+		tcp dport 53 accept
+		# Heure authentifiée (NTS) : TCP 4460, pour le seul compte de chrony. Installer le paquet chrony
+		# avant de charger ces règles : si le compte manque, nft refuse tout le fichier.
+		meta skuid "_chrony" tcp dport 4460 accept
+		# Mises à jour du système : UNIQUEMENT vers les dépôts Ubuntu officiels (jeu depots_apt).
+		# Rien d'autre par défaut : une version de Vigilium arrive déjà compilée et signée, par SSH.
+		ip daddr @depots_apt tcp dport { 80, 443 } accept
+		# Vers les cibles : VNC, SSH et console web HTTPS. Le bastion ouvre lui-même chaque
+		# connexion (il n'écoute aucun nouveau port en entrée ; ces sorties sont limitées à $CIBLES).
+		# Le port web doit correspondre à celui configuré sur les cibles (table machine_web).
+		ip daddr $CIBLES tcp dport $VNC_PORT accept
+		ip daddr $CIBLES tcp dport $SSH_PORT accept
+		ip daddr $CIBLES tcp dport $WEB_PORT accept
+		# Facultatif, à activer en retirant le # : adresses d'exemple, à remplacer par UNE adresse précise.
+		# ip daddr 192.0.2.10 tcp dport 636 accept    # annuaire AD ou LDAP, en LDAPS
+		# ip daddr 192.0.2.20 tcp dport 6514 accept   # collecteur de journaux, en syslog TLS
+		# ip daddr 192.0.2.30 tcp dport 587 accept    # serveur SMTP (codes et avis par e-mail), en STARTTLS
+		# ip daddr 192.0.2.30 tcp dport 465 accept    # serveur SMTP, en TLS direct (au lieu du 587)
+		# meta skuid bastion-maj tcp dport 443 accept   # recherche des versions sur GitHub, par ce seul compte
+	}
+	chain transfert {
+		type filter hook forward priority filter; policy drop;
+		# Le bastion ne route rien : il ouvre lui-même chaque connexion.
+	}
+}

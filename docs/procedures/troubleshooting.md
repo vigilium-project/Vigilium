@@ -1,0 +1,84 @@
+# Dépannage
+
+Commencer par ces commandes, en root :
+
+```bash
+/opt/bastion/verifier-bastion.sh                 # dit ce qui manque, et quoi faire
+systemctl status bastion-gateway bastion-portal
+journalctl -t bastion -p err --since -1h
+/opt/bastion/bastion audit-verify
+df -h /var/lib/bastion
+```
+
+La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne voit qu'un message court.
+
+## Un service ne démarre pas
+
+| Message | Cause | Correction |
+| --- | --- | --- |
+| `BASTION_HOST est vide` | Nom du bastion non renseigné | `systemctl edit bastion-portal` |
+| `clé du coffre invalide` | Fichier vide ou abîmé | Remettre la clé conservée hors ligne. **Ne pas en générer une nouvelle** |
+| Erreur `status=243/CREDENTIALS` | Certificat ou clé absents de `/etc/bastion` | Vérifier les fichiers et leurs noms |
+| `tls: private key does not match public key` | Le certificat et la clé ne vont pas ensemble | Déposer la bonne paire |
+| `config annuaires` | Fichier LDAP invalide | Corriger le JSON, ou retirer `BASTION_LDAP_CONFIG` |
+| `address already in use` | Un autre programme occupe le port 443 | `ss -ltnp 'sport = :443'` |
+
+## Le portail ne répond pas ou refuse
+
+| Symptôme | Cause probable | Correction |
+| --- | --- | --- |
+| Rien ne s'affiche | Pare-feu ou DNS | `getent hosts bastion.exemple.lan`, puis jeu `USERS` du pare-feu |
+| « nom de serveur inconnu » | Adresse ouverte différente de `BASTION_HOST` | Utiliser le nom exact, ou corriger le réglage |
+| Échec TLS d'un vieux navigateur | TLS 1.3 exigé | Mettre le navigateur à jour |
+| « Trop d'essais » | Blocage temporaire | Attendre, ou `bastion user-unlock LOGIN` |
+| Code TOTP toujours refusé | Heure décalée, ou code déjà utilisé | [Heure du serveur](../administration/maintenance.md#heure-du-serveur), heure du téléphone, attendre le code suivant |
+| Code e-mail jamais reçu | Serveur SMTP non réglé, port fermé, certificat inconnu, adresse fausse, ou indésirables | [Réglages SMTP](../../CONFIGURATION.md#envoi-des-e-mails-smtp), adresse sur la fiche du compte, puis `journalctl -t bastion -p err` |
+| Code e-mail refusé | Plus de 10 minutes, déjà utilisé, ou 3 essais ratés | Demander un nouveau code, une minute après le précédent |
+| « ce compte n'est pas autorisé à valider les actions sensibles » | Compte en e-mail seul, e-mail non permis pour le sensible | [Deuxième facteur](../administration/users-and-roles.md#deuxième-facteur-dun-compte) du compte |
+| Pas de bouton pour la clé FIDO2 | Bastion joint par adresse IP, ou aucune clé inscrite | Utiliser un nom DNS ; inscrire la clé dans **Mes clés** |
+| Un compte d'annuaire ne se connecte plus | Annuaire injoignable, certificat, compte de service | Chercher `connexion ldap` dans les journaux ; port 636 du pare-feu |
+
+## Une session ne s'ouvre pas
+
+| Message au journal | Cause | Correction |
+| --- | --- | --- |
+| hors plage horaire | L'autorisation ne couvre pas cette heure | Modifier la plage, ou déblocage exceptionnel |
+| nom de machine introuvable | Le serveur ne résout pas le nom de la cible | DNS, ou adresse IP sur la fiche |
+| machine injoignable | Cible éteinte, port fermé, pare-feu | `nc -vz cible.exemple.lan 5900` depuis le bastion |
+| adresse interdite : hors des réseaux du compte cible | L'adresse a changé, ou réseau mal saisi | Corriger le réseau autorisé sur la fiche |
+| aucun compte cible pour cette cible | Identifiants jamais saisis | Les saisir sur la fiche de la cible |
+| secret illisible | Clé du coffre différente, ou fiche modifiée | Ressaisir le mot de passe ; si toutes les cibles sont touchées, contrôler la clé du coffre |
+| mot de passe refusé | Mot de passe changé sur la cible | Le mettre à jour sur la fiche |
+| clé d'hôte différente de la clé épinglée | Serveur réinstallé, **ou interception** | [Vérifier d'abord](../administration/maintenance.md#certificat-ou-clé-dune-cible) |
+| espace disque insuffisant pour l'enregistrement | Moins de 512 Mio libres | [Libérer de l'espace](../administration/maintenance.md#espace-disque) |
+
+## Je vois la cible, mais rien ne répond à mes actions
+
+L'autorisation est en lecture seule. Cocher « Clavier et souris » sur l'autorisation si la personne doit agir. En console
+web, le message est « Accès en lecture seule » et le journal porte `session.web.lecture_seule`.
+
+## Une console web ne s'ouvre pas
+
+| Symptôme | Cause | Correction |
+| --- | --- | --- |
+| Le navigateur ne trouve pas `console.…` | Nom DNS absent | [Créer le nom](../architecture/network.md#noms-dns) |
+| Avertissement de certificat sur `console.…` | Nom absent du certificat | Demander un certificat avec les deux noms |
+| « accès refusé » pour toutes les consoles | `BASTION_RESEAUX` vide sur la passerelle | [Le renseigner](../../CONFIGURATION.md#passerelle-bastion-gateway) |
+| « accès refusé » juste après l'ouverture | Bastion nommé sans domaine (`bastion` au lieu de `bastion.exemple.lan`) : le navigateur juge `console.bastion` étranger et n'envoie pas son cookie | Donner au bastion un nom complet |
+| « Console refusée : … » ou « Console fermée : … » | La raison est dans le message : durée, inactivité, plage horaire, coupure | Rouvrir depuis *Mes accès* |
+| « console web injoignable » | Certificat non épinglé, port fermé, cible éteinte | Fiche de la cible, *Inspecter le certificat* |
+
+## Le journal est annoncé modifié
+
+C'est un **incident de sécurité** jusqu'à preuve du contraire.
+
+1. Ne rien réparer, ne pas redémarrer, ne pas restaurer.
+2. Copier la base et les journaux pour l'analyse : `bastion backup`, `journalctl -t bastion`.
+3. Comparer avec le collecteur distant : la première ligne différente indique où chercher.
+4. Isoler le bastion du réseau si l'altération est confirmée, et changer les mots de passe des cibles.
+
+## Demander de l'aide
+
+Ouvrir un ticket avec la version (`/opt/bastion/bastion version`), les étapes et les messages d'erreur, **après avoir
+masqué les noms et les adresses**. Pour une faille de sécurité, ne pas ouvrir de ticket : voir
+[SECURITY.md](../../SECURITY.md).

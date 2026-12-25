@@ -1,0 +1,10 @@
+# Clés publiques autorisées à signer une version de Vigilium (format « allowed_signers » d'OpenSSH).
+#
+# Tant qu'aucune clé n'est inscrite ici, aucune version ne peut être publiée : c'est voulu.
+# Création de la clé : docs/procedures/release.md, section 1.
+#
+# Une ligne par clé, sur ce modèle (clé PUBLIQUE uniquement, jamais la clé privée) :
+#   vigilium-release namespaces="vigilium-release" ssh-ed25519 AAAA...
+#
+# Sur le serveur, la copie qui fait foi est /etc/bastion/signataires-autorises. Une mise à jour ne
+# la modifie jamais : changer de clé est une opération manuelle.

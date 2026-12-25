@@ -1,0 +1,99 @@
+# Modèle de sécurité
+
+Ce que Vigilium protège, contre qui, et les règles que toute évolution du code doit respecter. Pour signaler
+une faille ou connaître les limites actuelles : [SECURITY.md](../../SECURITY.md).
+
+## 1. Menaces prises en compte
+
+| Situation | Protection | Ce qui reste possible |
+| --- | --- | --- |
+| Mot de passe d'un utilisateur volé | Second facteur toujours exigé, essais freinés | Vol de la session d'un poste déjà compromis |
+| Portail compromis | Il n'a pas la clé du coffre ; la passerelle revérifie chaque accès | Agir au nom des utilisateurs connectés, écrire dans la base partagée |
+| Vol de la base ou d'une sauvegarde | Secrets chiffrés, clé conservée à part | Lecture des noms, des adresses, des droits et du journal |
+| Équipement malveillant ou remplacé | Empreinte épinglée en SSH et HTTPS, console web sous une autre origine | En VNC et HTTP, l'identité de la cible n'est pas vérifiée |
+| Utilisateur légitime qui abuse | Droits limités, session enregistrée, journal, coupure | Ce que ses droits lui permettent, mais tracé |
+| Administrateur qui s'accorde un accès | Cumuls refusés, personne ne modifie ses rôles | L'administrateur complet y échappe ; ses connexions sont signalées |
+| Version piégée | Signature faite hors de GitHub, vérifiée avant extraction | Signature d'un code mal relu |
+| Attaquant root sur le serveur | Aucune : il contrôle tout. Le journal déporté conserve la trace | Tout. D'où l'importance du durcissement et du collecteur distant |
+
+## 2. Règles de sécurité à ne jamais casser
+
+Toute évolution doit préserver ces propriétés. Une modification qui touche l'une d'elles doit le dire dans sa
+pull request.
+
+1. **Séparation du portail et de la passerelle.** Le portail ne charge jamais la clé du coffre et ne se
+   connecte jamais à une cible. Leur seul lien est la socket Unix.
+2. **Adresses des cibles contrôlées.** Tout accès à une cible passe par `dialPort` et `InNetworks`. Les réseaux
+   viennent du compte de la cible ; pour un accès web sans compte, de `BASTION_RESEAUX`, dont l'absence vaut
+   refus. La boucle locale et les adresses non « global unicast » restent bloquées dans tous les cas.
+3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
+   d'hôte SSH : refus d'un équipement inconnu ou modifié. La vérification TLS ou SSH n'est jamais désactivée.
+4. **Origine séparée pour les consoles web.** Elles sont servies sur `console.<hôte>`. Le portail refuse
+   `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles.
+5. **Décision d'accès côté passerelle.** Chaque session passe par `access.Check` : rôle, groupe, autorisation
+   active et plage horaire, plus le facteur frais (TOTP ou code e-mail, selon la configuration du compte), le
+   motif et les durées exigés par l'autorisation. Il n'y a pas d'approbation par un tiers. Le déblocage
+   exceptionnel n'est accordé que sur facteur renouvelé (TOTP ou code e-mail selon le compte), borné,
+   enregistré et journalisé. Une console web n'est pas filmée : le relevé de ses requêtes au journal tient lieu
+   d'enregistrement. Il est obligatoire, et une action qui n'a pas pu y être inscrite ne part pas vers la cible. Les
+   conditions sont refaites par `webControle` à chaque requête, et toutes les 3 secondes tant qu'une requête dure.
+6. **Journal d'audit chaîné.** On n'écrit dans la table `audit` que par `audit.Log`. Une erreur d'écriture doit
+   faire échouer l'action sensible.
+7. **Enregistrer la sortie, jamais les frappes**, pour ne pas capturer un mot de passe. Le dossier est en
+   `0700`, réservé à la passerelle.
+8. **Politique de contenu (CSP) stricte.** Seul `style-src` est assoupli, sur les pages de terminal et de
+   relecture SSH, car xterm.js crée ses styles à l'exécution. `script-src` reste strict partout.
+
+**Deuxième facteur par compte.** L'administrateur fixe, pour chaque compte, le TOTP, un code reçu par e-mail,
+ou les deux (au moins un ; jamais les deux exigés ensemble). La personne présente l'un des facteurs à la
+connexion et devant une action sensible ; le code e-mail ne vaut pour une action sensible que si
+l'administrateur l'a autorisé pour ce compte. Un compte en e-mail seul ne peut pas s'inscrire un TOTP de
+lui-même : la passerelle le refuse (`totpBegin`), l'administrateur seul fixe les facteurs. Le facteur est
+toujours tranché côté passerelle (`facteurFrais`) ; le portail ne fait que proposer le choix. Voir les
+[limites connues](../../SECURITY.md#limites-connues) pour le cas du compte en e-mail seul et des écrans
+VNC/SSH.
+
+## 3. Chaîne de mise à jour
+
+Elle décide du code exécuté en root sur le bastion. Elle a ses propres règles :
+
+1. Rien n'est extrait ni exécuté avant que la signature, puis l'empreinte, ne soient vérifiées.
+2. La clé privée de signature n'est jamais sur GitHub ni sur un serveur.
+3. La liste des signataires d'un serveur n'est jamais modifiée par une mise à jour.
+4. La mise à jour est demandée et confirmée par une personne, jamais par une tâche planifiée : sur le serveur, ou,
+   si l'administrateur l'a activé, depuis le portail par un administrateur complet avec un facteur frais (TOTP
+   ou code e-mail selon son compte).
+   - Le portail et la passerelle ne transmettent qu'un numéro de version. Ils n'écrivent ni archive, ni commande, ni
+     chemin, et le script root ne croit rien d'autre de la demande.
+   - Le téléchargement tourne sous un compte à part, sans accès à la base ni aux secrets. Root refait la
+     vérification de signature sur sa propre copie.
+   - La demande est inscrite au journal d'audit avant d'être transmise.
+5. Tout échec après l'arrêt des services ramène à l'état précédent.
+
+`mettre-a-jour.sh`, `telecharger-version.sh` et `installer-version.sh` sont couverts par `test-maj.sh`, à compléter à chaque
+changement.
+
+## 4. Protection des secrets
+
+| Secret | Où | Protection |
+| --- | --- | --- |
+| Mots de passe des cibles | Base | XChaCha20-Poly1305, liés à la cible, à l'identifiant et aux réseaux : recopiés ou modifiés, ils deviennent illisibles |
+| Codes TOTP | Base | Même chiffrement, liés à l'utilisateur ; vérifiés par la passerelle |
+| Codes e-mail (2e facteur) | Base | Hachés, liés à l'utilisateur et à l'usage (connexion ou action sensible), à usage unique et expirants |
+| Mot de passe SMTP | Base | Scellé par le coffre (`vault.SMTPContext`), ouvert par la seule passerelle, jamais réaffiché |
+| Mots de passe des utilisateurs | Base | Argon2id, jamais relisibles |
+| Clé du coffre | `/etc/bastion/vault-key` | Lisible par root ; remise par systemd à la passerelle seule |
+| Clé privée TLS | `/etc/bastion/tls/key.pem` | Lisible par root ; remise par systemd au portail seul |
+| Clé de signature des versions | Hors du serveur et de GitHub | Phrase secrète, sur le poste de la personne qui publie |
+
+Un mot de passe de cible n'est jamais réaffiché ni envoyé au navigateur.
+
+## 5. Durcissement des services
+
+Comptes sans shell, système de fichiers en lecture seule, aucun privilège acquis, appels système filtrés,
+mémoire bornée, chien de garde de 30 secondes. Le portail a pour seul privilège d'ouvrir le port 443, la
+passerelle aucun. Mesurer sur le serveur :
+
+```bash
+systemd-analyze security bastion-gateway bastion-portal
+```

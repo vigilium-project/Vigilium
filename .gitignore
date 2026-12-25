@@ -1,0 +1,25 @@
+/dist/
+/testdata/tmp/
+/tmp.*/
+.cache/
+*.log
+
+# Configuration locale et secrets
+.env
+.env.*
+!.env.example
+*.key
+*.key.*
+*.pem
+!*.example.pem
+*.p12
+*.pfx
+secrets/
+
+# Fichiers temporaires d'éditeur
+*.swp
+*.swo
+*~
+
+# Outils du parcours d'essai
+node_modules/

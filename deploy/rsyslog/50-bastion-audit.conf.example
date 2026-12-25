@@ -1,0 +1,47 @@
+# Déport des traces du bastion vers un collecteur distant (syslog/SIEM), en TLS.
+#
+# Pourquoi l'OS et non le bastion lui-même : rsyslog gère déjà le TLS, la file
+# d'attente sur disque et la reprise après coupure, sans ajouter de code réseau
+# dans le service qui ouvre les sessions. Une fois les traces parties ici, un
+# attaquant devenu root sur le bastion ne peut plus les effacer chez le collecteur.
+#
+# Mise en place :
+#   1. Copier ce fichier en /etc/rsyslog.d/50-bastion-audit.conf
+#   2. Renseigner l'adresse du collecteur (COLLECTEUR.A.RENSEIGNER) et le port.
+#   3. Déposer les certificats TLS sous /etc/bastion/syslog/ (voir ci-dessous).
+#   4. systemctl restart rsyslog
+#
+# Le collecteur (Graylog, Wazuh, rsyslog, autre) doit écouter en TLS (6514 par
+# convention) et présenter un certificat que la CA ci-dessous valide.
+
+# Certificats : CA du collecteur, puis certificat et clé propres au bastion.
+global(
+  defaultNetstreamDriver="gtls"
+  defaultNetstreamDriverCAFile="/etc/bastion/syslog/ca.pem"
+  defaultNetstreamDriverCertFile="/etc/bastion/syslog/client-cert.pem"
+  defaultNetstreamDriverKeyFile="/etc/bastion/syslog/client-key.pem"
+)
+
+# Lecture des traces depuis journald (où le bastion écrit son JSON structuré).
+module(load="imjournal" StateFile="imjournal.state")
+
+# On n'expédie que les traces du bastion (SyslogIdentifier=bastion dans les unités).
+if ($programname == "bastion") then {
+  action(
+    type="omfwd"
+    target="COLLECTEUR.A.RENSEIGNER"   # nom ou IP du serveur de logs / SIEM
+    port="6514"                        # syslog sur TLS
+    protocol="tcp"
+    StreamDriver="gtls"
+    StreamDriverMode="1"               # TLS exigé
+    StreamDriverAuthMode="x509/name"
+    StreamDriverPermittedPeers="COLLECTEUR.A.RENSEIGNER"
+    # File d'attente sur disque : une coupure du collecteur ne perd aucune trace.
+    queue.type="LinkedList"
+    queue.filename="bastion-audit-fwd"
+    queue.maxDiskSpace="500m"
+    queue.saveOnShutdown="on"
+    action.resumeRetryCount="-1"       # réessaie indéfiniment
+  )
+  # On garde aussi une copie locale ; le collecteur distant reste la preuve.
+}

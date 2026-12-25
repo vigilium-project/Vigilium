@@ -1,0 +1,14 @@
+# Ce que cette version de Vigilium demande au serveur. Lu par mettre-a-jour.sh, dans l'archive signée,
+# avant toute modification, et par verifier-bastion.sh. Tout le reste est compilé dans le programme.
+#
+# Les minimums sont les versions d'Ubuntu 24.04, le plus ancien système essayé. « - » : présence seule.
+systeme ubuntu 24.04 26.04
+# commande   minimum   paquet
+systemctl    255       systemd
+bash         5.2       bash
+ssh-keygen   9.6       openssh-client
+curl         8.5       curl
+tar          1.35      tar
+gzip         -         gzip
+flock        2.39      util-linux
+sha256sum    -         coreutils

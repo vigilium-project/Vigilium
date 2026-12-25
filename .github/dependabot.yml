@@ -1,0 +1,23 @@
+# Mises à jour des dépendances, proposées en pull request et jamais fusionnées sans relecture.
+# Le délai laisse le temps de repérer une version piégée ; il ne retarde pas les correctifs de sécurité.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "Dépendances Go" }
+    groups:
+      go: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "Actions GitHub" }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directory: /test
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "Outils d'essai" }

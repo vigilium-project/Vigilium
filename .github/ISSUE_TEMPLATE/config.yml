@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Faille de sécurité
+    url: https://github.com/vigilium-project/vigilium/security/advisories/new
+    about: Signalement privé, visible des seuls mainteneurs. Ne jamais ouvrir de ticket pour une faille.
+  - name: Question d'utilisation
+    url: https://github.com/vigilium-project/vigilium/blob/main/FAQ.md
+    about: Les questions fréquentes et le guide de dépannage répondent souvent avant un ticket.

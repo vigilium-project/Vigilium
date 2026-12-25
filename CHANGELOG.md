@@ -1,0 +1,141 @@
+# Journal des versions
+
+Tous les changements visibles de Vigilium. La forme s'inspire de
+[Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros suivent `vMAJEUR.MINEUR.CORRECTIF`.
+`v1.0.0` est réservée à la première version passée par un test d'intrusion externe.
+
+Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
+l'administrateur doit faire.
+
+## v0.9.0 (en préparation)
+
+Première version numérotée, signée et publiée sur GitHub. Elle réunit les versions de développement résumées plus
+bas.
+
+### Ajouté
+
+- Mise à jour signée : `mettre-a-jour.sh` vérifie la signature et l'empreinte avant d'extraire, demande
+  confirmation, sauvegarde, essaie la migration sur une copie de la base, puis installe. `--verifier` contrôle sans
+  rien modifier, `--revenir` ramène à une sauvegarde.
+- Numéro de version dans le programme (`bastion version`), affiché dans le portail.
+- `bastion backup FICHIER` contrôle la base avant et après la copie.
+- Consoles web : déblocage exceptionnel possible, et *Relevé* de chaque console dans **Sessions**. L'écran n'est pas
+  filmé ([limite connue](SECURITY.md#limites-connues)).
+- Mise à jour depuis le portail, facultative et désactivée par défaut : le serveur télécharge et contrôle la version,
+  un administrateur complet l'installe avec un facteur frais (code TOTP, ou code e-mail si l'administrateur
+  l'a autorisé pour le sensible), et la page affiche le résultat
+  ([mise à jour, section 7](docs/procedures/upgrade.md#7-mettre-à-jour-depuis-le-portail-facultatif)).
+- Vérifications du bastion : heure synchronisée, services, dépendances et leurs versions, espace disque, clés,
+  sauvegarde, pare-feu, certificat, journal, serveur de courriel. Avant l'installation (`verifier-bastion.sh --prerequis`), puis toutes
+  les 15 minutes dans la page **Mise à jour**, avec quoi faire pour chaque défaut
+  ([liste](docs/administration/maintenance.md#vérifications-automatiques)).
+- `mettre-a-jour.sh` refuse, avant d'arrêter les services, un système jamais essayé ou une dépendance absente ou trop
+  ancienne pour la nouvelle version.
+- La page **Mise à jour** annonce la dernière version publiée sur GitHub, même quand l'installation depuis le portail
+  reste désactivée.
+- `regler-heure.sh --public` : l'heure vient de quatre serveurs publics, comparés entre eux et authentifiés (NTS). Le
+  script vérifie qu'ils répondent et remet l'ancien réglage sinon. D'autres serveurs peuvent être choisis
+  ([heure du serveur](docs/administration/maintenance.md#heure-du-serveur)).
+- `mettre-a-jour.sh` : codes de sortie distincts selon l'issue.
+- Changement du mot de passe d'une cible SSH depuis sa fiche, avec motif et nouveau code TOTP. Le bastion vérifie le
+  nouveau mot de passe par une reconnexion et sait reprendre après une interruption. Désactivé par défaut
+  (`BASTION_ROTATION`), conditions dans la
+  [maintenance](docs/administration/maintenance.md#mot-de-passe-dune-cible).
+- Deuxième facteur par e-mail, en plus du TOTP. Chaque compte a, au choix de l'administrateur, le TOTP, un code
+  reçu par e-mail, ou les deux (au moins un ; jamais les deux exigés ensemble). La personne choisit lequel
+  présenter à la connexion et devant une action sensible ; le code e-mail ne vaut pour le sensible que si
+  l'administrateur l'autorise. Champ e-mail sur chaque compte, réglages SMTP dans le portail (administrateur
+  complet), avis à l'ancienne adresse quand on change l'adresse d'un compte. Limite assumée : l'e-mail est un
+  facteur plus faible que le TOTP ([limites connues](SECURITY.md#limites-connues)).
+- Documentation complète : installation, configuration, architecture, utilisation, sauvegarde, restauration,
+  dépannage, limites connues.
+- Dépôt : règles de protection prêtes à importer, contrôle des dépendances chaque semaine, signalement privé d'une
+  faille proposé à l'ouverture d'un ticket ([réglages](docs/procedures/github.md)).
+- Règles de pare-feu facultatives, en commentaire, pour l'annuaire LDAPS et le collecteur de journaux.
+- Licence AGPL-3.0. L'archive contient son texte (`LICENSE`) et ceux des composants (`licences/`).
+
+### Modifié
+
+- Scripts rangés dans `deploy/scripts/`, guide d'installation à la racine. Sur le serveur, rien ne change de place :
+  les scripts restent dans `/opt/bastion`.
+
+### Corrigé
+
+- Après un déblocage exceptionnel, « Mes accès » montrait toujours la cible fermée, sans bouton pour l'ouvrir.
+- Un code TOTP refusé lors d'un déblocage exceptionnel ramène au formulaire avec son message, au lieu d'une page
+  d'erreur.
+- Pare-feu : la procédure de retour arrière automatique laissait en place les nouvelles règles, donc le blocage.
+  Elle vide maintenant les règles avant de remettre les anciennes.
+- Ubuntu 26.04 : avec le pare-feu fourni, les serveurs de temps par défaut étaient bloqués et l'heure n'était plus
+  tenue. Le pare-feu laisse maintenant sortir la négociation NTS (TCP 4460), pour le seul compte de chrony.
+- Fiche d'un compte d'administration : le portail renvoyait, pour changer ses facteurs ou sa source, à une commande de
+  la console qui n'existe pas. Le message dit maintenant qui peut le faire et comment.
+- Documentation : un nouveau certificat du portail n'est pris en compte qu'après un redémarrage du portail, car
+  systemd en remet une copie au démarrage. L'ancien guide disait le contraire.
+
+### Sécurité
+
+- Consoles web : le motif, le nouveau code TOTP et la coupure après inactivité cochés dans l'autorisation étaient
+  ignorés. La passerelle les exige désormais. Une coupure, une fin de droits ou de plage horaire ferme aussi un écran
+  d'équipement déjà ouvert, qui y échappait. Chaque console figure dans **Sessions**, avec *Couper*.
+- Consoles web : une action (envoi de données, écran distant) est inscrite au journal avant de partir vers l'équipement.
+  Si le journal ne répond plus, elle est refusée et la console se ferme.
+- Consoles web : à l'arrêt du service, la passerelle attend la dernière ligne du relevé d'un écran encore ouvert.
+- Retirer le déblocage exceptionnel à une autorisation met fin aux déblocages en cours.
+- Les scripts lancés en root ne suivent plus un lien laissé dans le dossier des données, où les services peuvent
+  écrire.
+- Accès en lecture seule enfin tenu hors VNC. Sans le droit « Clavier et souris », une session SSH ne
+  transmet plus aucune frappe à la cible, et une console web n'accepte que les consultations (GET, HEAD) :
+  tout envoi (POST, bascule WebSocket) est refusé et journalisé. Avant, seul le VNC respectait ce droit ;
+  le SSH donnait un terminal complet et les consoles web acceptaient les envois.
+- **Sessions** et **Tableau de bord** affichent l'état réel d'une console web (lecture seule ou non) au
+  lieu de toujours « Lecture seule ».
+- Limites connues publiées dans [SECURITY.md](SECURITY.md#limites-connues).
+
+### Mise à niveau
+
+- Lecture seule désormais tenue en SSH et en console web : une autorisation sans le droit « Clavier et
+  souris » qui servait jusque-là à agir (frappes SSH, envois web) ne le permet plus. Vérifier les
+  autorisations SSH et web censées rester actives : cocher « Clavier et souris » là où la personne doit
+  pouvoir agir, la laisser décochée pour une vraie lecture seule.
+- Consoles web déjà ouvertes : à rouvrir après la mise à jour.
+- Toute la configuration est conservée : comptes, cibles, droits, réglages, clé, certificat, pare-feu, unités systemd
+  ([détail](docs/procedures/upgrade.md#ce-qui-est-conservé)). Un essai automatique le vérifie depuis d'anciennes bases.
+- Autorisations qui exigeaient l'accord d'un tiers : elles donnent désormais accès directement. Les revoir avant
+  d'ouvrir le portail ([détail](docs/procedures/upgrade.md#depuis-une-version-davant-la-v090)).
+- Base : schéma 17, migration automatique au premier démarrage. Revenir en arrière demande de remettre la
+  sauvegarde, ce que fait `--revenir`.
+- Heure : la mise à jour ne touche pas au pare-feu en place. Dans cet ordre : `apt install chrony` (déjà présent sous
+  Ubuntu 26.04), ajouter la ligne `4460` de `deploy/bastion.nft`, puis lancer `regler-heure.sh --public`.
+- Installer d'abord la clé de confiance sur le serveur, une seule fois :
+  [mise à jour, section 1](docs/procedures/upgrade.md#1-préparer-le-serveur-une-seule-fois). L'ancien script de
+  mise à jour, non signé, ne doit plus servir.
+
+## Versions de développement
+
+Datées, jamais publiées. Résumé des changements ; le schéma de la base est indiqué quand il change.
+
+### 2026-12-25
+
+- **Ajouté** : déblocage exceptionnel hors plage horaire, sur nouveau code TOTP et motif, 60 minutes (schéma 14).
+  Thème sombre automatique.
+- **Modifié** : les identifiants se saisissent sur la fiche de la cible ; la page « Comptes cibles » disparaît.
+- **Retiré** : approbation par un tiers. L'accès dépend du rôle, du groupe, de la plage horaire et du second
+  facteur.
+
+### 2026-12-24
+
+- **Ajouté** : cibles d'un type unique, VNC, SSH ou Web (schéma 10) ; accès web sans identifiant enregistré, borné
+  par `BASTION_RESEAUX` ; case « Poste UltraVNC » (schéma 11) ; favoris (schéma 12) ; identifiants reliés à la cible
+  (schéma 13) ; suppression d'un utilisateur, sans effet sur le journal ; connexion par Active Directory ou LDAP
+  (schéma 8) ; clés FIDO2 (schéma 9) ; commande `bastion backup`.
+- **Modifié** : le projet prend le nom de Vigilium ; services, dossiers et programme gardent le nom `bastion`.
+  Connexion directe quand ni motif ni TOTP ne sont exigés. Identifiant obligatoire pour une cible SSH.
+- **Corrigé** : une mise à jour ne remplace plus les unités systemd en place, qui portent la configuration du site.
+  Une adresse IP comme nom de bastion désactive FIDO2 au lieu d'empêcher le démarrage.
+
+### 2026-12-23
+
+- **Ajouté** : terminal SSH avec clé d'hôte épinglée, enregistrement et relecture ; console web HTTPS avec
+  certificat épinglé, sur un sous-domaine à part ; page Supervision ; gel d'un enregistrement (schémas 2 à 7).
+- **Sécurité** : transfert de fichiers UltraVNC durci ; sorties du pare-feu limitées aux réseaux des cibles.

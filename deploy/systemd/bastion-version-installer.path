@@ -1,0 +1,8 @@
+[Unit]
+Description=Vigilium : attente d'une demande de mise à jour faite depuis le portail
+
+[Path]
+PathExists=/run/bastion-maj/demande.json
+
+[Install]
+WantedBy=multi-user.target

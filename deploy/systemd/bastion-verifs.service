@@ -1,0 +1,40 @@
+[Unit]
+Description=Vigilium : vérification du serveur (heure, services, sauvegarde, dépendances)
+Documentation=file:/opt/bastion/INSTALLATION.md
+After=time-sync.target bastion-portal.service
+
+[Service]
+Type=oneshot
+SyslogIdentifier=bastion
+# Lancé en root, sans aucune capacité : il lit des dossiers réservés à root et n'écrit que son résultat.
+ExecStart=/opt/bastion/verifier-bastion.sh --json
+TimeoutStartSec=1min
+RuntimeDirectory=bastion-verifs
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+# Durcissement.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+# Aucun réseau : l'heure et les services se lisent auprès de systemd, par socket locale.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallArchitectures=native

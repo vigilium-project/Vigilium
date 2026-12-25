@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" font-family="'IBM Plex Sans', 'Segoe UI', sans-serif" role="img" aria-label="Architecture de Vigilium">
+<defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0b6e78"/></marker></defs>
+<rect width="1280" height="640" fill="#ffffff"/>
+<text x="40" y="44" font-size="13" font-weight="600" fill="#52686f" text-anchor="start">UTILISATEURS</text>
+<text x="330" y="44" font-size="13" font-weight="600" fill="#52686f" text-anchor="start">SERVEUR VIGILIUM</text>
+<text x="1010" y="44" font-size="13" font-weight="600" fill="#52686f" text-anchor="start">CIBLES</text>
+<rect x="330" y="62" width="540" height="400" rx="14" fill="#f1f7f8" stroke="#b9cdd1" stroke-width="1.5"/>
+<rect x="40" y="120" width="190" height="120" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="58" y="150" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Navigateur</text>
+<text x="58" y="174" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Technicien,</text>
+<text x="58" y="195" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">administrateur,</text>
+<text x="58" y="216" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">auditeur</text>
+<rect x="354" y="120" width="210" height="140" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="372" y="150" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Portail</text>
+<text x="372" y="174" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Interface web</text>
+<text x="372" y="195" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Connexion et droits</text>
+<text x="372" y="216" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Sans clé du coffre</text>
+<rect x="636" y="120" width="210" height="140" rx="10" fill="#0b6e78" stroke="#0b6e78" stroke-width="1.5"/>
+<text x="654" y="150" font-size="17" font-weight="600" fill="#ffffff" text-anchor="start">Passerelle</text>
+<text x="654" y="174" font-size="14" font-weight="400" fill="#e3f1f3" text-anchor="start">Décide de l’accès</text>
+<text x="654" y="195" font-size="14" font-weight="400" fill="#e3f1f3" text-anchor="start">Ouvre les sessions</text>
+<text x="654" y="216" font-size="14" font-weight="400" fill="#e3f1f3" text-anchor="start">Clé du coffre</text>
+<rect x="354" y="340" width="210" height="98" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="372" y="370" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Base</text>
+<text x="372" y="394" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Droits, secrets chiffrés</text>
+<text x="372" y="415" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Journal chaîné</text>
+<rect x="636" y="340" width="210" height="98" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="654" y="370" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Enregistrements</text>
+<text x="654" y="394" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Chiffrés, réservés</text>
+<text x="654" y="415" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">à la passerelle</text>
+<rect x="1010" y="86" width="230" height="86" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="1028" y="116" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Postes</text>
+<text x="1028" y="140" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Écran distant</text>
+<rect x="1010" y="216" width="230" height="86" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="1028" y="246" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Serveurs</text>
+<text x="1028" y="270" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Terminal</text>
+<rect x="1010" y="346" width="230" height="86" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="1028" y="376" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Équipements</text>
+<text x="1028" y="400" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Console web</text>
+<rect x="354" y="530" width="210" height="80" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="372" y="560" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Annuaire</text>
+<text x="372" y="584" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Facultatif : AD ou LDAP</text>
+<rect x="636" y="530" width="210" height="80" rx="10" fill="#ffffff" stroke="#b9cdd1" stroke-width="1.5"/>
+<text x="654" y="560" font-size="17" font-weight="600" fill="#17313a" text-anchor="start">Collecteur de journaux</text>
+<text x="654" y="584" font-size="14" font-weight="400" fill="#52686f" text-anchor="start">Copie hors du bastion</text>
+<path d="M230 180 L352 180" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<text x="280" y="170" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">HTTPS</text>
+<path d="M564 180 L634 180" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<text x="599" y="152" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">Socket</text>
+<text x="599" y="170" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">Unix</text>
+<path d="M846 150 L930 150 L930 129 L1008 129" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<text x="968" y="119" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">VNC</text>
+<path d="M846 190 L930 190 L930 259 L1008 259" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<text x="968" y="249" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">SSH</text>
+<path d="M846 230 L900 230 L900 389 L1008 389" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<text x="956" y="379" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="middle">HTTPS</text>
+<path d="M459 260 L459 338" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<path d="M680 260 L680 300 L520 300 L520 338" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<path d="M760 260 L760 338" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)"/>
+<path d="M354 200 L342 200 L342 570 L352 570" fill="none" stroke="#0b6e78" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#f)"/>
+<text x="330" y="500" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="end">LDAPS</text>
+<path d="M500 438 L500 500 L741 500 L741 528" fill="none" stroke="#0b6e78" stroke-width="2" marker-end="url(#f)" stroke-dasharray="6 5"/>
+<text x="756" y="516" font-size="13" font-weight="600" fill="#0b6e78" text-anchor="start">syslog TLS</text>
+<text x="1010" y="560" font-size="13" font-weight="400" fill="#52686f" text-anchor="start">Trait plein : toujours présent.</text>
+<text x="1010" y="582" font-size="13" font-weight="400" fill="#52686f" text-anchor="start">Tirets : facultatif.</text>
+</svg>

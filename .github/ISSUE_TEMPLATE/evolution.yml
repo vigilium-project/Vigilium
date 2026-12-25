@@ -1,0 +1,20 @@
+name: Évolution
+description: Proposer une fonction ou une amélioration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Besoin
+      description: Qui est gêné, dans quelle situation ? Décrire le problème avant la solution.
+    validations: { required: true }
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Proposition
+  - type: textarea
+    id: securite
+    attributes:
+      label: Effet sur la sécurité
+      description: Nouveaux droits, nouveaux flux réseau, nouvelles données conservées ?
+    validations: { required: true }

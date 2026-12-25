@@ -1,0 +1,37 @@
+name: Défaut
+description: Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Faille de sécurité ? Ne pas utiliser ce formulaire**, voir SECURITY.md.
+        Ne coller ici ni secret, ni adresse interne réelle, ni nom de serveur ou d'entreprise.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Page « Mise à jour » du portail, ou `/opt/bastion/bastion version`
+    validations: { required: true }
+  - type: dropdown
+    id: partie
+    attributes:
+      label: Partie concernée
+      options: [Connexion au portail, Accès VNC, Accès SSH, Console web HTTPS, Administration et droits, Journal et enregistrements, Installation ou mise à jour, Autre]
+    validations: { required: true }
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Étapes pour reproduire
+    validations: { required: true }
+  - type: textarea
+    id: resultat
+    attributes:
+      label: Résultat attendu et résultat obtenu
+    validations: { required: true }
+  - type: textarea
+    id: journaux
+    attributes:
+      label: Journaux
+      description: "`journalctl -t bastion`, après avoir masqué les adresses et les noms"
+      render: text

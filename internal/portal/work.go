@@ -1,0 +1,527 @@
+package portal
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vigilium-project/vigilium/internal/access"
+	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/gateway"
+)
+
+const (
+	ticketLife = 15 * time.Second
+	// breakGlassLife borne un déblocage exceptionnel hors plage horaire. Court, et non prolongeable
+	// sans un nouveau MFA : passé ce délai, access.Check redevient « hors plage » et coupe la session.
+	breakGlassLife = 60 * time.Minute
+)
+
+func (p *Portal) home(c *req) error {
+	to := "/password"
+	switch {
+	case c.perms["sessions"] > 0:
+		to = "/dashboard"
+	case c.perms["connect"] > 0:
+		to = "/access"
+	case c.perms["audit"] > 0:
+		to = "/audit"
+	}
+	http.Redirect(c.w, c.r, to, http.StatusSeeOther)
+	return nil
+}
+
+func (p *Portal) state() chainState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.chain
+}
+
+func (p *Portal) dashboard(c *req) error {
+	st, err := c.one(`SELECT (SELECT count(*) FROM vnc_sessions WHERE ended IS NULL) AS open,
+ (SELECT count(*) FROM machines) AS machines,
+ (SELECT count(*) FROM users WHERE disabled=0) AS users,
+ (SELECT count(*) FROM throttle WHERE until>unixepoch()) AS blocked`)
+	if err != nil {
+		return err
+	}
+	open, err := c.rows(sessionSQL + ` WHERE ended IS NULL ORDER BY id DESC`)
+	if err != nil {
+		return err
+	}
+	watch := []row{} // le détail du journal demande le droit de le lire
+	if c.perms["audit"] > 0 {
+		if watch, err = c.rows(`SELECT ts,actor,ip,event,detail FROM audit WHERE event IN
+ ('connexion.refusee','connexion.administrateur_complet','session.refusee','session.echec') OR event LIKE 'autorisation.%' OR event LIKE 'role%' OR event LIKE 'console.%' ORDER BY id DESC LIMIT 8`); err != nil {
+			return err
+		}
+	}
+	return c.render("dashboard", "dashboard", "Tableau de bord", time.Now().Format("02/01/2006, 15:04"),
+		map[string]any{"Stats": st, "Open": open, "Watch": watch, "Chain": p.state()})
+}
+
+// mine liste les accès de l'utilisateur ?1. La colonne favorite (0/1) vient d'un LEFT JOIN
+// sur favorites : c'est un marque-page PUREMENT VISUEL ET PERSONNEL qui n'accorde AUCUN droit.
+// La jointure ne filtre donc rien et n'élargit jamais les accès : access.Check reste la seule
+// porte. Paramètres numérotés (?1 = user_id) pour que mineOne puisse ajouter g.id/m.id en ?2/?3.
+const mine = `SELECT g.id AS grant_id,g.name AS grant_name,m.id AS machine_id,m.name AS machine,m.host AS host,m.auth AS auth,m.kind AS kind,m.ultravnc AS ultravnc,mg.name AS mgroup,
+ coalesce(a.name,'') AS account,g.features AS features,g.need_reason AS need_reason,g.need_mfa AS need_mfa,
+ g.max_min AS max_min,t.name AS timeframe,t.hours AS hours,
+ (f.user_id IS NOT NULL) AS favorite,
+ coalesce((SELECT max(b.expires) FROM breakglass b WHERE b.user_id=?1 AND b.grant_id=g.id AND b.machine_id=m.id AND b.expires>unixepoch()),0) AS debloque
+FROM grants g JOIN ugroup_members um ON um.group_id=g.ugroup_id AND um.user_id=?1
+JOIN mgroups mg ON mg.id=g.mgroup_id JOIN mgroup_members mm ON mm.group_id=g.mgroup_id
+JOIN machines m ON m.id=mm.machine_id JOIN timeframes t ON t.id=g.timeframe_id
+LEFT JOIN accounts a ON a.id=g.account_id
+LEFT JOIN favorites f ON f.user_id=?1 AND f.grant_id=g.id AND f.machine_id=m.id WHERE g.enabled=1`
+
+func (p *Portal) accessPage(c *req) error {
+	// Les favoris s'affichent d'abord (favorite DESC), puis l'ordre habituel par nom.
+	l, err := c.rows(mine+` ORDER BY favorite DESC,m.name,g.name`, c.s.UserID)
+	if err != nil {
+		return err
+	}
+	q := c.r.URL.Query().Get("q")
+	out := []row{}
+	for _, r := range l {
+		if !strings.Contains(strings.ToLower(fmt.Sprint(r["machine"], " ", r["host"], " ", r["mgroup"])), strings.ToLower(q)) {
+			continue
+		}
+		// Hors plage, un déblocage exceptionnel est proposé si l'autorisation porte cette fonction. Une
+		// fois posé, l'accès s'ouvre jusqu'à son échéance. access.Check tranche à l'ouverture.
+		plage := access.InHours(r["hours"].(string), time.Now())
+		permis := access.Features(r["features"].(int64)).Has(access.BreakGlass)
+		r["exception"] = !plage && permis && r["debloque"].(int64) > 0
+		r["open"] = plage || r["exception"].(bool)
+		r["bg"] = !r["open"].(bool) && permis
+		out = append(out, r)
+	}
+	return c.render("access", "access", "Mes accès", "Vous voyez uniquement les cibles autorisées pour votre groupe.", map[string]any{"Rows": out, "Q": q})
+}
+
+// favori bascule l'étoile « favori » de l'utilisateur courant sur un de ses accès (couple
+// autorisation+cible), puis revient sur la page des accès.
+//
+// PUREMENT VISUEL ET PERSONNEL : un favori n'accorde AUCUN droit. Ce n'est PAS une fonction
+// d'accès ; il n'y a donc rien à exiger côté passerelle (access.Check reste la seule porte) et
+// il ne crée aucune autorisation. Comme c'est cosmétique, l'action n'est pas journalisée.
+// On n'enregistre qu'un couple réellement autorisé (contrôle par mineOne), ce qui n'élargit
+// jamais les droits : c'est seulement l'ensemble déjà visible sur « Mes accès ».
+func (p *Portal) favori(c *req) error {
+	grant, machine := c.num("grant"), c.num("machine")
+	if _, err := c.mineOne(grant, machine); err != nil {
+		return err
+	}
+	// Bascule : on supprime le favori s'il existe, sinon on l'ajoute.
+	res, err := c.p.db.ExecContext(c.ctx(),
+		`DELETE FROM favorites WHERE user_id=? AND grant_id=? AND machine_id=?`, c.s.UserID, grant, machine)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := c.p.db.ExecContext(c.ctx(),
+			`INSERT INTO favorites(user_id,grant_id,machine_id) VALUES(?,?,?)`, c.s.UserID, grant, machine); err != nil {
+			return err
+		}
+	}
+	http.Redirect(c.w, c.r, "/access", http.StatusSeeOther)
+	return nil
+}
+
+func (c *req) mineOne(grant, machine int64) (row, error) {
+	l, err := c.rows(mine+` AND g.id=?2 AND m.id=?3`, c.s.UserID, grant, machine)
+	if err != nil {
+		return nil, err
+	}
+	if len(l) == 0 {
+		return nil, bad("Cet accès n'existe pas ou n'est plus autorisé.")
+	}
+	return l[0], nil
+}
+
+func (c *req) queried() (row, error) {
+	q := c.r.URL.Query()
+	g, _ := strconv.ParseInt(q.Get("grant"), 10, 64)
+	m, _ := strconv.ParseInt(q.Get("machine"), 10, 64)
+	return c.mineOne(g, m)
+}
+
+func (p *Portal) vncPage(c *req) error {
+	r, err := c.queried()
+	if err != nil {
+		return err
+	}
+	return p.write(c.w, 200, "vnc", map[string]any{"R": r, "Replay": int64(0)})
+}
+
+// sshPage affiche le terminal SSH d'une cible autorisée (même modèle que vncPage). La CSP de cette
+// page est assouplie sur le SEUL style-src ('unsafe-inline') : xterm.js injecte au runtime des
+// feuilles <style> (dimensions des cellules, thème) calculées dynamiquement, qu'un style-src 'self'
+// strict bloquerait, cassant le rendu du terminal. script-src reste 'self' (aucun script inline ;
+// xterm 5.5 n'offre pas de nonce). Décision contestable, notée pour le mémoire : variante plus
+// stricte possible = style-src-elem 'self' 'unsafe-inline' (écarte les attributs style="" en ligne),
+// non retenue ici pour la compatibilité navigateur et faute de pouvoir la valider sans la VM.
+func (p *Portal) sshPage(c *req) error {
+	r, err := c.queried()
+	if err != nil {
+		return err
+	}
+	c.w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	return p.write(c.w, 200, "ssh", map[string]any{"R": r})
+}
+
+func (p *Portal) ticket(c *req) error {
+	no := func(text string) error { reply(c.w, 403, map[string]string{"error": text}); return nil }
+	grant, machine, reason := c.num("grant"), c.num("machine"), c.f("reason")
+	transfert := c.on("transfert")
+	if len(reason) > 300 {
+		return no("Le motif est trop long.")
+	}
+	g, err := access.Check(c.ctx(), p.db, c.s.UserID, grant, machine, time.Now())
+	switch {
+	case errors.Is(err, access.ErrHours):
+		return no("Accès refusé : hors plage horaire.")
+	case errors.Is(err, access.ErrDenied):
+		return no("Accès refusé.")
+	case err != nil:
+		return err
+	}
+	// Un ticket de transfert exige un droit d'envoi ou de réception sur l'autorisation.
+	if transfert && !g.Features.Has(access.FileSend) && !g.Features.Has(access.FileRecv) {
+		return no("Transfert de fichiers non autorisé pour cet accès.")
+	}
+	if g.NeedReason && reason == "" {
+		return no("Indiquez un motif.")
+	}
+	if g.NeedMFA {
+		if refus, err := c.totpFrais("Code TOTP refusé. Attendez le code suivant et réessayez."); err != nil {
+			return err
+		} else if refus != "" {
+			return no(refus)
+		}
+	}
+	t := auth.Token()
+	if _, err := p.db.ExecContext(c.ctx(), `INSERT INTO tickets(hash,web_hash,machine_id,grant_id,reason,mfa,expires) VALUES(?,?,?,?,?,?,?)`,
+		auth.Hash(t), c.s.Hash, machine, grant, reason, g.NeedMFA, time.Now().Add(ticketLife).Unix()); err != nil {
+		return err
+	}
+	reply(c.w, 200, map[string]string{"ticket": t})
+	return nil
+}
+
+// ---- Déblocage exceptionnel hors plage horaire (« bris de glace »)
+//
+// Garde-fous (voir aussi access.Check et la table breakglass) : il ne lève QUE la plage horaire,
+// jamais le motif ; il exige un MFA RENOUVELÉ au moment du déblocage ; il est BORNÉ
+// (breakGlassLife) ; il force l'enregistrement de la session ; il est JOURNALISÉ comme exceptionnel ;
+// et il n'est offert que par les autorisations portant la fonction access.BreakGlass. La décision
+// d'accès reste prise côté passerelle par access.Check, qui consulte la table.
+
+func (p *Portal) breakGlassPage(c *req) error {
+	r, err := c.queried()
+	if err != nil {
+		return err
+	}
+	if !access.Features(r["features"].(int64)).Has(access.BreakGlass) {
+		return bad("Cette autorisation n'autorise pas le déblocage exceptionnel.")
+	}
+	if access.InHours(r["hours"].(string), time.Now()) {
+		return c.done("Vous êtes déjà dans la plage horaire : aucun déblocage n'est nécessaire.", "/access")
+	}
+	fr, err := c.frais()
+	if err != nil {
+		return err
+	}
+	return c.render("breakglass", "access", "Déblocage exceptionnel", "Hors plage horaire, à utiliser exceptionnellement et sous votre responsabilité.", map[string]any{"R": r, "Min": int(breakGlassLife.Minutes()), "Frais": fr})
+}
+
+func (p *Portal) breakGlassPost(c *req) error {
+	grant, machine, reason := c.num("grant"), c.num("machine"), c.f("reason")
+	if reason == "" {
+		return bad("Indiquez le motif du déblocage exceptionnel.")
+	}
+	if len(reason) > 300 {
+		return bad("Le motif est trop long.")
+	}
+	g, err := access.EligibleBreakGlass(c.ctx(), p.db, c.s.UserID, grant, machine)
+	if errors.Is(err, access.ErrDenied) {
+		return bad("Déblocage refusé : cet accès n'existe pas, n'est plus autorisé, ou n'autorise pas le déblocage exceptionnel.")
+	}
+	if err != nil {
+		return err
+	}
+	if !g.BreakGlass && access.InHours(g.Hours, time.Now()) {
+		return c.done("Vous êtes déjà dans la plage horaire : aucun déblocage n'est nécessaire.", "/access")
+	}
+	// MFA RENOUVELÉ exigé, quel que soit le réglage de l'autorisation. La passerelle refuse un code
+	// déjà utilisé (pas de rejeu) : c'est bien un nouveau jeton présenté au moment du déblocage.
+	if refus, err := c.totpFrais("Code TOTP refusé. Le déblocage exige un code d'authentification valable et récent."); err != nil {
+		return err
+	} else if refus != "" {
+		return bad(refus)
+	}
+	now := time.Now()
+	cible, suite := g.Name, "La session sera enregistrée."
+	if r, e := c.mineOne(grant, machine); e == nil {
+		cible = fmt.Sprintf("%v", r["machine"])
+		if r["kind"] == "web" {
+			suite = "Chaque page et chaque action seront inscrites au journal."
+		}
+	}
+	detail := fmt.Sprintf("%s vers %s, %d min, motif : %s", g.Name, cible, int(breakGlassLife.Minutes()), reason)
+	if err := c.change("acces.debloque", detail, c.sql(
+		`INSERT INTO breakglass(user_id,grant_id,machine_id,reason,created,expires) VALUES(?,?,?,?,?,?)`,
+		c.s.UserID, grant, machine, reason, now.Unix(), now.Add(breakGlassLife).Unix())); err != nil {
+		return err
+	}
+	return c.done(fmt.Sprintf("Accès débloqué pour %d minutes. %s", int(breakGlassLife.Minutes()), suite), "/access")
+}
+
+// ---- Sessions, relecture, journal
+
+const sessionSQL = `SELECT id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,end_reason,recording,kill,hold,web FROM vnc_sessions`
+
+func (p *Portal) sessionsPage(c *req) error {
+	if c.perms["sessions"] == 0 && c.perms["recordings"] == 0 {
+		return errForbidden
+	}
+	l, err := c.rows(sessionSQL + ` ORDER BY ended IS NOT NULL,id DESC LIMIT 200`)
+	if err != nil {
+		return err
+	}
+	return c.render("sessions", "sessions", "Sessions", "Les 200 dernières sessions.", map[string]any{"Rows": l})
+}
+
+func (p *Portal) kill(c *req) error {
+	id := c.num("id")
+	if err := c.change("session.coupee", fmt.Sprintf("n° %d", id), func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(c.ctx(), `UPDATE vnc_sessions SET kill=1 WHERE id=? AND ended IS NULL`, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return bad("Cette session est déjà terminée.")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return c.done("Coupure demandée, effective en quelques secondes.", "/sessions")
+}
+
+// hold gèle ou dégèle l'enregistrement d'une session terminée pour qu'il échappe à la
+// suppression automatique après la durée de conservation. C'est une écriture : elle demande
+// le droit « sessions » ou « recordings » au niveau édition.
+func (p *Portal) hold(c *req) error {
+	if c.perms["sessions"] < access.Edit && c.perms["recordings"] < access.Edit {
+		return errForbidden
+	}
+	id := c.num("id")
+	geler := c.on("hold")
+	event, v := "enregistrement.degele", int64(0)
+	if geler {
+		event, v = "enregistrement.gele", int64(1)
+	}
+	if err := c.change(event, fmt.Sprintf("n° %d", id), func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(c.ctx(), `UPDATE vnc_sessions SET hold=? WHERE id=? AND ended IS NOT NULL AND recording<>''`, v, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return bad("Session introuvable, encore en cours, ou sans enregistrement.")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if geler {
+		return c.done("Enregistrement gelé : il ne sera pas supprimé automatiquement.", "/sessions")
+	}
+	return c.done("Enregistrement dégelé : il pourra de nouveau être supprimé après la durée de conservation.", "/sessions")
+}
+
+// supervision montre l'occupation des enregistrements et l'espace disque. Le dossier des
+// enregistrements n'est lisible que par la passerelle (0700) : le portail l'interroge par la
+// socket. Si la passerelle ne répond pas, la page s'affiche quand même, sans les chiffres.
+func (p *Portal) supervision(c *req) error {
+	if c.perms["sessions"] < access.View && c.perms["recordings"] < access.View {
+		return errForbidden
+	}
+	d := map[string]any{"OK": false, "Err": "", "Nombre": 0, "Taille": "", "Libre": "", "Jours": 0, "Purge": false,
+		"Version": "", "Installe": int64(0), "Controle": int64(0), "Verdict": "",
+		"MajConnu": false, "MajSecurite": 0, "MajTotal": 0, "MajCalcule": int64(0),
+		"GwOK": false, "LibreBas": false, "Chain": p.state(),
+		"CertBastion": int64(0), "CertBastionProche": false, "CertsExpirants": []row{}}
+	d["Version"], d["Installe"] = p.installee()
+	if e := p.etat(); e != nil {
+		d["Controle"], d["Verdict"] = e.Controle, e.Verdict
+	}
+	if m := p.majSysteme(); m != nil {
+		d["MajConnu"], d["MajSecurite"], d["MajTotal"], d["MajCalcule"] = true, m.Securite, m.Total, m.Calcule
+	}
+	switch code, out, err := c.call("/stockage", map[string]any{}); {
+	case err != nil:
+		d["Err"] = "Passerelle injoignable : information de stockage momentanément indisponible."
+	case code != http.StatusOK:
+		d["Err"] = "Information de stockage indisponible."
+	default:
+		jours := int(jnum(out["jours"]))
+		libres := uint64(jnum(out["libres"]))
+		d["OK"] = true
+		d["GwOK"] = true
+		d["Nombre"] = int(jnum(out["nombre"]))
+		d["Taille"] = humanBytes(uint64(jnum(out["octets"])))
+		d["Libre"] = humanBytes(libres)
+		d["LibreBas"] = libres < 2<<30 // moins de 2 Gio libres : espace disque à surveiller
+		d["Jours"] = jours
+		d["Purge"] = jours > 0
+	}
+	// Certificats proches de l'expiration : le certificat TLS du bastion lui-même et les empreintes
+	// épinglées des cibles (seuil 30 jours ; les déjà expirés sont inclus).
+	seuil := time.Now().Add(30 * 24 * time.Hour).Unix()
+	if p.CertExpiry != nil {
+		if t := p.CertExpiry(); !t.IsZero() {
+			d["CertBastion"] = t.Unix()
+			d["CertBastionProche"] = t.Unix() < seuil
+		}
+	}
+	expirants, err := c.rows(`SELECT m.name AS machine,c.fingerprint AS fingerprint,c.cert_expires AS expire
+FROM machine_certs c JOIN machines m ON m.id=c.machine_id WHERE c.cert_expires>0 AND c.cert_expires<? ORDER BY c.cert_expires`, seuil)
+	if err != nil {
+		return err
+	}
+	d["CertsExpirants"] = expirants
+	return c.render("supervision", "supervision", "Supervision", "Services, espace disque et certificats.", d)
+}
+
+// maj est la page « Mise à jour », réservée à l'administrateur complet. Par défaut, elle guide vers la
+// procédure sur le serveur. Si BASTION_MAJ_WEB est activé, elle propose aussi de demander
+// l'installation de la version déjà téléchargée et contrôlée.
+func (p *Portal) maj(c *req) error {
+	v, installe := p.installee()
+	verifs, err := p.verifs(c)
+	if err != nil {
+		return err
+	}
+	fr, err := c.frais()
+	if err != nil {
+		return err
+	}
+	// La recherche sur GitHub peut être activée seule : la version trouvée s'affiche alors sans bouton.
+	d := map[string]any{"Version": v, "Installe": installe, "MajWeb": p.MajWeb, "Dispo": gateway.LireVersionDisponible(p.MajDisponible), "Res": (*gateway.EtatMaj)(nil), "Verifs": verifs, "Frais": fr}
+	if p.MajWeb {
+		res := gateway.LireEtatMaj(p.MajResultat)
+		d["Res"], d["EnCours"] = res, res.EnCours(time.Now())
+		d["Interrompue"] = res != nil && res.Etat == "en_cours" && !res.EnCours(time.Now())
+	}
+	return c.render("maj", "maj", "Mise à jour", "État du bastion et nouvelles versions.", d)
+}
+
+// majDemander relaie la demande à la passerelle, qui seule décide et l'écrit.
+func (p *Portal) majDemander(c *req) error {
+	if !p.MajWeb {
+		c.say("La mise à jour depuis le web est désactivée sur ce bastion.", true)
+	} else if code, out, err := c.call("/maj/demander", map[string]any{"Version": c.f("version"), "Code": c.f("code"), "Facteur": c.f("facteur")}); err != nil {
+		return err
+	} else if code != 200 {
+		c.say(fmt.Sprintf("Mise à jour refusée : %v.", out["error"]), true)
+	} else {
+		c.say(fmt.Sprintf("Installation de %v demandée. Le bastion va s'arrêter quelques instants : rechargez ensuite cette page pour voir le résultat.", out["version"]), false)
+	}
+	http.Redirect(c.w, c.r, "/maj", http.StatusSeeOther)
+	return nil
+}
+
+func jnum(v any) float64 { f, _ := v.(float64); return f }
+
+// humanBytes formate un nombre d'octets en Ko, Mo ou Go, virgule décimale française.
+func humanBytes(n uint64) string {
+	var s string
+	switch {
+	case n >= 1<<30:
+		s = fmt.Sprintf("%.1f Go", float64(n)/(1<<30))
+	case n >= 1<<20:
+		s = fmt.Sprintf("%.1f Mo", float64(n)/(1<<20))
+	case n >= 1<<10:
+		s = fmt.Sprintf("%.1f Ko", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d o", n)
+	}
+	return strings.Replace(s, ".", ",", 1)
+}
+
+func (p *Portal) replayPage(c *req) error {
+	id, _ := strconv.ParseInt(c.r.URL.Query().Get("id"), 10, 64)
+	r, err := c.one(sessionSQL+` WHERE id=? AND recording<>'' AND ended IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	r["machine"] = r["machine_name"]
+	r["auth"] = "" // la relecture n'a pas de cible vivante : aucune fonction UltraVNC
+	r["ultravnc"] = int64(0)
+	// Le nom du fichier distingue le type de session : ssh-<id>.rec rejoue un terminal, sinon un
+	// écran VNC. La relecture terminal reçoit la CSP de la page SSH (xterm injecte des <style>).
+	if rec := fmt.Sprintf("%s", r["recording"]); strings.HasPrefix(rec, "ssh-") {
+		c.w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		return p.write(c.w, 200, "sshreplay", map[string]any{"R": r, "Replay": id})
+	}
+	return p.write(c.w, 200, "vnc", map[string]any{"R": r, "Replay": id})
+}
+
+const pageReleve = 500
+
+// releve montre ce qui s'est fait dans une console web, ligne par ligne, d'après le journal : c'est ce
+// qui tient lieu d'enregistrement, l'écran n'étant pas filmé. Même droit et même trace qu'une relecture.
+func (p *Portal) releve(c *req) error {
+	id, _ := strconv.ParseInt(c.r.URL.Query().Get("id"), 10, 64)
+	apres, _ := strconv.ParseInt(c.r.URL.Query().Get("apres"), 10, 64)
+	s, err := c.one(sessionSQL+` WHERE id=? AND web=1 AND ended IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	if apres <= 0 {
+		if err := c.audit("enregistrement.relu", fmt.Sprintf("session n° %d, %v sur %v, relevé de console web", id, s["user_name"], s["machine_name"])); err != nil {
+			return err
+		}
+	}
+	prefixe := fmt.Sprintf("n° %d, ", id)
+	l, err := c.rows(`SELECT id,ts,event,substr(detail,length(?1)+1) AS detail FROM audit
+WHERE id>?2 AND event IN ('session.web.ouverte','session.web.action','session.web.requete','session.web.fermee') AND substr(detail,1,length(?1))=?1
+ORDER BY id LIMIT ?3`, prefixe, apres, pageReleve+1)
+	if err != nil {
+		return err
+	}
+	suite := int64(0)
+	if len(l) > pageReleve {
+		l = l[:pageReleve]
+		suite = l[pageReleve-1]["id"].(int64)
+	}
+	return c.render("releve", "sessions", fmt.Sprintf("Console web n° %d", id), "Relevé tiré du journal. L'écran n'est pas filmé.", map[string]any{"S": s, "Rows": l, "Suite": suite})
+}
+
+func (p *Portal) auditPage(c *req) error {
+	q := c.r.URL.Query()
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	if before <= 0 {
+		before = 1 << 62
+	}
+	text := q.Get("q")
+	l, err := c.rows(`SELECT id,ts,actor,ip,event,detail FROM audit WHERE id<?1 AND (?2='' OR instr(lower(actor||' '||ip||' '||event||' '||detail),lower(?2))>0) ORDER BY id DESC LIMIT 100`, before, text)
+	if err != nil {
+		return err
+	}
+	next := ""
+	if len(l) == 100 {
+		next = "/audit?" + url.Values{"q": {text}, "before": {fmt.Sprint(l[99]["id"])}}.Encode()
+	}
+	return c.render("audit", "audit", "Journal", "Chaque ligne est liée à la précédente : une modification se voit.", map[string]any{"Rows": l, "Q": text, "Next": next, "Chain": p.state()})
+}
