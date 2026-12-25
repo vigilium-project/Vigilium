@@ -26,13 +26,15 @@ comme obligatoires.
 
 ## 2. Sécurité
 
-Dans *Settings*, *Advanced Security*, activer :
+Dans *Settings*, menu de gauche, section *Security and quality*, page *Advanced Security*, cliquer sur *Enable* en
+face de chaque réglage :
 
 | Réglage | Pourquoi |
 | --- | --- |
 | *Private vulnerability reporting* | Bouton *Report a vulnerability*, annoncé dans [SECURITY.md](../../SECURITY.md#signaler-une-faille). Dépôt public seulement |
 | *Dependabot alerts* et *Dependabot security updates* | Alerte et correctif proposé dès qu'une faille est publiée dans une dépendance |
-| *Secret scanning* et *Push protection* | Refuse une poussée qui contient un secret reconnu |
+| *Secret Protection* (anciennement *Secret scanning*) | Cherche les secrets reconnus dans tout l'historique et alerte |
+| *Push protection*, affiché sous *Secret Protection* | Refuse une poussée qui contient un secret reconnu |
 
 Dans *Settings*, *Actions*, *General* : sous *Workflow permissions*, le jeton en lecture seule ; et *Require approval
 for all external contributors*, pour qu'aucun contrôle ne se lance sur le code d'un inconnu sans accord.
@@ -49,3 +51,13 @@ Dans *Settings*, *General*, *Releases* : *Enable release immutability*, si l'opt
 
 Une pull request de Dependabot se relit comme une autre. Rien n'est fusionné automatiquement.
 GitHub suspend les contrôles programmés d'un dépôt public resté 60 jours sans activité : les réactiver dans *Actions*.
+
+## 4. Présenter le dépôt
+
+Sur la page d'accueil du dépôt, roue dentée à droite de *About* :
+
+- *Description* : « Bastion d'administration auto-hébergé : accès VNC, SSH et consoles web, contrôlés, enregistrés et
+  journalisés. »
+- *Topics* : `bastion`, `ssh`, `vnc`, `novnc`, `privileged-access`, `audit-log`, `self-hosted`, `golang`, `security`.
+
+Ne rien y écrire qui laisse croire à une certification ou à un audit externe.
