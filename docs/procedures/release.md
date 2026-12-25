@@ -76,7 +76,7 @@ git checkout vX.Y.Z
 outils/construire-archive.sh vX.Y.Z /tmp/version
 ```
 
-`vPRECEDENTE` est la dernière version signée. L'archive est reproductible : le fichier
+`vPRECEDENTE` est la dernière version signée. Pour la toute première, relire l'ensemble du dépôt. L'archive est reproductible : le fichier
 `/tmp/version/SHA256SUMS` obtenu doit être **identique** à celui du brouillon GitHub, sans une ligne de
 plus. S'ils diffèrent, ne pas signer.
 

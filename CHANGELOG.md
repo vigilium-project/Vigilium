@@ -7,7 +7,7 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
-## v0.9.0 (en préparation)
+## v0.9.0 (2026-12-25)
 
 Première version numérotée, signée et publiée sur GitHub. Elle réunit les versions de développement résumées plus
 bas.
