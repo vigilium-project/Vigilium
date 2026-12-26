@@ -66,6 +66,8 @@ web, le message est « Accès en lecture seule » et le journal porte `session.w
 | « accès refusé » pour toutes les consoles | `BASTION_RESEAUX` vide sur la passerelle | [Le renseigner](../../CONFIGURATION.md#passerelle-bastion-gateway) |
 | « accès refusé » juste après l'ouverture | Bastion nommé sans domaine (`bastion` au lieu de `bastion.exemple.lan`) : le navigateur juge `console.bastion` étranger et n'envoie pas son cookie | Donner au bastion un nom complet |
 | « Console refusée : … » ou « Console fermée : … » | La raison est dans le message : durée, inactivité, plage horaire, coupure | Rouvrir depuis *Mes accès* |
+| Page blanche, sans mise en forme, ou connexion à l'équipement qui ne tient pas | Version antérieure à la v0.9.2 | [Mettre à jour](upgrade.md) |
+| « 421 » ou « Misdirected Request » | L'équipement refuse d'être appelé par son adresse IP | Mettre son nom DNS dans l'adresse de la cible |
 | « console web injoignable » | Certificat non épinglé, port fermé, cible éteinte | Fiche de la cible, *Inspecter le certificat* |
 
 ## Le journal est annoncé modifié

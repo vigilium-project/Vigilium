@@ -156,6 +156,7 @@ func (g *Gateway) ouvrirWeb(ctx context.Context, p *plan, ip string) error {
 // finirWeb clôt la console dans les sessions et au journal. Sans effet si elle l'est déjà : la requête
 // en cours, la suivante et le contrôle périodique peuvent la constater finie en même temps.
 func (g *Gateway) finirWeb(ctx context.Context, id int64, raison string) {
+	g.jeterBocal(id)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 	defer cancel()
 	var name, ip, machine string
@@ -303,5 +304,5 @@ func (g *Gateway) inscrireAction(ctx context.Context, p *plan, ip string, r *htt
 		return nil
 	}
 	return audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.action",
-		fmt.Sprintf("n° %d, %s %s %s%s", p.web.session, p.mName, r.Method, r.URL.Path, nature))
+		fmt.Sprintf("n° %d, %s %s %s%s", p.web.session, p.mName, r.Method, cheminWeb(r), nature))
 }

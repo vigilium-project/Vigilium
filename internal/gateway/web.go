@@ -32,10 +32,11 @@ import (
 	"github.com/vigilium-project/vigilium/internal/webproxy"
 )
 
-// WebCookie porte le jeton de session web. Il est posé par le portail à l'ouverture de la console,
-// limité au chemin /web/ (Secure, HttpOnly, SameSite=Strict), et distinct du cookie de session du
-// portail. Il n'est jamais transmis à la cible.
-const WebCookie = "bastion_web"
+// WebCookie porte le jeton de session web. Il est posé par le portail à l'ouverture de la console
+// (Secure, HttpOnly, SameSite=Strict), sur la seule origine des consoles, et distinct du cookie de
+// session du portail. Il n'est jamais transmis à la cible. Le préfixe __Host- interdit au navigateur
+// d'en accepter un venu d'un autre nom.
+const WebCookie = "__Host-bastion-web"
 
 // statusWriter enveloppe le ResponseWriter du relais web pour capter le code et la taille de la
 // réponse (pour le journal), sans jamais toucher au corps. Unwrap expose le ResponseWriter d'origine
@@ -109,7 +110,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	// peut toujours, sur certains équipements, déclencher une action : voir SECURITY.md, limites connues.
 	if !p.grant.Features.Has(access.Input) && !lectureWebSeule(r) {
 		if err := audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.lecture_seule",
-			fmt.Sprintf("n° %d, %s : %s %s refusé (lecture seule)", p.web.session, p.mName, r.Method, r.URL.Path)); err != nil {
+			fmt.Sprintf("n° %d, %s : %s %s refusé (lecture seule)", p.web.session, p.mName, r.Method, cheminWeb(r))); err != nil {
 			slog.Error("journal de console web", "id", p.web.session, "err", err)
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -141,18 +142,30 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	if scheme != "http" {
 		scheme = "https"
 	}
+	cible := adresseCible(scheme, p.host, port)
+	bocal := g.bocal(p.web.session)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = scheme
-			pr.Out.URL.Host = p.host // cosmétique : la connexion réelle passe par DialContext/DialTLSContext
-			pr.Out.Host = p.host
-			pr.Out.URL.Path = strings.TrimPrefix(pr.In.URL.Path, "/web")
-			if pr.Out.URL.Path == "" {
-				pr.Out.URL.Path = "/"
-			}
-			// Aucun en-tête interne du bastion ne doit fuiter vers la cible.
+			pr.Out.URL.Host = cible // cosmétique : la connexion réelle passe par DialContext/DialTLSContext
+			pr.Out.Host = cible
+			pr.Out.URL.Path = cheminWeb(pr.In)
+			pr.Out.URL.RawPath = strings.TrimPrefix(pr.In.URL.RawPath, "/web")
+			// Aucun en-tête interne du bastion ne doit fuiter vers la cible, ni aucun cookie du
+			// navigateur : seuls ceux que cette cible a posés dans cette console lui sont rendus.
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("X-Bastion-Client")
+			for _, c := range bocal.jar.Cookies(pr.Out.URL) {
+				pr.Out.AddCookie(c)
+			}
+			versCible(pr.Out.Header, "https://"+pr.In.Host, scheme+"://"+cible)
+		},
+		ModifyResponse: func(res *http.Response) error {
+			bocal.garder(res)
+			// Cet en-tête effacerait aussi les cookies du portail, qui est du même site.
+			res.Header.Del("Clear-Site-Data")
+			versConsole(res, r.Host)
+			return nil
 		},
 		Transport: &http.Transport{
 			// HTTPS : la seule façon de joindre la cible est une connexion TLS épinglée anti-SSRF.
@@ -183,7 +196,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
-	chemin, debut := r.URL.Path, time.Now()
+	chemin, debut := cheminWeb(r), time.Now()
 	// En différé : le relais abandonne par une panique quand la réponse est coupée en route.
 	defer func() {
 		volume := fmt.Sprintf("%d o", sw.n)

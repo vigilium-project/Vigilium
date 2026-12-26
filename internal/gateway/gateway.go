@@ -74,6 +74,9 @@ type Gateway struct {
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
 
+	bocauxMu sync.Mutex       // protège bocaux
+	bocaux   map[int64]*bocal // cookies des équipements, par console ouverte (voir web_relais.go)
+
 	rotMu   sync.Mutex            // protège rotVerr
 	rotVerr map[int64]*sync.Mutex // un verrou par compte (rotation et saisie du secret sérialisées)
 
@@ -98,7 +101,6 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("GET /ws/vnc", g.serveVNC)
 	m.HandleFunc("GET /ws/ssh", g.serveSSH)
 	m.HandleFunc("GET /ws/replay", g.serveReplay)
-	m.HandleFunc("/web/", g.serveWeb) // toutes méthodes : relais de la console web (lot 5)
 	m.HandleFunc("POST /totp/begin", g.totpBegin)
 	m.HandleFunc("POST /totp/verify", g.totpVerify)
 	m.HandleFunc("POST /account/secret", g.accountSecret)
@@ -113,7 +115,15 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /stockage", g.stockage)
 	m.HandleFunc("POST /fichier/envoi", g.fichierEnvoi)
 	m.HandleFunc("GET /fichier/reception", g.fichierReception)
-	return m
+	// Console web, toutes méthodes. Hors du ServeMux, qui « nettoie » les chemins : l'équipement doit
+	// recevoir exactement celui que le navigateur a demandé.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/web/") {
+			g.serveWeb(w, r)
+			return
+		}
+		m.ServeHTTP(w, r)
+	})
 }
 
 func (g *Gateway) session(r *http.Request) (*auth.Session, error) {

@@ -29,7 +29,9 @@ pull request.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
    d'hôte SSH : refus d'un équipement inconnu ou modifié. La vérification TLS ou SSH n'est jamais désactivée.
 4. **Origine séparée pour les consoles web.** Elles sont servies sur `console.<hôte>`. Le portail refuse
-   `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles.
+   `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles : tout chemin y part
+   vers l'équipement, sauf `/web/_ouvrir`, qui ouvre la console avec un passage à usage unique. Aucun cookie du
+   navigateur n'est transmis à un équipement. Les siens sont gardés par la passerelle, à part pour chaque console.
 5. **Décision d'accès côté passerelle.** Chaque session passe par `access.Check` : rôle, groupe, autorisation
    active et plage horaire, plus le facteur frais (TOTP ou code e-mail, selon la configuration du compte), le
    motif et les durées exigés par l'autorisation. Il n'y a pas d'approbation par un tiers. Le déblocage

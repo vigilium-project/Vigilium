@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1298,32 +1299,63 @@ func TestFluxRelayesVersPasserelle(t *testing.T) {
 			t.Errorf("%s : code %d, attendu 502 (relayé vers la passerelle absente)", path, w.Code)
 		}
 	}
-	// La console web /web/ N'EST PAS servie sur l'hôte portail (jamais en same-origin).
+	// La console web N'EST PAS servie sur l'hôte portail (jamais en same-origin).
 	if w := s.do("", "GET", "/web/", ""); w.Code != http.StatusNotFound {
 		t.Errorf("/web/ sur l'hôte portail : code %d, attendu 404", w.Code)
 	}
 	// Elle n'est servie que sur l'hôte console dédié, où elle est relayée (502 passerelle absente).
-	r := httptest.NewRequest("GET", "https://console.bastion.test/web/", nil)
+	r := httptest.NewRequest("GET", "https://console.bastion.test/", nil)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	w := httptest.NewRecorder()
 	s.h.ServeHTTP(w, r)
 	if w.Code != http.StatusBadGateway {
-		t.Errorf("/web/ sur l'hôte console : code %d, attendu 502", w.Code)
+		t.Errorf("accueil de l'hôte console : code %d, attendu 502", w.Code)
 	}
 }
 
 // TestRoutageHoteConsole : l'hôte console dédié n'expose aucun endpoint du portail (isolation
-// d'origine), et un hôte inconnu reste refusé.
+// d'origine) : quel que soit le chemin, la requête part à la passerelle sous /web/. Un hôte inconnu
+// reste refusé.
 func TestRoutageHoteConsole(t *testing.T) {
 	s := setup(t)
 	full := s.user(1, 6, auth.StageFull)
-	r := httptest.NewRequest("GET", "https://console.bastion.test/dashboard", nil)
-	r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	var recus []string
+	sock := filepath.Join(t.TempDir(), "gw.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { recus = append(recus, r.RequestURI) })}
+	go gw.Serve(l)
+	defer gw.Close()
+	p, err := New(s.d, "bastion.test", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := p.Handler()
+	for _, chemin := range []string{"/", "/dashboard", "/login", "/users", "/static/app.css", "/ws/vnc", "/fichier/reception", "/totp/verify",
+		"/../ws/vnc", "//ws/vnc", "/a%2F..%2Fb", "/web/", "/web/_ouvrir/", "/%2e%2e/ws/vnc"} {
+		recus = nil
+		r := httptest.NewRequest("GET", "https://console.bastion.test"+chemin, nil)
+		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if len(recus) != 1 || !strings.HasPrefix(recus[0], "/web/") || w.Code != 200 {
+			t.Errorf("%s : code %d, reçu par la passerelle : %q", chemin, w.Code, recus)
+		}
+		if w.Header().Get("Content-Security-Policy") != "" {
+			t.Errorf("%s : servi par le portail", chemin)
+		}
+	}
+	// Une requête d'écriture venue d'un autre site n'atteint pas l'équipement.
+	recus = nil
+	r := httptest.NewRequest("POST", "https://console.bastion.test/login", nil)
+	r.Header.Set("Sec-Fetch-Site", "same-site")
+	r.Header.Set("Origin", "https://intranet.test")
 	w := httptest.NewRecorder()
-	s.h.ServeHTTP(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("endpoint portail sur l'hôte console : code %d, attendu 404", w.Code)
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || len(recus) != 0 {
+		t.Errorf("écriture depuis un autre site : code %d, %q", w.Code, recus)
 	}
 	r2 := httptest.NewRequest("GET", "https://inconnu.test/dashboard", nil)
 	w2 := httptest.NewRecorder()
@@ -1336,8 +1368,8 @@ func TestRoutageHoteConsole(t *testing.T) {
 // TestConsoleOuverture vérifie le flux d'ouverture de la console web de bout en bout, sur les deux
 // origines : /console (hôte portail) vérifie le droit, la fonction WebHTTPS et la plage horaire, crée
 // un passage à usage unique et redirige vers l'hôte console ; /web/_ouvrir (hôte console) consomme le
-// passage, pose le cookie de session web (host-only, /web/, Secure, HttpOnly, SameSite=Strict) et
-// redirige vers /web/. Le passage est à usage unique et de courte vie. Le bouton « Console web »
+// passage, pose le cookie de session web (host-only, Secure, HttpOnly, SameSite=Strict) et
+// redirige vers l'accueil de l'équipement. Le passage est à usage unique et de courte vie. Le bouton « Console web »
 // n'apparaît qu'avec le droit WebHTTPS (512).
 func TestConsoleOuverture(t *testing.T) {
 	s := setup(t)
@@ -1390,15 +1422,16 @@ func TestConsoleOuverture(t *testing.T) {
 		t.Errorf("/web/_ouvrir sur l'hôte portail : code %d, attendu 404", w.Code)
 	}
 
-	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, redirige vers /web/.
+	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, redirige vers l'accueil de l'équipement.
 	open := func(t2 string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", prefixe+t2, nil)
+		r.AddCookie(&http.Cookie{Name: "RESTE", Value: "autre-equipement"})
 		rec := httptest.NewRecorder()
 		s.h.ServeHTTP(rec, r)
 		return rec
 	}
 	rec := open(tok)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/web/" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("/web/_ouvrir : code %d loc %q", rec.Code, rec.Header().Get("Location"))
 	}
 	var cookie *http.Cookie
@@ -1410,7 +1443,13 @@ func TestConsoleOuverture(t *testing.T) {
 	if cookie == nil || cookie.Value == "" {
 		t.Fatal("cookie de session web non posé")
 	}
-	if cookie.Path != "/web/" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+	if efface := rec.Result().Cookies()[0]; efface.Name != "RESTE" || efface.MaxAge >= 0 {
+		t.Errorf("cookie d'un autre équipement non effacé : %+v", efface)
+	}
+	if v := rec.Header().Get("Clear-Site-Data"); v != `"cache", "storage"` {
+		t.Errorf("Clear-Site-Data : %q", v)
+	}
+	if cookie.Path != "/" || cookie.Domain != "" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Errorf("attributs du cookie web incorrects : %+v", cookie)
 	}
 	// Le passage est consommé (usage unique) et un jeton de session web a été créé pour cette cible.

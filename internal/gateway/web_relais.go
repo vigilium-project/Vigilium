@@ -1,0 +1,144 @@
+package gateway
+
+// Traduction entre le navigateur et l'équipement, dans une console web. Le navigateur parle à
+// https://console.<bastion>/, l'équipement se croit joint directement :
+//
+//   - les cookies de l'équipement restent dans la passerelle (bocal), un bocal par console ouverte. Aucun
+//     cookie du navigateur n'est transmis : ni ceux du bastion, ni ceux qu'un autre équipement aurait
+//     laissés, car toutes les consoles partagent la même origine ;
+//   - les adresses complètes de l'équipement (redirections, Origin, Referer) sont traduites dans les deux
+//     sens : sans cela, une connexion ferait quitter le bastion, ou serait refusée par l'équipement.
+
+import (
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Un équipement ne doit pas pouvoir remplir la mémoire de la passerelle.
+const (
+	maxCookies = 100  // cookies gardés par console
+	maxCookie  = 4096 // octets, nom et valeur
+)
+
+// bocal garde les cookies d'un équipement le temps d'une console.
+type bocal struct {
+	jar  http.CookieJar
+	mu   sync.Mutex
+	noms map[string]bool
+}
+
+// bocal rend le bocal de la console, créé à la première requête. finirWeb le jette.
+func (g *Gateway) bocal(session int64) *bocal {
+	g.bocauxMu.Lock()
+	defer g.bocauxMu.Unlock()
+	b := g.bocaux[session]
+	if b == nil {
+		jar, _ := cookiejar.New(nil) // ne rend jamais d'erreur
+		b = &bocal{jar: jar, noms: map[string]bool{}}
+		if g.bocaux == nil {
+			g.bocaux = map[int64]*bocal{}
+		}
+		g.bocaux[session] = b
+	}
+	return b
+}
+
+func (g *Gateway) jeterBocal(session int64) {
+	g.bocauxMu.Lock()
+	defer g.bocauxMu.Unlock()
+	delete(g.bocaux, session)
+}
+
+// garder range les cookies d'une réponse. Le navigateur ne reçoit que ceux que la page a le droit de
+// lire (sans HttpOnly) : certaines en recopient la valeur dans leurs requêtes. Ils perdent leur domaine,
+// qui pourrait viser le portail, et leur durée. Leur chemin est toujours « / », pour que l'ouverture
+// d'une autre console sache les effacer (portal.ouvrirConsole).
+func (b *bocal) garder(res *http.Response) {
+	recus := res.Cookies()
+	res.Header.Del("Set-Cookie")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, c := range recus {
+		if strings.EqualFold(c.Name, WebCookie) || strings.EqualFold(c.Name, Cookie) || len(c.Name)+len(c.Value) > maxCookie {
+			continue
+		}
+		if !b.noms[c.Name] && len(b.noms) >= maxCookies {
+			continue
+		}
+		b.noms[c.Name] = true
+		c.Domain = ""
+		b.jar.SetCookies(res.Request.URL, []*http.Cookie{c})
+		if c.HttpOnly {
+			continue
+		}
+		n := &http.Cookie{Name: c.Name, Value: c.Value, Quoted: c.Quoted, Path: "/", Secure: true, SameSite: http.SameSiteStrictMode}
+		if c.MaxAge < 0 || (c.MaxAge == 0 && !c.Expires.IsZero() && c.Expires.Before(time.Now())) {
+			n.MaxAge = -1 // l'équipement l'efface
+		}
+		res.Header.Add("Set-Cookie", n.String())
+	}
+}
+
+// adresseCible est l'adresse de l'équipement telle qu'un navigateur l'écrirait : sans le port habituel.
+func adresseCible(scheme, host string, port int) string {
+	if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) {
+		if strings.Contains(host, ":") {
+			return "[" + host + "]"
+		}
+		return host
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+// versCible remplace l'origine de la console par celle de l'équipement, qui sinon refuserait un
+// formulaire ou un websocket comme venant d'ailleurs. Toute autre origine est laissée telle quelle : à
+// l'équipement de la refuser.
+func versCible(h http.Header, console, cible string) {
+	if h.Get("Origin") == console {
+		h.Set("Origin", cible)
+	}
+	if suite, ok := strings.CutPrefix(h.Get("Referer"), console+"/"); ok {
+		h.Set("Referer", cible+"/"+suite)
+	}
+}
+
+// versConsole ramène une redirection vers l'équipement à l'adresse de la console. Toute autre redirection
+// est laissée telle quelle.
+func versConsole(res *http.Response, console string) {
+	loc := res.Header.Get("Location")
+	if loc == "" {
+		return
+	}
+	ici := res.Request.URL
+	u, err := ici.Parse(loc)
+	if err != nil || u.Scheme != ici.Scheme || !memeAdresse(u, ici) {
+		return
+	}
+	// Adresse complète : un chemin commençant par « // » désignerait sinon un autre serveur.
+	u.User = nil
+	u.Scheme, u.Host = "https", console
+	res.Header.Set("Location", u.String())
+}
+
+func portDe(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+func memeAdresse(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && portDe(a) == portDe(b)
+}
+
+// cheminWeb est le chemin demandé à l'équipement. Le portail ajoute « /web » devant (portal.Handler).
+func cheminWeb(r *http.Request) string { return strings.TrimPrefix(r.URL.Path, "/web") }

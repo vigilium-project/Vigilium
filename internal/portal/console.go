@@ -8,7 +8,7 @@ package portal
 //     navigateur vers le sous-domaine dédié de la console.
 //   - /web/_ouvrir est servi sur l'HÔTE CONSOLE (sous-domaine dédié). Il consomme le passage (DELETE
 //     RETURNING, une seule fois), crée le jeton de session web réutilisable (web_tokens) et pose son
-//     cookie SUR CETTE ORIGINE (host-only, limité à /web/), puis redirige vers /web/.
+//     cookie SUR CETTE ORIGINE (host-only), puis redirige vers la page d'accueil de l'équipement.
 //
 // Pourquoi deux étapes : le cookie de session web doit être posé sur l'origine de la console, pas sur
 // celle du portail. Le portail ne peut pas poser un cookie pour une autre origine. Le passage, très
@@ -30,6 +30,10 @@ import (
 
 // handoffLife borne la durée de vie du passage : le temps d'une redirection de navigateur, pas plus.
 const handoffLife = 30 * time.Second
+
+// cheminOuverture est le seul chemin que le bastion se réserve sur l'hôte des consoles. Tous les autres
+// appartiennent à l'équipement.
+const cheminOuverture = "/web/_ouvrir"
 
 // console (hôte principal) ouvre la console web d'une cible autorisée. Si l'autorisation exige un motif
 // ou un nouveau code TOTP, la page les demande d'abord ; sinon elle redirige aussitôt. Droit
@@ -117,17 +121,21 @@ func (c *req) passage(r row, reason string, mfa bool) (string, error) {
 		auth.Hash(t), c.s.Hash, r["machine_id"], r["grant_id"], time.Now().Add(handoffLife).Unix(), reason, mfa); err != nil {
 		return "", err
 	}
-	u := url.URL{Scheme: "https", Host: c.p.consoleHost, Path: "/web/_ouvrir", RawQuery: url.Values{"t": {t}}.Encode()}
+	u := url.URL{Scheme: "https", Host: c.p.consoleHost, Path: cheminOuverture, RawQuery: url.Values{"t": {t}}.Encode()}
 	return u.String(), nil
 }
 
 // ouvrirConsole (hôte console) consomme le passage et ouvre la session web. Ce point n'est PAS gardé
-// par les permissions : il n'est atteignable que sur l'hôte console (le guard n'y sert que /web/*) et
+// par les permissions : il n'est atteignable que sur l'hôte console et
 // n'accorde rien de plus que ce que /console a déjà vérifié, via le passage à usage unique. La
 // liveness de la session du portail est revérifiée à chaque requête de la console par la passerelle
 // (webAutoriser) ; ici on ne fait que transformer le passage en jeton de session web.
 func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 	refus := func(code int, text string) { http.Error(w, text, code) }
+	if r.Method != http.MethodGet {
+		refus(http.StatusMethodNotAllowed, "méthode refusée")
+		return
+	}
 	t := r.URL.Query().Get("t")
 	if t == "" {
 		refus(http.StatusBadRequest, "lien d'ouverture invalide")
@@ -171,15 +179,25 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 		refus(http.StatusInternalServerError, "erreur interne")
 		return
 	}
-	// Cookie host-only (aucun Domain) sur l'origine de la console, limité à /web/, non lisible par
-	// JavaScript (HttpOnly) et jamais envoyé en cross-site (SameSite=Strict).
+	// Toutes les consoles partagent cette origine : ce qu'un équipement a laissé dans le navigateur
+	// (cookies lisibles, stockage local, cache) est effacé avant d'en ouvrir un autre. « cookies » n'est
+	// pas demandé : il viserait tout le site, portail compris.
+	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
+	w.Header().Set("Cache-Control", "no-store")
+	for _, c := range r.Cookies() {
+		if c.Name != gateway.WebCookie {
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Path: "/", Secure: true, MaxAge: -1})
+		}
+	}
+	// Cookie host-only (aucun Domain) sur l'origine de la console, non lisible par JavaScript
+	// (HttpOnly) et jamais envoyé en cross-site (SameSite=Strict).
 	http.SetCookie(w, &http.Cookie{
 		Name:     gateway.WebCookie,
 		Value:    tok,
-		Path:     "/web/",
+		Path:     "/",
 		Secure:   true,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/web/", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
