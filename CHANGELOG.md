@@ -7,7 +7,7 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
-## v0.9.1 (en préparation)
+## v0.9.1 (2026-12-26)
 
 Installation et mise à jour en copier-coller, sans rien remplacer ni compiler. Le programme et la base ne changent pas.
 
