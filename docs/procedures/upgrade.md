@@ -5,8 +5,7 @@ personne**, depuis une version publiée sur GitHub et signée.
 
 ```mermaid
 flowchart LR
-    G[Version publiée<br/>sur GitHub] -->|téléchargement| P[Poste<br/>d'administration]
-    P -->|copie SSH| S[Serveur Vigilium]
+    G[Version publiée<br/>sur GitHub] -->|téléchargement, compte<br/>sans privilège| S[Serveur Vigilium]
     S --> V{Signature et<br/>empreinte valables ?}
     V -->|non| R[Refus, rien n'est touché]
     V -->|oui, puis confirmation| I[Sauvegarde et installation]
@@ -15,73 +14,97 @@ flowchart LR
     C -->|non| A[Retour arrière automatique]
 ```
 
-Par défaut, le serveur ne se connecte jamais à GitHub, et la mise à jour ne demande pas d'accès à Internet. On peut aussi
-[préparer la mise à jour sur le portail](#7-mettre-à-jour-depuis-le-portail-facultatif). Dans les deux cas, le
-serveur n'a aucun jeton GitHub.
+Le serveur ne contacte GitHub que lorsqu'on le lui demande, et n'a aucun jeton GitHub. Les blocs se collent tels quels dans
+un terminal **root** (`sudo -i`) : rien à remplacer.
+
+## En bref
+
+Prévenir les utilisateurs : **les sessions en cours seront coupées**. Puis :
+
+```bash
+/opt/bastion/mettre-a-jour.sh --derniere
+```
+
+Le script cherche la dernière version, la télécharge, contrôle sa signature, puis demande de **taper le numéro affiché**
+pour confirmer. Rien n'est à reconfigurer ensuite.
+
+**Résultat attendu** : `Mise à jour réussie`, ou `Vigilium est à jour` s'il n'y a rien de nouveau.
+
+| Message | Que faire |
+| --- | --- |
+| `--derniere` n'est pas reconnu (le mode d'emploi s'affiche) | Serveur installé avant la v0.9.1 : faire la section 1, une seule fois |
+| `recherche impossible` | Le serveur ne joint pas GitHub : section 1, puis section 3 si le réseau l'interdit |
+| Autre message | [Section 6](#6-messages-derreur) |
 
 ## 1. Préparer le serveur (une seule fois)
 
-À faire à la première installation, ou sur un serveur installé avant les versions numérotées. C'est le
-moment où la confiance s'établit : tout ce qui suit repose sur l'empreinte contrôlée ici.
+**Rien à faire** sur un serveur installé avec `installer.sh`, donc à partir de la v0.9.1. Pour un serveur plus ancien, trois blocs.
 
-Copier dans un dossier du serveur les trois fichiers d'une version (section 2) et
-`deploy/signataires-autorises`, pris dans le dépôt. Puis :
+Le pare-feu du bastion interdit GitHub à root. L'ouvrir le temps du téléchargement :
 
 ```bash
-# 1. La liste des clés. Une seule ligne attendue par clé, de la forme
-#    vigilium-release namespaces="vigilium-release" ssh-ed25519 ... Toute autre ligne : s'arrêter là.
-grep -vE '^(#|$)' signataires-autorises
+if nft list table inet bastion >/dev/null 2>&1; then nft insert rule inet bastion sortie meta skuid 0 tcp dport 443 accept; fi; echo "RÉUSSI : sortie ouverte."
+```
 
-# 2. L'empreinte de la clé doit être celle notée à sa création, pas une valeur lue sur GitHub.
-awk '/^vigilium-release /{print $3, $4}' signataires-autorises | ssh-keygen -lf -
+Coller ensuite le bloc de l'étape 1 du [guide d'installation](../../INSTALLATION.md#1-télécharger-et-contrôler) : il télécharge la
+dernière version et la contrôle, sans rien installer. S'il affiche `RÉUSSI`, installer la clé de signature et les outils de cette
+version, puis refermer le pare-feu :
 
-# 3. La version elle-même. Les deux commandes doivent réussir.
-ssh-keygen -Y verify -f signataires-autorises -I vigilium-release -n vigilium-release -s SHA256SUMS.sig < SHA256SUMS
-sha256sum -c SHA256SUMS
-
-# 4. Seulement alors, installer la clé et les scripts de cette version vérifiée.
-tar xzf vigilium-vX.Y.Z-linux-amd64.tar.gz
-sudo install -m 0644 -o root -g root signataires-autorises /etc/bastion/signataires-autorises
-sudo install -m 0755 -o root -g root vigilium-vX.Y.Z/deploy/scripts/{mettre-a-jour,lib-maj,verifier-bastion}.sh /opt/bastion/
-sudo install -m 0644 -o root -g root vigilium-vX.Y.Z/deploy/dependances /opt/bastion/
+```bash
+(
+set -eu
+cd /root/vigilium/derniere
+install -m 0644 signataires-verifies /etc/bastion/signataires-autorises
+install -m 0755 deploy/scripts/mettre-a-jour.sh deploy/scripts/lib-maj.sh deploy/scripts/telecharger-version.sh deploy/scripts/verifier-bastion.sh /opt/bastion/
+install -m 0644 deploy/dependances /opt/bastion/
+install -D -m 0644 deploy/sysusers.d/bastion.conf /etc/sysusers.d/bastion.conf
+systemd-sysusers
+install -m 0644 deploy/systemd/bastion-version-telecharger.service /etc/systemd/system/
+systemctl daemon-reload
+if grep -q 'table inet bastion' /etc/nftables.conf 2>/dev/null; then
+  cp /etc/nftables.conf /etc/nftables.conf.avant
+  if ! grep -qE '^[[:space:]]*meta skuid "?bastion-maj"? tcp dport 443 accept' /etc/nftables.conf; then
+    sed -i '/meta skuid "_chrony" tcp dport 4460 accept/a\        meta skuid "bastion-maj" tcp dport 443 accept' /etc/nftables.conf
+  fi
+  nft -c -f /etc/nftables.conf
+  nft -f /etc/nftables.conf
+fi
+echo "RÉUSSI : serveur prêt. Coller maintenant le bloc de la section « En bref »."
+)
 ```
 
 `/etc/bastion/signataires-autorises` dit à qui le serveur fait confiance. Une mise à jour ne le modifie
 jamais. Les scripts, eux, sont renouvelés par chaque mise à jour.
 
-## 2. Récupérer la version
+## 2. Contrôler sans installer
 
-Sur le poste d'administration, ouvrir la page **Releases** du dépôt, lire les notes, puis télécharger
-les trois fichiers de la version :
-
-| Fichier | Rôle |
-| --- | --- |
-| `vigilium-vX.Y.Z-linux-amd64.tar.gz` | l'application |
-| `SHA256SUMS` | l'empreinte de l'application |
-| `SHA256SUMS.sig` | la signature de l'empreinte |
-
-Une version marquée *Pre-release* sert aux essais. Les copier ensemble sur le serveur :
+Pour savoir si une version est disponible et si le serveur est prêt à la recevoir, sans rien modifier :
 
 ```bash
-scp vigilium-vX.Y.Z-linux-amd64.tar.gz SHA256SUMS SHA256SUMS.sig administrateur@bastion.exemple.lan:maj/
+/opt/bastion/mettre-a-jour.sh --verifier --derniere
 ```
 
-## 3. Contrôler, puis installer
+Les notes de chaque version sont sur la page [Releases](https://github.com/vigilium-project/Vigilium/releases) du dépôt.
+Une version marquée *Pre-release* n'est jamais proposée.
 
-Prévenir les utilisateurs : **les sessions en cours seront coupées**.
+## 3. Installer une version copiée à la main
+
+Pour un serveur sans aucun accès à GitHub. Sur un autre ordinateur, télécharger les trois fichiers de la
+[dernière version](https://github.com/vigilium-project/Vigilium/releases/latest) : l'archive `vigilium-v…-linux-amd64.tar.gz`,
+`SHA256SUMS` et `SHA256SUMS.sig`. Les copier, seuls, dans le dossier `/root/maj` du serveur, par SSH ou par clé USB. Puis :
 
 ```bash
-cd ~/maj
-sudo /opt/bastion/mettre-a-jour.sh --verifier vigilium-vX.Y.Z-linux-amd64.tar.gz   # ne modifie rien
-sudo /opt/bastion/mettre-a-jour.sh            vigilium-vX.Y.Z-linux-amd64.tar.gz
+/opt/bastion/mettre-a-jour.sh /root/maj/vigilium-v*-linux-amd64.tar.gz
 ```
 
 Toujours lancer le script de `/opt/bastion`, jamais celui d'une archive : c'est lui qui décide si
 l'archive est digne de confiance.
 
+### Ce que fait le script
+
 La signature contrôlée, il compare le serveur à la liste que la nouvelle version apporte (`deploy/dependances`) :
 système essayé, puis présence et version de chaque dépendance. Au moindre écart, il s'arrête et le nomme, **avant**
-d'arrêter les services. Corriger, le plus souvent par `sudo apt update && sudo apt full-upgrade`, puis relancer.
+d'arrêter les services. Corriger, le plus souvent par `apt-get update && apt-get -y full-upgrade`, puis relancer.
 `--forcer` accepte un système non essayé, jamais une dépendance absente ou trop ancienne.
 
 Il demande ensuite de taper le numéro de la version, puis :
@@ -136,9 +159,11 @@ Les données sont gardées, mais deux règles ont changé. À contrôler **avant
 Si un défaut apparaît après une mise à jour réussie :
 
 ```bash
-sudo ls /var/backups/bastion/
-sudo /opt/bastion/mettre-a-jour.sh --revenir /var/backups/bastion/<date>
+/opt/bastion/mettre-a-jour.sh --revenir "$(ls -d /var/backups/bastion/2*/ | tail -n 1)"
 ```
+
+Ce bloc revient à la sauvegarde **la plus récente**. Le script annonce la version et demande de taper `REVENIR`. Pour une
+sauvegarde plus ancienne, donner son dossier à la place : `ls /var/backups/bastion/` en montre la liste.
 
 > **Conséquence.** La base revient à la date de la sauvegarde. Les comptes, les droits et les lignes de
 > journal ajoutés depuis quittent la base active. L'état remplacé est conservé dans une nouvelle
@@ -152,6 +177,7 @@ du coffre n'y est pas ; elle se [sauvegarde à part](backup.md), hors ligne.
 
 | Message | Signification | Que faire |
 | --- | --- | --- |
+| recherche impossible | le serveur ne joint pas GitHub : pare-feu, réseau ou DNS | `journalctl -u bastion-version-telecharger -n 20`, puis section 1 ou section 3 |
 | signature refusée | la version n'est pas signée par une clé autorisée | **Ne pas installer.** Télécharger de nouveau depuis GitHub. Si l'erreur persiste, le traiter comme un incident de sécurité |
 | vide ou contient une ligne inattendue | `/etc/bastion/signataires-autorises` n'a pas la forme prévue | refaire la section 1 ; si personne n'y a touché, le traiter comme un incident |
 | pas un fichier ordinaire | un lien se trouve à la place d'un fichier de données | possible intrusion : ne pas mettre à jour, examiner le serveur |
@@ -182,39 +208,34 @@ Rien ne s'installe sans cette demande : il n'y a pas de mise à jour automatique
 > administrateur complet peut déclencher l'installation d'une version, mais seulement signée et plus récente. Sur un
 > réseau isolé, garder la procédure manuelle.
 
-Conditions : dépôt GitHub public, section 1 faite, sortie TCP 443 permise au seul compte `bastion-maj` (ligne en
-commentaire dans [`deploy/bastion.nft`](../../deploy/bastion.nft)).
+Conditions : `mettre-a-jour.sh --derniere` fonctionne sur ce serveur, ce qui prouve que la recherche passe le pare-feu.
 
 ```bash
-# Dans le dossier de la version installée (le compte bastion-maj est créé ici)
-sudo install -m 0644 deploy/sysusers.d/bastion.conf /etc/sysusers.d/bastion.conf
-sudo systemd-sysusers
-
-sudo systemctl edit bastion-portal
-#   [Service]
-#   Environment=BASTION_MAJ_WEB=1
-sudo systemctl edit bastion-gateway
-#   [Service]
-#   Environment=BASTION_MAJ_WEB=1
-#   RuntimeDirectory=bastion-maj
-
-sudo systemctl restart bastion-gateway bastion-portal
-sudo systemctl enable --now bastion-version-installer.path bastion-version-telecharger.timer
-sudo systemctl start bastion-version-telecharger        # première recherche, sans attendre
-journalctl -u bastion-version-telecharger -n 5
+(
+set -eu
+mkdir -p /etc/systemd/system/bastion-portal.service.d /etc/systemd/system/bastion-gateway.service.d
+printf '[Service]\nEnvironment=BASTION_MAJ_WEB=1\n' > /etc/systemd/system/bastion-portal.service.d/maj-web.conf
+printf '[Service]\nEnvironment=BASTION_MAJ_WEB=1\nRuntimeDirectory=bastion-maj\n' > /etc/systemd/system/bastion-gateway.service.d/maj-web.conf
+systemctl daemon-reload
+systemctl restart bastion-gateway bastion-portal
+systemctl enable --now bastion-version-installer.path bastion-version-telecharger.timer
+systemctl start bastion-version-telecharger
+journalctl -u bastion-version-telecharger -n 5 --no-pager
+echo "RÉUSSI : la page Mise à jour du portail propose maintenant les nouvelles versions."
+)
 ```
 
 ### Être seulement prévenu
 
 Pour voir dans la page **Mise à jour** qu'une version est parue sur GitHub, sans donner au portail le pouvoir de la
-faire installer : ouvrir la même sortie TCP 443, laisser `BASTION_MAJ_WEB` vide et n'activer que la recherche.
+faire installer : laisser `BASTION_MAJ_WEB` vide et n'activer que la recherche.
 
 ```bash
-sudo systemctl enable --now bastion-version-telecharger.timer
+systemctl enable --now bastion-version-telecharger.timer
 ```
 
-La version se trouve alors, déjà contrôlée, dans `/var/lib/vigilium-maj/depot/`. L'installer selon la section 3. Si
-la recherche échoue, la page en donne la cause.
+La version se trouve alors, déjà contrôlée, dans `/var/lib/vigilium-maj/depot/`. L'installer avec
+`mettre-a-jour.sh --derniere`. Si la recherche échoue, la page en donne la cause.
 
 ### Suivre une installation demandée
 
@@ -231,7 +252,8 @@ la recherche échoue, la page en donne la cause.
 Le détail est dans `journalctl -u bastion-version-installer`. Pour désactiver :
 
 ```bash
-sudo systemctl disable --now bastion-version-installer.path bastion-version-telecharger.timer
+systemctl disable --now bastion-version-installer.path bastion-version-telecharger.timer
+rm -f /etc/systemd/system/bastion-portal.service.d/maj-web.conf /etc/systemd/system/bastion-gateway.service.d/maj-web.conf
+systemctl daemon-reload
+systemctl restart bastion-gateway bastion-portal
 ```
-
-puis retirer les lignes ajoutées aux deux services et la règle du pare-feu.

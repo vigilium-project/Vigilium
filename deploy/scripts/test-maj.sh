@@ -90,6 +90,9 @@ is-enabled) case "$3" in bastion-version-*) [ -e "$R/../recherche" ] ;; esac ;;
 is-failed) if [ "$3" = nftables ]; then [ -e "$R/../nft-rate" ]; else [ -e "$R/../recherche-ratee" ]; fi ;;
 start)
 	touch "$R/../actif-$2"
+	if [ "$2" = bastion-version-telecharger ]; then
+		CREDENTIALS_DIRECTORY="$R/../credentials" "$R/opt/bastion/telecharger-version.sh" || exit 1
+	fi
 	if [ "$2" = systemd-timesyncd ] && [ -e "$R/../temps-repond" ]; then touch "$R/run/systemd/timesync/synchronized"; fi
 	if [ "$2" = bastion-gateway ]; then
 		BASTION_DATA="$R/var/lib/bastion" "$R/opt/bastion/bastion" user-add "u$(date +%N)" X >/dev/null 2>&1
@@ -473,6 +476,21 @@ verifie "demande rejouée : rien n'a changé" resultat etat=refusee
 verifie "après installation : plus rien à proposer" telecharge
 verifie "après installation : version à jour annoncée" annonce v0.2.0
 verifie "après installation : archive retirée" [ ! -e "$D/v0.2.0" ]
+
+# La même recherche, demandée en ligne de commande.
+verifie "--derniere, serveur à jour" maj "" --derniere
+verifie "--derniere, serveur à jour : dit" dit "Vigilium est à jour : v0.2.0"
+mv "$tmp/derniere" "$tmp/derniere.absente"
+intact "--derniere, GitHub injoignable : refus" "recherche impossible" "" --derniere
+echo "$P/tag/v0.3.0" >"$tmp/derniere"
+intact "--derniere avec une archive : refus" "mettre-a-jour.sh --derniere" "" --derniere "$(archive v0.3.0)"
+refuse "--derniere sans confirmation : abandon" maj non --derniere
+verifie "--derniere sans confirmation : rien d'installé" [ "$(version)" = v0.2.0 ]
+verifie "--derniere, contrôle seul" maj "" --verifier --derniere
+verifie "--derniere, contrôle seul : rien d'installé" [ "$(version)" = v0.2.0 ]
+/bin/sleep 1
+verifie "--derniere confirmé : installée" maj v0.3.0 --derniere
+verifie "--derniere confirmé : version en place" [ "$(version)" = v0.3.0 ]
 
 # ------------------------------------------------------------------------------ vérification du serveur
 

@@ -2,8 +2,9 @@
 # Pare-feu du serveur bastion. En entrée, le bastion n'accepte QUE le portail web
 # (HTTPS 443) et l'administration par SSH (22). Tout le reste est bloqué.
 # À adapter à ton réseau : les lignes « define » et le jeu « admin_ssh » ci-dessous.
+# deploy/scripts/installer.sh le fait tout seul, à partir des réponses données.
 #
-# Chargement, sans se verrouiller le SSH :
+# Chargement à la main, sans se verrouiller le SSH :
 #   sudo cp deploy/bastion.nft /etc/bastion.nft
 #   sudo nft -c -f /etc/bastion.nft                       # vérifie la syntaxe, sans appliquer
 #   # Sauvegarde l'état courant. « flush ruleset » est indispensable : sans lui, le retour arrière
@@ -14,7 +15,7 @@
 #   sudo nft -f /etc/bastion.nft
 #   # Si ta session SSH répond toujours, annule le retour arrière :
 #   sudo kill "$(cat /run/nft-revert.pid)"
-# Persistance au redémarrage : voir INSTALLATION.md, section 5.
+# Persistance au redémarrage : voir docs/architecture/network.md.
 
 define USERS    = 192.168.1.0/24   # réseau d'où les utilisateurs ouvrent le portail (443). À ADAPTER.
 define CIBLES   = 192.168.1.0/24   # postes et serveurs atteints par le bastion (VNC et SSH). À ADAPTER.
@@ -29,16 +30,6 @@ table inet bastion {
 		type ipv4_addr
 		flags interval
 		elements = { 192.168.1.0/24 }   # À RESTREINDRE : mets ici les IP de tes postes d'admin.
-	}
-
-	# Dépôts Ubuntu officiels : seule sortie Internet autorisée (mises à jour système).
-	# nftables filtre par IP, pas par nom : mets ici les IP de security.ubuntu.com et
-	# archive.ubuntu.com, à rafraîchir car ces miroirs changent d'adresses :
-	#   dig +short security.ubuntu.com archive.ubuntu.com
-	set depots_apt {
-		type ipv4_addr
-		flags interval
-		elements = { 185.125.190.0/24, 91.189.91.0/24 }   # EXEMPLE : à remplacer par les IP résolues chez toi.
 	}
 
 	chain entree {
@@ -63,9 +54,11 @@ table inet bastion {
 		# Heure authentifiée (NTS) : TCP 4460, pour le seul compte de chrony. Installer le paquet chrony
 		# avant de charger ces règles : si le compte manque, nft refuse tout le fichier.
 		meta skuid "_chrony" tcp dport 4460 accept
-		# Mises à jour du système : UNIQUEMENT vers les dépôts Ubuntu officiels (jeu depots_apt).
-		# Rien d'autre par défaut : une version de Vigilium arrive déjà compilée et signée, par SSH.
-		ip daddr @depots_apt tcp dport { 80, 443 } accept
+		# Renouvellement de l'adresse, si elle est donnée par DHCP.
+		udp sport 68 udp dport 67 accept
+		# Mises à jour du système : pour le seul compte de téléchargement d'apt. Un filtrage par adresse
+		# casserait un jour ou l'autre : les dépôts Ubuntu en changent. apt vérifie leur signature.
+		meta skuid "_apt" tcp dport { 80, 443 } accept
 		# Vers les cibles : VNC, SSH et console web HTTPS. Le bastion ouvre lui-même chaque
 		# connexion (il n'écoute aucun nouveau port en entrée ; ces sorties sont limitées à $CIBLES).
 		# Le port web doit correspondre à celui configuré sur les cibles (table machine_web).
@@ -77,7 +70,7 @@ table inet bastion {
 		# ip daddr 192.0.2.20 tcp dport 6514 accept   # collecteur de journaux, en syslog TLS
 		# ip daddr 192.0.2.30 tcp dport 587 accept    # serveur SMTP (codes et avis par e-mail), en STARTTLS
 		# ip daddr 192.0.2.30 tcp dport 465 accept    # serveur SMTP, en TLS direct (au lieu du 587)
-		# meta skuid bastion-maj tcp dport 443 accept   # recherche des versions sur GitHub, par ce seul compte
+		# meta skuid "bastion-maj" tcp dport 443 accept   # recherche des versions sur GitHub, par ce seul compte
 	}
 	chain transfert {
 		type filter hook forward priority filter; policy drop;

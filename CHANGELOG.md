@@ -7,6 +7,29 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.9.1 (en préparation)
+
+Installation et mise à jour en copier-coller, sans rien remplacer ni compiler. Le programme et la base ne changent pas.
+
+### Ajouté
+
+- `installer.sh` : première installation en quelques questions, avec retour arrière automatique du pare-feu. Un échec se
+  reprend en relançant la même commande ([guide](INSTALLATION.md)).
+- `mettre-a-jour.sh --derniere` : cherche, télécharge et installe la dernière version, avec les mêmes contrôles et la même
+  confirmation ([guide](docs/procedures/upgrade.md)).
+
+### Modifié
+
+- Guides d'installation, de mise à jour et de sauvegarde : chaque bloc se colle tel quel et dit s'il a réussi. Le premier
+  remet à l'heure un serveur dont l'horloge est fausse, cause de refus d'`apt`.
+- Pare-feu livré : les correctifs Ubuntu passent par le seul compte `_apt`, au lieu d'une liste d'adresses qui se périmait.
+  Le renouvellement DHCP est permis.
+
+### Mise à niveau
+
+- Serveur installé avant cette version : faire une fois
+  [la section 1](docs/procedures/upgrade.md#1-préparer-le-serveur-une-seule-fois). Le pare-feu en place n'est pas changé.
+
 ## v0.9.0 (2026-12-25)
 
 Première version numérotée, signée et publiée sur GitHub. Elle réunit les versions de développement résumées plus

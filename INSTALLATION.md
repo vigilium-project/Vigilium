@@ -1,200 +1,207 @@
 # Installer Vigilium
 
-Première installation sur un serveur Ubuntu neuf. Pour une installation existante, suivre
-[la mise à jour](docs/procedures/upgrade.md).
+Première installation sur un serveur Ubuntu neuf, en copiant et collant quelques blocs. Pour un serveur où Vigilium
+tourne déjà, suivre [la mise à jour](docs/procedures/upgrade.md).
 
 > [!IMPORTANT]
 > Logiciel en développement, fourni sans garantie. Un audit de sécurité indépendant est recommandé avant un
 > usage en production. Commencer par une machine virtuelle d'essai.
 
-Les commandes se lancent en root (`sudo -i`). Les noms et adresses sont des exemples.
+## Avant de commencer
 
-## 1. Prérequis
+- [ ] Un serveur ou une machine virtuelle **réservé à Vigilium** : processeur x86-64, 2 Gio de mémoire, 20 Gio de disque.
+- [ ] **Ubuntu Server 24.04 ou 26.04, installé sur le disque.** Pas la session « Essayer Ubuntu » du support
+  d'installation : elle efface tout au redémarrage.
+- [ ] Un accès à Internet depuis ce serveur : HTTP et HTTPS (TCP 80 et 443), heure (UDP 123 et TCP 4460).
+- [ ] L'accès `root`, à l'écran du serveur ou en SSH.
 
-- [ ] Ubuntu Server 24.04 ou 26.04, processeur x86-64, à jour, consacré au bastion.
-- [ ] Les [serveurs de temps publics](docs/administration/maintenance.md#heure-du-serveur) joignables : TCP 4460 et UDP 123 vers
-  Internet. Sans heure juste, les codes TOTP sont refusés et **personne ne peut se connecter**.
-- [ ] Un nom DNS, par exemple `bastion.exemple.lan`.
-- [ ] Si l'on ouvre des consoles web : un second nom, `console.bastion.exemple.lan`, vers le même serveur.
-- [ ] Un certificat TLS au format PEM qui couvre **tous ces noms**. Un certificat auto-signé convient pour un essai.
-- [ ] La liste des réseaux : postes d'administration, utilisateurs, cibles.
-- [ ] Un endroit hors du serveur pour conserver la clé du coffre.
+**Comment copier un bloc.** Passer la souris sur le bloc : un bouton de copie apparaît en haut à droite. Coller tout
+le bloc dans le terminal du serveur, puis appuyer sur Entrée. Il n'y a **rien à remplacer** dans les blocs. Attendre le
+résultat avant de passer au suivant.
 
-Les services sont bornés à 1,5 Gio de mémoire à eux deux. L'espace disque dépend surtout des enregistrements :
-prévoir large et surveiller la page **Supervision** les premières semaines.
-
-## 2. Obtenir et contrôler l'application
-
-### Depuis une version publiée (recommandé)
-
-Télécharger l'archive, `SHA256SUMS` et `SHA256SUMS.sig` depuis la page **Releases** du dépôt. Prendre
-`deploy/signataires-autorises` **dans le dépôt, pas dans l'archive** : une archive piégée contiendrait la clé du
-pirate.
+Si l'invite du terminal ne commence pas par `root@`, passer d'abord en root :
 
 ```bash
-# 1. Une ligne par clé, commençant par « vigilium-release namespaces= », et rien d'autre.
-grep -vE '^(#|$)' signataires-autorises
-
-# 2. L'empreinte de la clé, à comparer avec celle obtenue par un autre moyen que GitHub.
-awk '/^vigilium-release /{print $3, $4}' signataires-autorises | ssh-keygen -lf -
-
-# 3. La signature, puis l'archive.
-ssh-keygen -Y verify -f signataires-autorises -I vigilium-release -n vigilium-release -s SHA256SUMS.sig < SHA256SUMS
-sha256sum -c SHA256SUMS
-
-# 4. Seulement si tout a réussi :
-tar xzf vigilium-vX.Y.Z-linux-amd64.tar.gz
-cp signataires-autorises vigilium-vX.Y.Z/signataires-verifies
-cd vigilium-vX.Y.Z
+sudo -i
 ```
 
-Un seul contrôle en échec : ne pas continuer.
+## 1. Télécharger et contrôler
 
-### Depuis le code source (développement)
-
-Sur une machine de travail avec Go, **pas sur le serveur** :
+Ce bloc met le serveur à l'heure s'il en est loin, télécharge la dernière version dans `/root/vigilium`, puis vérifie sa signature
+et son empreinte. Il n'installe rien.
 
 ```bash
-GOTOOLCHAIN=go1.27.5 CGO_ENABLED=0 go build -trimpath -o bastion ./cmd/bastion
+(
+set -eu
+arret() { printf '\nARRÊT : %s\n' "$1"; exit 1; }
+DEPOT=https://github.com/vigilium-project/Vigilium
+CLE='vigilium-release namespaces="vigilium-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEHKwk9y2aQkHNucw5hVPbZWG7Koz2smvLjVB3XUx+bl'
+
+[ "$(id -u)" = 0 ] || arret "taper d'abord : sudo -i"
+if [ -z "$(command -v curl)" ]; then
+  apt-get -o Acquire::Check-Date=false update </dev/null || true
+  apt-get install -y curl </dev/null || arret "curl est impossible à installer"
+fi
+
+heure_de() { curl -sI --max-time 30 "$1" | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | tail -n 1; }
+HEURE=$(heure_de "$DEPOT")
+if [ -z "$HEURE" ]; then
+  HEURE=$(heure_de http://archive.ubuntu.com/ubuntu/)
+  [ -z "$HEURE" ] || date -s "$HEURE"
+  HEURE=$(heure_de "$DEPOT")
+fi
+[ -n "$HEURE" ] || arret "GitHub ne répond pas : voir « Si un bloc s'arrête »"
+ECART=$(( $(date -d "$HEURE" +%s) - $(date +%s) ))
+if [ "${ECART#-}" -gt 30 ]; then
+  echo "L'horloge du serveur est fausse de ${ECART#-} secondes : correction."
+  date -s "$HEURE"
+fi
+
+VERSION=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$DEPOT/releases/latest")
+VERSION=${VERSION##*/}
+ARCHIVE=vigilium-$VERSION-linux-amd64.tar.gz
+echo "Dernière version : $VERSION"
+mkdir -p /root/vigilium
+cd /root/vigilium
+rm -rf derniere vigilium-v* SHA256SUMS SHA256SUMS.sig
+for FICHIER in "$ARCHIVE" SHA256SUMS SHA256SUMS.sig; do
+  curl -fL --progress-bar -o "$FICHIER" "$DEPOT/releases/download/$VERSION/$FICHIER" || arret "téléchargement de $FICHIER impossible"
+done
+
+echo "$CLE" > signataires-verifies
+ssh-keygen -Y verify -f signataires-verifies -I vigilium-release -n vigilium-release -s SHA256SUMS.sig < SHA256SUMS || arret "SIGNATURE REFUSÉE. Ne pas installer"
+sha256sum -c SHA256SUMS || arret "ARCHIVE ABÎMÉE. Ne pas installer"
+tar xzf "$ARCHIVE" --no-same-owner
+mv signataires-verifies "vigilium-$VERSION/"
+ln -s "vigilium-$VERSION" derniere
+printf '\nRÉUSSI : Vigilium %s est authentique, prêt à installer.\n' "$VERSION"
+)
 ```
 
-Le binaire annonce alors la version « dev ». Une mise à jour signée pourra ensuite le remplacer.
+**Résultat attendu**, en dernière ligne : `RÉUSSI : Vigilium v… est authentique, prêt à installer.` Avec `ARRÊT`, ne pas
+continuer : voir [Si un bloc s'arrête](#si-un-bloc-sarrête).
 
-### Vérifier le serveur avant d'installer
+La ligne `CLE` est la clé publique qui signe les versions, d'empreinte
+`SHA256:GQZDCbF/6KiK9bpx5DfcLaJH5kAw6Kfj3CsaqyFYoew`. Pour ne pas dépendre de GitHub seul, comparer cette empreinte
+avec celle obtenue par un autre moyen.
+
+## 2. Installer
 
 ```bash
-apt install chrony                                 # service de temps, déjà présent sous Ubuntu 26.04
-bash deploy/scripts/regler-heure.sh --public       # quatre serveurs publics authentifiés
-bash deploy/scripts/verifier-bastion.sh --prerequis
+bash /root/vigilium/derniere/deploy/scripts/installer.sh
 ```
 
-Le dernier script ne modifie rien. Il contrôle le système, la version de chaque dépendance, l'heure, l'espace disque, la
-mémoire et le port 443. Traiter chaque ligne « À CORRIGER » avant de continuer. Les autres composants
-sont compilés dans le programme : il n'y a ni base de données, ni serveur web, ni Go à installer.
+Le script pose quelques questions. **Entrée garde la valeur proposée** entre crochets : en cas de doute, tout garder.
 
-## 3. Installer les fichiers et les comptes
+| Question | Quoi répondre |
+| --- | --- |
+| Nom ou adresse du bastion | Le nom donné au serveur dans le DNS, par exemple `bastion.exemple.lan`. Sans nom, garder l'adresse proposée : les consoles web et les clés FIDO2 seront indisponibles |
+| Réseau des personnes qui ouvriront le portail | Le réseau des ordinateurs des utilisateurs |
+| Réseau des postes qui administrent ce serveur en SSH | Le réseau, ou la seule adresse, des administrateurs |
+| Réseau des équipements à atteindre | Le réseau des postes, serveurs et consoles à administrer |
+| Identifiant | Le nom de connexion du premier administrateur |
+| Le serveur est toujours joignable ? | Le pare-feu vient d'être posé. Ouvrir une **deuxième** connexion SSH ; si elle marche, taper `OUI`. À l'écran du serveur, taper `OUI`. Sans réponse, il se retire au bout de 5 minutes |
 
-```bash
-install -D -m 0755 bastion /opt/bastion/bastion
-install -m 0755 deploy/scripts/{mettre-a-jour,lib-maj,maj-systeme,test-restauration,telecharger-version,installer-version,verifier-bastion,regler-heure}.sh /opt/bastion/
-install -m 0644 INSTALLATION.md deploy/dependances /opt/bastion/
+**Résultat attendu** : `VIGILIUM EST INSTALLÉ`, avec l'adresse du portail et le mot de passe provisoire. Laisser cette
+fenêtre ouverte pour l'étape 3.
 
-install -D -m 0644 deploy/sysusers.d/bastion.conf /etc/sysusers.d/bastion.conf
-systemd-sysusers
-```
+Si le script s'arrête, il dit pourquoi. Corriger, puis relancer le même bloc : il reprend sans rien perdre.
 
-### Déposer les secrets
+## 3. Se connecter
 
-```bash
-install -d -m 0700 /etc/bastion /etc/bastion/tls
+1. Installer sur un téléphone une application de codes TOTP (Google Authenticator, Aegis, FreeOTP...).
+2. Dans un navigateur, ouvrir l'adresse affichée. Le certificat créé par l'installation n'est pas connu du navigateur,
+   qui affiche un avertissement. Comparer son empreinte SHA-256 à celle affichée à la fin de l'étape 2, puis accepter.
+3. Saisir l'identifiant et le mot de passe provisoire, scanner le code avec le téléphone, puis choisir un mot de passe.
 
-# Clé du coffre : à générer UNE seule fois.
-( umask 077; /opt/bastion/bastion genkey > /etc/bastion/vault-key )
-chmod 0400 /etc/bastion/vault-key
+Ensuite : créer des [comptes nominatifs](docs/administration/users-and-roles.md) aux rôles séparés, puis une première cible
+([guide d'utilisation](USAGE.md)). Réserver l'administrateur complet à l'installation et aux urgences.
 
-# Clés autorisées à signer une mise à jour : la liste contrôlée à l'étape 2.
-install -m 0644 signataires-verifies /etc/bastion/signataires-autorises
-
-# Certificat (chaîne complète) et clé privée.
-install -m 0400 /chemin/certificat.pem /etc/bastion/tls/cert.pem
-install -m 0400 /chemin/cle-privee.pem /etc/bastion/tls/key.pem
-```
+## 4. Mettre la clé du coffre à l'abri
 
 > [!CAUTION]
-> Copier tout de suite `/etc/bastion/vault-key` **hors du serveur**, dans un coffre ou sur un support chiffré.
-> Sans elle, tous les mots de passe de cibles et tous les enregistrements sont perdus, sauvegardes comprises.
-
-Depuis le code source, l'étape 2 n'a pas eu lieu : ne pas installer de liste de signataires pour l'instant.
-
-## 4. Démarrer les services
+> Sans cette clé, tous les mots de passe de cibles et tous les enregistrements sont perdus, sauvegardes comprises. Avec
+> elle et une sauvegarde, tout est lisible : la garder dans un gestionnaire de mots de passe, jamais dans un e-mail.
 
 ```bash
-install -m 0644 deploy/systemd/bastion-*.{service,timer,path} /etc/systemd/system/
-systemctl daemon-reload
-systemctl edit bastion-portal
+cat /etc/bastion/vault-key
 ```
 
-Indiquer le nom du bastion, puis enregistrer :
+Copier la ligne affichée **hors du serveur**, puis la relire pour vérifier la copie.
 
-```ini
-[Service]
-Environment=BASTION_HOST=bastion.exemple.lan
-```
-
-Pour des consoles web, déclarer aussi leurs réseaux, sinon tout accès web est refusé
-(`systemctl edit bastion-gateway`) :
-
-```ini
-[Service]
-Environment=BASTION_RESEAUX=10.10.20.0/24
-```
+## 5. Vérifier
 
 ```bash
-systemctl enable --now bastion-gateway bastion-portal bastion-maj.timer bastion-verifs.timer
-```
-
-Les unités `bastion-version-*` restent inactives : elles servent à la
-[mise à jour depuis le portail](docs/procedures/upgrade.md#7-mettre-à-jour-depuis-le-portail-facultatif), facultative.
-
-Tous les réglages : [CONFIGURATION.md](CONFIGURATION.md).
-
-## 5. Pare-feu
-
-Le modèle `deploy/bastion.nft` n'accepte en entrée que le portail (443) et le SSH d'administration (22), et ne
-laisse sortir que les flux utiles. **Adapter d'abord** ses lignes `define`, `admin_ssh` et `depots_apt` :
-[réseau et pare-feu](docs/architecture/network.md).
-
-```bash
-cp deploy/bastion.nft /etc/bastion.nft
-nano /etc/bastion.nft
-nft -c -f /etc/bastion.nft                         # contrôle de syntaxe, n'applique rien
-```
-
-Appliquer avec un retour arrière automatique au bout de 5 minutes, pour ne pas perdre l'accès SSH :
-
-```bash
-{ echo 'flush ruleset'; nft list ruleset; } > /etc/bastion-precedent.nft
-sh -c '(sleep 300 && nft -f /etc/bastion-precedent.nft) & echo $! > /run/nft-revert.pid'
-nft -f /etc/bastion.nft
-```
-
-Ouvrir une **nouvelle** connexion SSH. Si elle répond, annuler le retour arrière et rendre la règle permanente :
-
-```bash
-kill "$(cat /run/nft-revert.pid)"
-cp -n /etc/nftables.conf /etc/nftables.conf.origine
-{ echo 'flush ruleset'; cat /etc/bastion.nft; } > /etc/nftables.conf
-nft -c -f /etc/nftables.conf && systemctl enable nftables
-/opt/bastion/regler-heure.sh --public              # l'heure passe toujours, pare-feu en place
-```
-
-## 6. Créer le premier administrateur
-
-```bash
-/opt/bastion/bastion user-add admin "Prénom Nom"
-/opt/bastion/bastion full-admin-grant admin
-```
-
-Le mot de passe provisoire s'affiche une seule fois et vaut 24 heures. À la première connexion, le bastion fait
-inscrire un code TOTP puis choisir un mot de passe.
-
-Cette commande n'existe que sur le serveur : le portail ne peut jamais créer d'administrateur complet. Réserver
-ce rôle à l'installation et aux urgences, avec deux comptes au plus, et créer ensuite des comptes nominatifs aux
-[rôles séparés](docs/administration/users-and-roles.md).
-
-## 7. Vérifier
-
-```bash
-/opt/bastion/verifier-bastion.sh                       # « Rien à corriger »
-/opt/bastion/bastion audit-verify                      # journal intact
+/opt/bastion/verifier-bastion.sh
+/opt/bastion/bastion audit-verify
 /opt/bastion/bastion version
-journalctl -t bastion -p err --since -10min            # rien
 ```
 
-Depuis un poste autorisé, ouvrir `https://bastion.exemple.lan`, se connecter, puis contrôler la page
-**Mise à jour**, qui reprend ces vérifications toutes les 15 minutes. Créer une cible d'essai et ouvrir une session : [guide d'utilisation](USAGE.md).
+**Résultat attendu** : `Rien à corriger.`, puis `journal intact` et le numéro de version. Une ligne « À SURVEILLER » pour la
+sauvegarde est normale : c'est l'étape suivante. La page **Mise à jour** du portail reprend ces vérifications toutes les
+15 minutes.
 
-## 8. Avant la mise en service
+## 6. Sauvegarder chaque nuit
+
+Coller le bloc de la page [Sauvegarder](docs/procedures/backup.md#chaque-nuit).
+
+## Si un bloc s'arrête
+
+| Message | Que faire |
+| --- | --- |
+| `GitHub ne répond pas` | Vérifier la connexion : `curl -I https://github.com`. Sans réponse, voir le réseau ou le pare-feu de l'entreprise |
+| `is not valid yet` pendant `apt` | L'horloge du serveur retarde. Le bloc de l'étape 1 la corrige |
+| `SIGNATURE REFUSÉE`, `ARCHIVE ABÎMÉE` | **Ne pas installer.** Recoller le bloc une fois. Si l'erreur revient, le signaler ([SECURITY.md](SECURITY.md#signaler-une-faille)) |
+| Serveurs de temps muets | Faire ouvrir UDP 123 et TCP 4460, ou [indiquer d'autres serveurs](docs/administration/maintenance.md#choisir-dautres-serveurs). Sans heure juste, **personne ne peut se connecter** |
+| `Port 443 : déjà pris` | Un autre programme, souvent un serveur web, occupe le port. Vigilium demande un serveur à lui seul |
+| Le navigateur n'affiche rien | Le poste est-il dans le réseau donné à l'étape 2 ? Le nom existe-t-il dans le DNS ? [Dépannage](docs/procedures/troubleshooting.md) |
+
+## Ajuster ensuite
+
+### Certificat reconnu par les navigateurs
+
+Déposer dans `/root` le certificat au format PEM, chaîne complète, sous le nom `certificat.pem`, et sa clé privée sous le nom
+`cle-privee.pem`. Il doit couvrir le nom du bastion **et** `console.` suivi de ce nom. Puis :
+
+```bash
+(
+set -eu
+openssl x509 -in /root/certificat.pem -noout -subject -enddate
+[ "$(openssl x509 -in /root/certificat.pem -noout -pubkey)" = "$(openssl pkey -in /root/cle-privee.pem -pubout)" ]
+install -m 0400 /root/certificat.pem /etc/bastion/tls/cert.pem
+install -m 0400 /root/cle-privee.pem /etc/bastion/tls/key.pem
+systemctl restart bastion-portal
+shred -u /root/cle-privee.pem
+echo "RÉUSSI : certificat installé."
+) || echo "ARRÊT : certificat non installé. Le certificat et la clé vont-ils ensemble ?"
+```
+
+### Réseaux et pare-feu
+
+Les réponses données sont dans `/etc/bastion/installation.conf`. Les modifier (`nano /etc/bastion/installation.conf`), puis
+reposer le pare-feu, avec le même retour automatique au bout de 5 minutes. Une règle ajoutée à la main est à remettre ensuite :
+
+```bash
+bash /root/vigilium/derniere/deploy/scripts/installer.sh --pare-feu
+```
+
+Ports particuliers, annuaire, envoi d'e-mails : [réseau et pare-feu](docs/architecture/network.md). Tous les autres réglages :
+[CONFIGURATION.md](CONFIGURATION.md).
+
+### Ce que le script a fait
+
+| Étape | Résultat |
+| --- | --- |
+| Paquets et heure | `chrony` réglé sur des [serveurs de temps publics authentifiés](docs/administration/maintenance.md#heure-du-serveur), serveur contrôlé par `verifier-bastion.sh --prerequis` |
+| Programme | `/opt/bastion`, et des comptes système sans shell |
+| Secrets | Dans `/etc/bastion`, réservé à root : clé du coffre (`bastion genkey`), certificat, clé de signature des versions |
+| Services | `bastion-gateway` et `bastion-portal`, avec leurs réglages dans `/etc/systemd/system/bastion-*.service.d/installation.conf` |
+| Administrateur | `bastion user-add`, puis `bastion full-admin-grant`. Ces commandes n'existent que sur le serveur : le portail ne peut jamais créer d'administrateur complet |
+| Pare-feu | `deploy/bastion.nft` adapté aux réseaux donnés, dans `/etc/nftables.conf` |
+
+Une clé du coffre ou un certificat déjà présents dans `/etc/bastion` sont gardés.
+
+## Avant la mise en service
 
 - [ ] Clé du coffre conservée hors du serveur, et relue pour vérifier la copie.
 - [ ] Certificat reconnu par les navigateurs, sans avertissement.
@@ -205,16 +212,27 @@ Depuis un poste autorisé, ouvrir `https://bastion.exemple.lan`, se connecter, p
 - [ ] [Limites connues](SECURITY.md#limites-connues) lues et acceptées.
 - [ ] Audit de sécurité indépendant réalisé, ou risque accepté par écrit par la personne qui en répond.
 
+## Depuis le code source (développement)
+
+Sur une machine de travail avec Go, à la racine du dépôt. Copier ensuite le dossier sur le serveur et y lancer
+`deploy/scripts/installer.sh`. Le binaire annonce la version « dev » et n'a pas de signature contrôlée.
+
+```bash
+GOTOOLCHAIN=go1.27.5 CGO_ENABLED=0 go build -trimpath -o bastion ./cmd/bastion
+```
+
 ## Désinstaller
+
+Arrête Vigilium et retire ses services :
 
 ```bash
 systemctl disable --now bastion-portal bastion-gateway bastion-maj.timer bastion-verifs.timer bastion-version-telecharger.timer bastion-version-installer.path
-rm /etc/systemd/system/bastion-{gateway,portal,maj,verifs,version-telecharger,version-installer}.service
-rm /etc/systemd/system/bastion-{maj,verifs,version-telecharger}.timer /etc/systemd/system/bastion-version-installer.path
-rm -r /etc/systemd/system/bastion-{gateway,portal}.service.d 2>/dev/null
+rm -rf /etc/systemd/system/bastion-{gateway,portal,maj,verifs,version-telecharger,version-installer}.service
+rm -rf /etc/systemd/system/bastion-{maj,verifs,version-telecharger}.timer /etc/systemd/system/bastion-version-installer.path
+rm -rf /etc/systemd/system/bastion-{gateway,portal}.service.d
 systemctl daemon-reload
 ```
 
-Restent en place les données (`/var/lib/bastion`), les secrets (`/etc/bastion`), l'application (`/opt/bastion`)
-et les sauvegardes (`/var/backups/bastion`). Les supprimer est **définitif** : ne le faire qu'une fois certain de
-ne plus avoir besoin du journal ni des enregistrements.
+Restent en place les données (`/var/lib/bastion`), les secrets (`/etc/bastion`), l'application (`/opt/bastion`), le pare-feu
+(`/etc/nftables.conf`) et les sauvegardes (`/var/backups`). Supprimer les données ou les secrets est **définitif** : ne le faire
+qu'une fois certain de ne plus avoir besoin du journal ni des enregistrements.
