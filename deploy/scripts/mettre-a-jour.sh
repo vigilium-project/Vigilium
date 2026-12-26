@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Met à jour Vigilium vers une version publiée, ou revient à une version sauvegardée.
 #
+#   sudo /opt/bastion/mettre-a-jour.sh --derniere           cherche la dernière version, puis l'installe
 #   sudo /opt/bastion/mettre-a-jour.sh --verifier vigilium-v1.2.3-linux-amd64.tar.gz
 #   sudo /opt/bastion/mettre-a-jour.sh            vigilium-v1.2.3-linux-amd64.tar.gz
 #   sudo /opt/bastion/mettre-a-jour.sh --revenir  /var/backups/bastion/AAAAMMJJ-HHMMSS
 #
-# SHA256SUMS et SHA256SUMS.sig, publiés avec l'archive, doivent être dans le même dossier qu'elle.
+# --derniere fait télécharger la version par le compte sans privilège bastion-maj, puis suit le même chemin
+# que les autres. Sinon, SHA256SUMS et SHA256SUMS.sig, publiés avec l'archive, doivent être dans le même dossier qu'elle.
 #
 # Toujours lancer la copie installée dans /opt/bastion, jamais celle d'une archive téléchargée :
 # c'est ce script qui décide si l'archive est digne de confiance. Rien n'est extrait ni exécuté
@@ -29,6 +31,7 @@ SAUVEGARDES="$RACINE/var/backups/bastion"
 UNITS="$RACINE/etc/systemd/system"
 SIGNATAIRES="$RACINE/etc/bastion/signataires-autorises"
 SCRIPTS=(mettre-a-jour.sh lib-maj.sh maj-systeme.sh test-restauration.sh telecharger-version.sh installer-version.sh verifier-bastion.sh regler-heure.sh)
+DEPOT="$RACINE/var/lib/vigilium-maj/depot" # versions téléchargées par telecharger-version.sh
 LISTE=dependances # ce que demande la version installée, lu par verifier-bastion.sh
 
 # Un écran fermé ou un « | tee » interrompu ne doit jamais arrêter le script en plein travail.
@@ -42,7 +45,7 @@ arreter() {
 tracer() { logger -t bastion -- "mise à jour : $*" 2>/dev/null || true; }
 
 usage() {
-	sed -n '2,8s/^# \{0,1\}//p' "$0" >&2
+	sed -n '2,9s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -220,6 +223,8 @@ a_la_sortie() {
 
 confirmer() {
 	local reponse
+	# Une touche Entrée de trop, tapée après un collage, ne doit pas valoir abandon.
+	[ ! -t 0 ] || while read -r -t 0.1 _; do :; done
 	printf 'Taper %s pour continuer, autre chose pour abandonner : ' "$1"
 	read -r reponse || reponse=""
 	if [ "$reponse" != "$1" ]; then
@@ -236,6 +241,22 @@ nouveau_dossier() {
 }
 
 # ------------------------------------------------------------------------------------ actions
+
+# chercher_derniere : fait télécharger la dernière version, et met le chemin de son archive dans CIBLE, ou rien
+# si le serveur est à jour. Le service qui télécharge n'a aucun droit ici : mettre_a_jour refait les contrôles.
+chercher_derniere() {
+	local service=bastion-version-telecharger d cause
+	systemctl cat "$service.service" >/dev/null 2>&1 || arreter "$service.service est absent : voir docs/procedures/upgrade.md, section 1"
+	log "Recherche de la dernière version sur GitHub"
+	if ! systemctl start "$service"; then
+		cause="$(journalctl -u "$service" -n 30 -o cat 2>/dev/null | sed -n 's/^ERREUR : //p' | tail -n 1)" || cause=""
+		arreter "recherche impossible${cause:+ : $cause}. Voir docs/procedures/upgrade.md, section 6"
+	fi
+	CIBLE=""
+	for d in "$DEPOT"/v*; do
+		[ ! -d "$d" ] || CIBLE="$d/vigilium-${d##*/}-linux-amd64.tar.gz"
+	done
+}
 
 mettre_a_jour() {
 	local archive="$1" verifier_seulement="$2" forcer="$3"
@@ -386,9 +407,10 @@ revenir() {
 }
 
 principal() {
-	local mode=installer forcer=0 cible="" ici outil
+	local mode=installer forcer=0 cible="" derniere=0 ici outil
 	while [ $# -gt 0 ]; do
 		case "$1" in
+		--derniere) derniere=1 ;;
 		--verifier) mode=verifier ;;
 		--revenir) mode=revenir ;;
 		--forcer) forcer=1 ;;
@@ -400,7 +422,11 @@ principal() {
 		esac
 		shift
 	done
-	[ -n "$cible" ] || usage
+	if [ "$derniere" = 1 ]; then
+		if [ -n "$cible" ] || [ "$mode" = revenir ]; then usage; fi
+	else
+		[ -n "$cible" ] || usage
+	fi
 
 	ici="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 	# shellcheck source=deploy/scripts/lib-maj.sh
@@ -419,6 +445,16 @@ principal() {
 	trap '' PIPE
 	trap a_la_sortie EXIT
 	trap 'exit 130' INT TERM HUP
+
+	if [ "$derniere" = 1 ]; then
+		chercher_derniere
+		cible="$CIBLE"
+		if [ -z "$cible" ]; then
+			log "Vigilium est à jour : $("$PREFIX/bastion" version) est la dernière version publiée."
+			ETAPE=fini
+			exit 0
+		fi
+	fi
 
 	case "$mode" in
 	installer) mettre_a_jour "$cible" 0 "$forcer" ;;

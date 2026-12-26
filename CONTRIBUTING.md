@@ -61,7 +61,7 @@ du serveur, et aucune session restée ouverte en base.
   à jour le schéma neuf, et couvrir par un test dans `internal/db`. `TestMigrationGardeTout` vérifie en plus qu'aucune
   donnée d'une base antérieure n'est perdue ni changée.
 - **Chaîne de mise à jour** (`mettre-a-jour.sh`, `lib-maj.sh`, `telecharger-version.sh`, `installer-version.sh`,
-  `verifier-bastion.sh`, `regler-heure.sh`, `publier.yml`) : test obligatoire, et mention dans la pull request.
+  `verifier-bastion.sh`, `regler-heure.sh`, `installer.sh`, `publier.yml`) : test obligatoire, et mention dans la pull request.
 - Aucun secret, aucune adresse interne réelle, aucun nom de serveur ou d'entreprise : ni dans le code, ni dans un
   ticket, ni sur une capture. Utiliser `exemple.lan` et `10.0.0.0/8`.
 
@@ -80,10 +80,10 @@ visible met à jour le document concerné, dans la même pull request.**
 | Rôle, permission, commande | [docs/administration/users-and-roles.md](docs/administration/users-and-roles.md) |
 | Événement du journal | [docs/administration/logs.md](docs/administration/logs.md) |
 | Limite levée ou découverte | [SECURITY.md](SECURITY.md#limites-connues) |
-| Unité, script, chemin | [INSTALLATION.md](INSTALLATION.md) et `docs/procedures/` |
+| Unité, script, chemin | [INSTALLATION.md](INSTALLATION.md) et `docs/procedures/`. Leurs blocs se collent **tels quels** : pas de valeur à remplacer, pas d'éditeur à ouvrir. `test/procedure.py` les rejoue |
 
 `bash outils/verifier-doc.sh` contrôle les liens, et que chaque variable, chaque commande et chaque document sont
-bien décrits.
+bien décrits. Il refuse aussi, dans les guides d'installation et de mise à jour, un bloc qui ne se colle pas tel quel.
 
 ## Licence
 

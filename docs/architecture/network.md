@@ -31,8 +31,9 @@ flowchart LR
 | Sortie | UDP et TCP 53 | Serveur | DNS | Oui |
 | Sortie | UDP 123 | Serveur | [Serveurs de temps](../administration/maintenance.md#heure-du-serveur) | Oui |
 | Sortie | TCP 4460 | Compte `_chrony` | `1.ntp.ubuntu.com` à `4.ntp.ubuntu.com`, `ntp-bootstrap.ubuntu.com` | Oui, avec les serveurs publics authentifiés (NTS) |
-| Sortie | TCP 80, 443 | Serveur | Dépôts Ubuntu officiels | Pour les correctifs système |
-| Sortie | TCP 443 | Compte `bastion-maj` | GitHub (`github.com` et ses serveurs de fichiers) | Seulement si la [mise à jour depuis le portail](../procedures/upgrade.md#7-mettre-à-jour-depuis-le-portail-facultatif) est activée |
+| Sortie | TCP 80, 443 | Compte `_apt` | Dépôts Ubuntu | Pour les correctifs système |
+| Sortie | UDP 67 | Serveur | Serveur DHCP | Si l'adresse est donnée par DHCP |
+| Sortie | TCP 443 | Compte `bastion-maj` | GitHub (`github.com` et ses serveurs de fichiers) | Pour [mettre à jour](../procedures/upgrade.md) depuis GitHub. Rien ne part sans demande, sauf si la recherche quotidienne est activée |
 
 Le port de chaque cible est réglable sur sa fiche : ouvrir dans le pare-feu ceux que l'on utilise. Le TOTP
 repose sur l'heure : régler [l'heure du serveur](../administration/maintenance.md#heure-du-serveur) est indispensable.
@@ -59,8 +60,8 @@ générique `*.exemple.lan` ne couvre pas `console.bastion.exemple.lan`, qui a u
 
 ## Pare-feu du serveur
 
-[`deploy/bastion.nft`](../../deploy/bastion.nft) bloque tout par défaut, en entrée comme en sortie. Avant de
-l'appliquer, adapter :
+[`deploy/bastion.nft`](../../deploy/bastion.nft) bloque tout par défaut, en entrée comme en sortie. L'installation y met les
+réseaux donnés en réponse à ses questions, et permet au compte `bastion-maj` de télécharger les versions. Éléments réglés :
 
 | Élément | À renseigner |
 | --- | --- |
@@ -68,16 +69,28 @@ l'appliquer, adapter :
 | `CIBLES` | Réseau des cibles |
 | `VNC_PORT`, `SSH_PORT`, `WEB_PORT` | Ports utilisés par les cibles |
 | `admin_ssh` | Adresses des postes d'administration |
-| `depots_apt` | Adresses des dépôts Ubuntu, à rafraîchir : elles changent |
 
 Des flux facultatifs y sont en commentaire, à activer au besoin : l'annuaire (636), le collecteur (6514), le
-serveur SMTP (587 ou 465) et la recherche de versions sur GitHub (443, compte `bastion-maj` seul). Installer le paquet
+serveur SMTP (587 ou 465) et la recherche de versions sur GitHub (443, compte `bastion-maj` seul). Seuls les comptes
+`_apt` et `bastion-maj` peuvent joindre Internet en 80 ou 443, et aucun des deux services du bastion. Installer le paquet
 `chrony` avant de charger ces règles, et ne pas le purger ensuite : l'une d'elles nomme son compte, `_chrony`. Sans ce
 compte, nftables refuse tout le fichier et le serveur démarre **sans pare-feu**, ce que signale la page **Mise à jour**.
 Les règles d'exemple sont en IPv4 : en IPv6, les flux utiles sont à ajouter.
 
 La mise en place, avec retour arrière automatique pour ne pas perdre l'accès SSH, est dans le
-[guide d'installation](../../INSTALLATION.md#5-pare-feu).
+[guide d'installation](../../INSTALLATION.md#réseaux-et-pare-feu).
+
+### Ajouter une règle
+
+Les règles en service sont dans `/etc/nftables.conf`. Après l'avoir modifié, par exemple pour retirer le `#` devant le flux
+SMTP et y mettre l'adresse du serveur, contrôler puis charger :
+
+```bash
+nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf && echo "RÉUSSI : règles chargées."
+```
+
+`installer.sh --pare-feu` repart du modèle livré : une règle ajoutée ici est alors à remettre. L'état d'avant reste dans
+`/etc/bastion-precedent.nft`.
 
 ## Limiter les adresses atteintes
 

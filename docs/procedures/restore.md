@@ -48,9 +48,9 @@ Une base déjà migrée par la nouvelle version ne s'ouvre pas avec l'ancienne :
 
 ## Reconstruire le serveur
 
-1. Installer Vigilium, **dans la même version**, en suivant [INSTALLATION.md](../../INSTALLATION.md) jusqu'à
-   l'étape 3 comprise, sans `genkey` : déposer la clé du coffre conservée hors ligne dans
-   `/etc/bastion/vault-key`, en `0400`.
+1. Faire l'étape 1 d'[INSTALLATION.md](../../INSTALLATION.md). **Avant l'étape 2**, déposer la clé du coffre conservée hors
+   ligne dans `/etc/bastion/vault-key`, en `0400` : `installer.sh` la garde au lieu d'en créer une. La version doit
+   être la même que celle de la sauvegarde, ou plus récente.
 2. Remettre les unités systemd, leurs surcharges et le pare-feu sauvegardés.
 3. Restaurer la base comme ci-dessus.
 4. Restaurer les enregistrements :

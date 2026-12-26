@@ -97,12 +97,17 @@ ssh-keygen -Y sign -f "%USERPROFILE%\.ssh\vigilium-release" -n vigilium-release 
 ```
 
 Ajouter le fichier `SHA256SUMS.sig` obtenu au brouillon (*Edit*, glisser le fichier), puis *Publish
-release*. Terminer par `mettre-a-jour.sh --verifier` sur un serveur d'essai.
+release*. Terminer par `mettre-a-jour.sh --verifier --derniere` sur un serveur d'essai.
+
+**Les guides n'ont pas à être modifiés à chaque version** : leurs blocs cherchent eux-mêmes la dernière. En revanche, GitHub
+affiche les guides de `main`, et leurs blocs installent la dernière version **publiée**. Si une pull request change un
+script et le guide qui l'utilise, publier une version sans attendre : d'ici là, le guide affiché ne correspond pas à l'archive.
 
 ## 6. Clé perdue ou compromise
 
 1. Compromise : retirer sa ligne de `/etc/bastion/signataires-autorises` sur **chaque serveur**, tout de
    suite. C'est ce fichier qui compte, pas celui du dépôt.
-2. Créer une nouvelle clé (section 1) et l'inscrire dans le dépôt par une pull request.
+2. Créer une nouvelle clé (section 1) et l'inscrire dans le dépôt par une pull request, dans
+   `deploy/signataires-autorises` et à l'étape 1 d'`INSTALLATION.md` (`verifier-doc.sh` refuse un écart).
 3. Installer la nouvelle liste sur chaque serveur ([mise à jour, section 1](upgrade.md#1-préparer-le-serveur-une-seule-fois)).
 4. Compromise : contrôler les versions publiées depuis la date probable de la fuite.

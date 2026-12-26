@@ -17,9 +17,12 @@ commande `bastion backup` fait une copie sûre sans rien arrêter, et contrôle 
 
 ## Chaque nuit
 
-Créer `/usr/local/sbin/sauvegarde-vigilium` :
+Ce bloc, à coller en root, crée le script de sauvegarde, le programme chaque nuit à 2 h 30 et fait la première sauvegarde :
 
 ```bash
+(
+set -eu
+cat > /usr/local/sbin/sauvegarde-vigilium <<'FIN'
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
@@ -31,15 +34,16 @@ install -d -m 0700 "$dest"
 # tar rend 1 si un fichier change pendant la lecture : normal quand une session est en cours.
 tar -czf "$dest/enregistrements-$jour.tar.gz" -C /var/lib/bastion recordings || [ $? -eq 1 ]
 find "$dest" -type f -mtime +14 -delete
-```
-
-Puis planifier son lancement à 2 h 30 :
-
-```bash
+FIN
 chmod 0700 /usr/local/sbin/sauvegarde-vigilium
 echo '30 2 * * * root /usr/local/sbin/sauvegarde-vigilium 2>&1 | logger -t vigilium-sauvegarde' > /etc/cron.d/vigilium
-/usr/local/sbin/sauvegarde-vigilium                 # premier essai, à la main
+/usr/local/sbin/sauvegarde-vigilium
+ls -l /var/backups/vigilium-quotidien
+echo "RÉUSSI : sauvegarde faite, puis chaque nuit à 2 h 30."
+)
 ```
+
+Les copies de plus de 14 jours sont effacées.
 
 Un enregistrement en cours d'écriture au moment de la copie peut y être incomplet ; il sera entier dans la
 suivante.

@@ -17,21 +17,21 @@ func TestPareFeu(t *testing.T) {
 	}
 	s := string(b)
 	must := []string{
-		"ip saddr @admin_ssh tcp dport 22 accept",           // SSH d'administration limité aux postes d'admin
-		"ip saddr $USERS tcp dport 443 accept",              // portail web
-		"ip daddr $CIBLES tcp dport $VNC_PORT accept",       // VNC vers les cibles
-		"ip daddr $CIBLES tcp dport $SSH_PORT accept",       // SSH vers les cibles
-		"ip daddr $CIBLES tcp dport $WEB_PORT accept",       // console web HTTPS vers les cibles
-		"ip daddr @depots_apt tcp dport { 80, 443 } accept", // sortie MAJ limitée aux dépôts Ubuntu
+		"ip saddr @admin_ssh tcp dport 22 accept",        // SSH d'administration limité aux postes d'admin
+		"ip saddr $USERS tcp dport 443 accept",           // portail web
+		"ip daddr $CIBLES tcp dport $VNC_PORT accept",    // VNC vers les cibles
+		"ip daddr $CIBLES tcp dport $SSH_PORT accept",    // SSH vers les cibles
+		"ip daddr $CIBLES tcp dport $WEB_PORT accept",    // console web HTTPS vers les cibles
+		`meta skuid "_apt" tcp dport { 80, 443 } accept`, // correctifs Ubuntu : le seul compte d'apt
 	}
 	for _, m := range must {
 		if !strings.Contains(s, m) {
 			t.Errorf("pare-feu : règle manquante : %q", m)
 		}
 	}
-	// La sortie 80/443 ne doit jamais être ouverte vers tout Internet : seulement vers @depots_apt.
+	// La sortie 80/443 ne doit jamais être ouverte à tous les comptes, surtout pas à ceux du bastion.
 	if strings.Contains(s, "\t\ttcp dport { 80, 443 } accept") {
-		t.Error("pare-feu : sortie 80/443 ouverte vers tout Internet ; la limiter aux dépôts Ubuntu (@depots_apt)")
+		t.Error("pare-feu : sortie 80/443 ouverte à tous les comptes ; la limiter à celui d'apt (_apt)")
 	}
 	if strings.Contains(s, "policy accept") {
 		t.Error("pare-feu : une chaîne est en policy accept, elle doit être en drop")

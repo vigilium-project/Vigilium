@@ -71,7 +71,10 @@ Elle décide du code exécuté en root sur le bastion. Elle a ses propres règle
 5. Tout échec après l'arrêt des services ramène à l'état précédent.
 
 `mettre-a-jour.sh`, `telecharger-version.sh` et `installer-version.sh` sont couverts par `test-maj.sh`, à compléter à chaque
-changement.
+changement. `test/procedure.py` rejoue en plus, sur une machine jetable, les blocs des guides d'installation et de mise à jour.
+
+À l'installation, la clé publique vient du guide collé, jamais de l'archive : `installer.sh` enregistre la clé qui a servi au
+contrôle. Le guide et l'archive venant tous deux de GitHub, comparer l'empreinte par un autre moyen reste conseillé.
 
 ## 4. Protection des secrets
 

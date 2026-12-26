@@ -63,6 +63,11 @@ jobs:
         run: bash outils/verifier-doc.sh
       - name: Mise à jour, refus et retour arrière
         run: bash deploy/scripts/test-maj.sh
+      # La machine de GitHub est jetable : les blocs des guides y sont collés dans un vrai terminal root.
+      - name: Installation et mise à jour, en collant les guides
+        run: |
+          python3 test/procedure.py preparer "$RUNNER_TEMP/versions"
+          sudo env VIGILIUM_MACHINE_JETABLE=oui python3 test/procedure.py jouer "$RUNNER_TEMP/versions"
       - name: L'archive est reproductible
         run: |
           outils/construire-archive.sh v0.0.0-alpha.0 "$RUNNER_TEMP/a"

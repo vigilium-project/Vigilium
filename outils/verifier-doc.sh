@@ -5,7 +5,9 @@
 #   - chaque variable BASTION_ lue par le code est décrite, et l'inverse ;
 #   - chaque commande du programme et chaque événement du journal est décrit, et l'inverse ;
 #   - la version du schéma et la liste des paquets d'ARCHITECTURE.md sont à jour ;
-#   - les fichiers cités dans le dépôt existent.
+#   - les fichiers cités dans le dépôt existent ;
+#   - les blocs des guides d'installation, de mise à jour et de sauvegarde se collent tels quels, et la clé de
+#     signature qu'ils contiennent est celle du dépôt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C.UTF-8
@@ -74,6 +76,19 @@ for m in "${motifs[@]}"; do
 	case "$m" in *'*' | console.* | *.conf) continue ;; esac
 	grep -qxF -- "$m" <<<"$evenements" || faute "logs.md décrit $m, que rien n'écrit"
 done
+
+# Un débutant colle les blocs sans les relire : ni valeur à remplacer, ni version figée, ni éditeur, ni question d'apt.
+for f in INSTALLATION.md docs/procedures/upgrade.md docs/procedures/backup.md; do
+	while read -r ligne; do
+		faute "$f : ce bloc ne se colle pas tel quel : $ligne"
+	done < <(awk '/^```bash/ { bloc = 1; next } /^```/ { bloc = 0 } bloc' "$f" |
+		grep -nE "v[0-9]+\.[0-9]+\.[0-9]+-linux|vX\.Y\.Z|<[a-z]+>|exemple|/chemin|AAAA-|systemctl edit|(^|[ ;])(nano|vi|vim) |apt(-get)? (.* )?(install|upgrade|full-upgrade)" |
+		grep -vE 'apt-get (.* )?-y ')
+done
+cle="$(grep '^vigilium-release ' deploy/signataires-autorises)"
+grep -qxF "CLE='$cle'" INSTALLATION.md || faute "INSTALLATION.md, étape 1 : CLE n'est pas la clé de deploy/signataires-autorises"
+empreinte="$(cut -d ' ' -f 3,4 <<<"$cle" | ssh-keygen -lf - | awk '{ print $2 }')"
+grep -qF "\`$empreinte\`" INSTALLATION.md || faute "INSTALLATION.md n'annonce pas l'empreinte $empreinte"
 
 schema="$(sed -n 's/^const latestVersion = //p' internal/db/db.go)"
 grep -qF "(${schema:?} aujourd'hui)" ARCHITECTURE.md || faute "ARCHITECTURE.md n'annonce pas le schéma $schema"

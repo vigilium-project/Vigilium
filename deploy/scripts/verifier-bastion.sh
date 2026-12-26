@@ -177,7 +177,7 @@ parefeu() {
 	elif au_demarrage nftables; then
 		noter ok "Pare-feu" "nftables chargé au démarrage"
 	else
-		noter attention "Pare-feu" "nftables n'est pas chargé au démarrage" "Installer les règles : INSTALLATION.md, section 5. Sans objet si un autre pare-feu protège ce serveur"
+		noter attention "Pare-feu" "nftables n'est pas chargé au démarrage" "Installer les règles : INSTALLATION.md, « Réseaux et pare-feu ». Sans objet si un autre pare-feu protège ce serveur"
 	fi
 }
 

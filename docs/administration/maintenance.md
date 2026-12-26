@@ -113,7 +113,7 @@ sudo apt update && sudo apt full-upgrade
 [ -e /var/run/reboot-required ] && sudo reboot
 ```
 
-Si la mise à jour ne joint plus les dépôts, rafraîchir le jeu `depots_apt` du pare-feu : leurs adresses changent.
+Le pare-feu ne laisse sortir vers les dépôts que le compte `_apt`, celui avec lequel apt télécharge.
 
 ## Certificat du portail
 

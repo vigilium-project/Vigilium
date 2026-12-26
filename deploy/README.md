@@ -1,14 +1,15 @@
 # Fichiers de déploiement
 
-À copier en suivant le [guide d'installation](../INSTALLATION.md). Rien ici ne s'installe tout seul.
+Mis en place par `scripts/installer.sh`, en suivant le [guide d'installation](../INSTALLATION.md).
 
 | Fichier | Rôle |
 | --- | --- |
 | `systemd/` | Unités des services et des minuteurs, durcies |
 | `sysusers.d/bastion.conf` | Comptes système sans shell |
-| `bastion.nft` | Pare-feu, [à adapter](../docs/architecture/network.md#pare-feu-du-serveur) |
+| `bastion.nft` | Modèle de pare-feu, [adapté à l'installation](../docs/architecture/network.md#pare-feu-du-serveur) |
 | `rsyslog/` | Envoi du journal vers un collecteur |
 | `signataires-autorises` | Clés publiques autorisées à signer une version |
+| `scripts/installer.sh` | [Première installation](../INSTALLATION.md#2-installer), en quelques questions |
 | `scripts/mettre-a-jour.sh`, `scripts/lib-maj.sh` | [Mise à jour signée](../docs/procedures/upgrade.md), avec retour arrière |
 | `dependances` | Système et versions que demande Vigilium, contrôlés avant installation et mise à jour |
 | `scripts/verifier-bastion.sh` | [Vérifications du serveur](../docs/administration/maintenance.md#vérifications-automatiques), sans rien modifier |
