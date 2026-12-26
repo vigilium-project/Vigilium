@@ -7,6 +7,28 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.9.2 (2026-12-26)
+
+Correction des consoles web. La base, l'installation et le pare-feu ne changent pas.
+
+### Corrigé
+
+- Une page dont les fichiers ou les liens commencent par `/` (`/assets/app.js`, `/login`) s'affiche. Elle restait blanche ou
+  sans mise en forme, car ces adresses ne menaient pas à l'équipement.
+- La connexion à un équipement par cookie tient. La passerelle garde ces cookies le temps de la console et les rend au seul
+  équipement qui les a posés. Ses redirections et ses contrôles d'origine fonctionnent aussi.
+
+### Sécurité
+
+- L'adresse des consoles, `console.<nom du bastion>`, appartient entièrement à l'équipement. Elle ne donne toujours accès à
+  aucune page du portail, et le portail refuse toujours les consoles sous son propre nom.
+- Ouvrir une console efface ce que la précédente a laissé dans le navigateur : stockage, cache et cookies lisibles.
+- Limites précisées : [consoles ouvertes en même temps](SECURITY.md#limites-connues), cookies créés par la page elle-même.
+
+### Mise à niveau
+
+- Rien à régler. Les consoles web ouvertes pendant la mise à jour sont à rouvrir depuis *Mes accès*.
+
 ## v0.9.1 (2026-12-26)
 
 Installation et mise à jour en copier-coller, sans rien remplacer ni compiler. Le programme et la base ne changent pas.

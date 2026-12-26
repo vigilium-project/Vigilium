@@ -243,7 +243,14 @@ const recu = [];
 const equipement = http.createServer((q, r) => {
   recu.push(`${q.method} ${q.url} ${q.headers.cookie ?? ''}`);
   if (q.url === '/ecran.js') { r.setHeader('Content-Type', 'text/javascript'); r.end('document.querySelector("h1").textContent = "Équipement prêt";'); return; }
-  r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><title>Équipement</title><link rel="icon" href="data:,"><h1>…</h1><script src="ecran.js"></script>');
+  // Connexion comme en font beaucoup d'équipements : origine contrôlée, cookie, renvoi vers une adresse complète.
+  if (q.url === '/login') {
+    if (q.headers.origin !== `http://${q.headers.host}`) { r.statusCode = 403; r.end('origine refusée'); return; }
+    r.writeHead(302, { 'Set-Cookie': 'SESSION=ouverte; Path=/; HttpOnly', Location: `http://${q.headers.host}/accueil` }); r.end(); return;
+  }
+  r.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (q.url === '/accueil') { r.end(`<!doctype html><link rel="icon" href="data:,"><h1>${q.headers.cookie === 'SESSION=ouverte' ? 'Connecté' : 'Non connecté'}</h1>`); return; }
+  r.end('<!doctype html><title>Équipement</title><link rel="icon" href="data:,"><h1>…</h1><form method="post" action="/login"><button>Connexion</button></form><script src="/ecran.js"></script>');
 });
 await new Promise(r => equipement.listen(0, '127.0.0.1', r));
 await go(chef, '/targets');
@@ -264,9 +271,13 @@ ok('console web : mauvais TOTP refusé, formulaire conservé', /TOTP refusé/.te
 await web.screenshot({ path: `${SHOTS}/console-web.png` });
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', await code('alice'));
 await web.click('main form button');
-await web.waitForURL(`https://console.${HOTE}/web/`, { timeout: 10000 }).catch(() => {});
+await web.waitForURL(`https://console.${HOTE}/`, { timeout: 10000 }).catch(() => {});
 ok('console web ouverte après motif et TOTP', await web.getByText('Équipement prêt').waitFor({ timeout: 5000 }).then(() => true, () => false), web.url());
 ok('console web : aucun cookie du bastion envoyé à l\'équipement', recu.length > 0 && recu.every(l => l.endsWith(' ')), recu.join(' | '));
+await web.evaluate(() => localStorage.setItem('reste', 'x'));
+await web.click('button');
+ok('console web : lien absolu, connexion par cookie et renvoi restent dans la console', await web.getByText('Connecté', { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false) && web.url() === `https://console.${HOTE}/accueil`, `${web.url()} ${recu.join(' | ')}`);
+ok('console web : cookie de session de l\'équipement gardé par le bastion', !(await web.context().cookies()).some(c => c.name === 'SESSION'));
 await go(chef, '/sessions');
 const ligne = chef.locator('tr', { hasText: 'CONSOLE-01' });
 ok('console web visible dans les sessions, avec son motif', /Console web/.test(await ligne.textContent()) && /Panne ventilateur/.test(await ligne.textContent()));
@@ -294,13 +305,14 @@ await alice.screenshot({ path: `${SHOTS}/debloque.png` });
 const [web2] = await Promise.all([alice.context().waitForEvent('page'), acces.locator('a[href^="/console"]').click()]);
 await web2.fill('[name=reason]', 'Astreinte'); await web2.fill('[name=code]', await code('alice')); await web2.click('main form button');
 ok('console web ouverte pendant le déblocage', await web2.getByText('Équipement prêt').waitFor({ timeout: 10000 }).then(() => true, () => false), web2.url());
+ok('console rouverte : rien ne reste de la précédente', await web2.evaluate(() => localStorage.length) === 0 && recu.at(-1).endsWith(' '), recu.at(-1));
 await web2.evaluate(() => fetch('redemarrer?jeton=secret', { method: 'POST' }));
 await go(chef, '/sessions');
 await chef.locator('tr', { hasText: 'Astreinte' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
 await web2.reload(); await web2.close(); equipement.close();
 await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'Astreinte' }).locator('a', { hasText: 'Relevé' }).click();
 const releve = await chef.textContent('main');
-ok('relevé : déblocage, action et réponse, sans les paramètres', /déblocage exceptionnel/.test(releve) && /POST \/web\/redemarrer/.test(releve) && /-> 200/.test(releve) && !/secret/.test(releve), releve);
+ok('relevé : déblocage, action et réponse, sans les paramètres', /déblocage exceptionnel/.test(releve) && /POST \/redemarrer/.test(releve) && /-> 200/.test(releve) && !/secret/.test(releve), releve);
 await chef.screenshot({ path: `${SHOTS}/releve.png` });
 
 // ---- L'administrateur complet reste borné

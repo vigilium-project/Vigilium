@@ -223,35 +223,50 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
-	proxy := &httputil.ReverseProxy{Transport: p.tr, Rewrite: func(r *httputil.ProxyRequest) {
-		r.Out.URL.Scheme, r.Out.URL.Host = "http", "gateway"
-		r.Out.Host = r.In.Host // la passerelle compare l'origine à ce nom
-		r.Out.Header.Set("X-Bastion-Client", clientIP(r.In))
-	}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-		slog.Error("passerelle injoignable", "err", err)
-		http.Error(w, "passerelle indisponible", http.StatusBadGateway)
-	}}
+	relais := func(prefixe string) http.Handler {
+		return &httputil.ReverseProxy{Transport: p.tr, Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme, r.Out.URL.Host = "http", "gateway"
+			r.Out.URL.Path = prefixe + r.Out.URL.Path
+			if r.Out.URL.RawPath != "" {
+				r.Out.URL.RawPath = prefixe + r.Out.URL.RawPath
+			}
+			r.Out.Host = r.In.Host // la passerelle compare l'origine à ce nom
+			r.Out.Header.Set("X-Bastion-Client", clientIP(r.In))
+		}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			slog.Error("passerelle injoignable", "err", err)
+			http.Error(w, "passerelle indisponible", http.StatusBadGateway)
+		}}
+	}
+	proxy := relais("")
 	m.Handle("GET /ws/vnc", proxy)
 	m.Handle("GET /ws/ssh", proxy)
 	m.Handle("GET /ws/replay", proxy)
-	// Ouverture de la console : servie SUR L'HÔTE CONSOLE (le guard n'y laisse passer que /web/*).
-	// Motif exact, plus spécifique que le sous-arbre /web/ : le ServeMux le préfère au relais. Il
-	// consomme le passage à usage unique posé par /console et pose le cookie de session web sur cette
-	// origine, puis redirige vers /web/.
-	m.HandleFunc("GET /web/_ouvrir", p.ouvrirConsole)
-	// Console web HTTPS (lot 5), toutes méthodes et sous-chemins. La passerelle revérifie tout
-	// (jeton de session web, droit, plage horaire) et établit la connexion TLS épinglée vers la cible.
-	m.Handle("/web/", proxy)
 	// Transfert de fichiers (modèle courtier) : le navigateur fournit un ticket de transfert
 	// (POST /ticket avec transfert=1) puis parle à la passerelle via ce relais. Les octets ne
 	// transitent jamais en clair hors du bastion ; la passerelle revérifie tout (ticket, droit).
 	m.Handle("POST /fichier/envoi", proxy)
 	m.Handle("GET /fichier/reception", proxy)
 
-	return p.guard(http.NewCrossOriginProtection().Handler(m))
+	// Hôte des consoles : jamais le ServeMux du portail, donc aucune de ses routes. Tout y appartient à
+	// l'équipement, pour que ses liens absolus (/login, /css/...) fonctionnent, sauf un chemin : celui
+	// qui consomme le passage à usage unique posé par /console et ouvre la session web. Le reste part à
+	// la passerelle sous le préfixe /web, sans autre issue ; elle revérifie tout (jeton de session web,
+	// droit, plage horaire) et ouvre la connexion vers la cible.
+	relaisWeb := relais("/web")
+	consoles := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.HasPrefix(r.URL.Path, "/"): // « OPTIONS * »
+			http.Error(w, "requête refusée", http.StatusBadRequest)
+		case r.URL.Path == cheminOuverture:
+			p.ouvrirConsole(w, r)
+		default:
+			relaisWeb.ServeHTTP(w, r)
+		}
+	})
+	return p.guard(http.NewCrossOriginProtection().Handler(m), http.NewCrossOriginProtection().Handler(consoles))
 }
 
-func (p *Portal) guard(next http.Handler) http.Handler {
+func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -262,23 +277,18 @@ func (p *Portal) guard(next http.Handler) http.Handler {
 			http.Error(w, "nom de serveur inconnu", http.StatusMisdirectedRequest)
 			return
 		}
-		isWeb := strings.HasPrefix(r.URL.Path, "/web/")
 		// Isolation d'origine : la console web est servie UNIQUEMENT sur le sous-domaine dédié, et le
 		// portail ne la sert JAMAIS en same-origin. Ainsi le JavaScript d'une console (iRMC
 		// éventuellement vulnérable) tourne sous une origine distincte et ne peut pas atteindre
 		// l'API du portail avec la session de l'administrateur.
 		if onConsole {
-			if !isWeb { // l'hôte console n'expose aucun endpoint du portail
-				http.NotFound(w, r)
-				return
-			}
 			// La console relayée est une application tierce (la cible) : elle porte ses propres
 			// en-têtes de sécurité et peut recevoir de gros corps (firmware). On ne lui impose donc
 			// ni la CSP stricte du portail — qui la casserait — ni le plafond de corps de 64 Kio.
-			next.ServeHTTP(w, r)
+			consoles.ServeHTTP(w, r)
 			return
 		}
-		if isWeb { // sur l'hôte portail, la console n'est jamais servie (origine séparée)
+		if strings.HasPrefix(r.URL.Path, "/web/") { // sur l'hôte portail, la console n'est jamais servie (origine séparée)
 			http.NotFound(w, r)
 			return
 		}
