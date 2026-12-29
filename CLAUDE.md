@@ -8,7 +8,7 @@ code à une IA pour développer des mises à jour. Le guide humain complet est
 ## But du projet
 
 Un bastion d'administration : point d'accès unique, contrôlé et tracé vers des
-équipements sensibles (postes via VNC, serveurs via SSH, cartes d'administration iRMC via
+équipements sensibles (postes via VNC, serveurs via SSH, cartes d'administration via
 console web HTTPS). Code Go, un seul binaire (`cmd/bastion`) lancé sous deux rôles.
 Langue du code, des commentaires et de la documentation : **français**.
 
@@ -38,7 +38,7 @@ Toute modification doit préserver ces invariants (détaillés en section 2 de
    compte**, ils viennent de la plage réseau globale de la passerelle (`BASTION_RESEAUX`),
    jamais vide (échec fermé). La boucle locale et les adresses non « global unicast »
    restent bloquées dans tous les cas.
-3. Validation des cibles par épinglage d'empreinte (certificats iRMC, clé d'hôte SSH) ;
+3. Validation des cibles par épinglage d'empreinte (certificats des consoles web, clé d'hôte SSH) ;
    refus par défaut ; jamais de vérification TLS/SSH désactivée.
 4. Console web isolée sur un sous-domaine dédié ; aucune API du portail sous l'origine
    console.

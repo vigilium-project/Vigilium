@@ -26,7 +26,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/db"
 )
 
-// certAutoSigne fabrique un certificat auto-signé jetable (comme ceux des consoles iRMC/BMC) et rend
+// certAutoSigne fabrique un certificat auto-signé jetable (comme ceux des consoles BMC) et rend
 // la paire TLS servie et la feuille (pour calculer son empreinte).
 func certAutoSigne(t *testing.T) (tls.Certificate, *x509.Certificate) {
 	t.Helper()
