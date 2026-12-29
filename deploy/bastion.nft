@@ -21,7 +21,7 @@ define USERS    = 192.168.1.0/24   # réseau d'où les utilisateurs ouvrent le p
 define CIBLES   = 192.168.1.0/24   # postes et serveurs atteints par le bastion (VNC et SSH). À ADAPTER.
 define VNC_PORT = 5900
 define SSH_PORT = 22
-define WEB_PORT = 443    # port de la console web HTTPS des cibles (iRMC). À ADAPTER (ex. un jeu { 443, 8443 } si tes cibles varient).
+define WEB_PORT = 443    # port de la console web HTTPS des cibles (cartes d'administration, équipements). À ADAPTER (ex. un jeu { 443, 8443 } si tes cibles varient).
 
 table inet bastion {
 	# Postes autorisés à joindre le SSH d'administration du serveur (22).

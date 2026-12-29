@@ -1,7 +1,7 @@
 // Package confiance porte le magasin des certificats de confiance par cible, pour l'accès web
 // HTTPS à travers le bastion (lot 5).
 //
-// Les interfaces web des cibles internes (consoles iRMC/BMC, UI d'équipements) présentent très
+// Les interfaces web des cibles internes (consoles BMC, UI d'équipements) présentent très
 // souvent un certificat AUTO-SIGNÉ : aucune autorité publique ne le valide, et son nom (SAN) ou
 // sa date de validité ne correspondent pas toujours à l'hôte joint. La désactivation de la
 // vérification (InsecureSkipVerify au sens « on accepte tout ») est donc exclue : elle ouvrirait

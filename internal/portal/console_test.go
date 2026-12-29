@@ -25,7 +25,7 @@ func siteWeb(t *testing.T) (*site, string) {
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
-	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'irmc','10.0.0.9',443,'none',0,'web','https')`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'web',1,1,1,1024)`)
 	s.p.gw = &http.Client{Transport: fausse(func(r *http.Request) (*http.Response, error) {
@@ -162,10 +162,10 @@ func TestReleveConsole(t *testing.T) {
 	s, u := siteWeb(t)
 	auditeur := s.user(3, 4, auth.StageFull)
 	for _, id := range []string{"1", "11"} {
-		s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,web) VALUES(` + id + `,'u1','irmc','','web','10.0.0.1',0,'panne',1,2,1)`)
+		s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,web) VALUES(` + id + `,'u1','bmc','','web','10.0.0.1',0,'panne',1,2,1)`)
 	}
-	for _, l := range [][2]string{{"session.web.ouverte", "n° 1, irmc"}, {"session.web.requete", "n° 1, irmc GET /page-une -> 200 (3 o)"},
-		{"session.web.requete", "n° 11, irmc GET /page-autre -> 200 (3 o)"}, {"session.ouverte", "n° 1, session-vnc"}} {
+	for _, l := range [][2]string{{"session.web.ouverte", "n° 1, bmc"}, {"session.web.requete", "n° 1, bmc GET /page-une -> 200 (3 o)"},
+		{"session.web.requete", "n° 11, bmc GET /page-autre -> 200 (3 o)"}, {"session.ouverte", "n° 1, session-vnc"}} {
 		if err := audit.Log(context.Background(), s.d, "u1", "10.0.0.1", l[0], l[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestReleveConsole(t *testing.T) {
 func TestConsoleDansSessions(t *testing.T) {
 	s, _ := siteWeb(t)
 	admin := s.user(2, 6, auth.StageFull)
-	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,web) VALUES(1,'u1','irmc','','web','10.0.0.1',0,'panne',1,1)`)
+	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,web) VALUES(1,'u1','bmc','','web','10.0.0.1',0,'panne',1,1)`)
 	for _, page := range []string{"/sessions", "/dashboard"} {
 		if b := s.do(admin, "GET", page, "").Body.String(); !strings.Contains(b, "Console web") || !strings.Contains(b, "Couper") {
 			t.Errorf("%s ne montre pas la console ouverte", page)
