@@ -12,6 +12,7 @@ flowchart LR
     B -->|22 SSH| S[Serveurs]
     B -->|443 HTTPS ou 80 HTTP| W[Consoles web]
     B -->|636 LDAPS| L[Annuaire]
+    B -->|587 ou 465 SMTP| M[Messagerie]
     B -->|6514 syslog TLS| J[Collecteur de journaux]
     B -->|53 DNS| I[Serveur DNS]
     B -->|4460 NTS, 123 NTP| T[Serveurs de temps publics]
@@ -40,6 +41,36 @@ repose sur l'heure : régler [l'heure du serveur](../administration/maintenance.
 
 Par défaut, Vigilium ne se connecte **jamais** à Internet de lui-même, ni à GitHub. Le système, lui, y prend l'heure
 et ses correctifs.
+
+### À l'intérieur du serveur
+
+| De | Vers | Moyen |
+| --- | --- | --- |
+| Navigateur | Portail | HTTPS, TLS 1.3 au minimum. Les sessions VNC et SSH et la relecture passent en WebSocket dans la même connexion, sans autre port |
+| Portail | Passerelle | Socket Unix `/run/bastion/gateway.sock`. C'est leur seul lien, et il n'est pas joignable par le réseau |
+| Portail, passerelle | Base SQLite | Fichier local. Aucun port de base de données |
+
+### Flux interdits
+
+| Flux | Ce qui l'empêche |
+| --- | --- |
+| Utilisateur vers une cible, sans passer par le bastion | **Le réseau, à régler soi-même** ([segmentation](#segmentation-conseillée)). Vigilium ne peut pas l'empêcher |
+| Portail vers une cible | La conception : seule la passerelle ouvre les connexions vers les cibles |
+| Passerelle vers le serveur lui-même, le multicast ou une adresse de lien local | La passerelle, [dans tous les cas](#limiter-les-adresses-atteintes) |
+| Passerelle ou portail vers Internet | Le [pare-feu du serveur](#pare-feu-du-serveur) |
+| Un réseau vers un autre à travers le bastion | Le pare-feu du serveur : le bastion ne route rien |
+| Portail en HTTP simple | Le portail n'écoute qu'en HTTPS |
+
+### Selon le type de console
+
+| | VNC | SSH | Web |
+| --- | --- | --- | --- |
+| Port habituel de la cible | TCP 5900 | TCP 22 | TCP 443, ou 80 en HTTP |
+| Protocole vers la cible | RFB | SSH | HTTPS (TLS 1.2 au minimum) ou HTTP |
+| Chiffré jusqu'à la cible | Non : réseau isolé nécessaire | Oui | En HTTPS seulement |
+| Nom DNS de plus | Non | Non | `console.<nom du bastion>` |
+| À ouvrir pour l'utilisateur | TCP 443 vers le bastion | TCP 443 vers le bastion | TCP 443 vers le bastion |
+| À prévoir | Le transfert de fichiers UltraVNC utilise le même port de la cible | Contrôler l'empreinte de la première connexion | Épingler le certificat de l'équipement |
 
 ## Noms DNS
 

@@ -60,7 +60,7 @@ l'ancienne.
 
 L'envoi par e-mail exige un [serveur SMTP](../../CONFIGURATION.md#envoi-des-e-mails-smtp). Un compte
 en e-mail seul ne peut pas ouvrir une session VNC/SSH exigeant un code à la connexion ni valider un transfert
-de fichiers ([limites connues](../../SECURITY.md#limites-connues)).
+de fichiers ([limites connues](../architecture/security.md#6-limites-connues)).
 
 | Compte à modifier | Qui peut changer ses facteurs |
 | --- | --- |

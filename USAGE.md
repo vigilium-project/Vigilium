@@ -109,7 +109,7 @@ aux mêmes rôles que la relecture des enregistrements.
 certificats qui expirent dans les 30 jours.
 
 **Mise à jour**, réservée à l'administrateur complet, annonce la dernière version publiée et liste les
-[vérifications du bastion](docs/administration/maintenance.md#vérifications-automatiques) : heure, services,
+[vérifications du bastion](docs/administration/monitoring.md#vérifications-automatiques) : heure, services,
 sauvegarde, dépendances, certificat. Chaque défaut est suivi de ce qu'il faut faire.
 
 ## Contrôler et auditer

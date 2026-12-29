@@ -1,0 +1,48 @@
+# Compatibilité
+
+Ce qui est essayé, et comment. **Essayé** veut dire : rejoué par les [contrôles automatiques](testing.md). Le reste peut
+fonctionner, sans garantie. Un essai réussi ou raté ailleurs peut être proposé dans un ticket, en donnant le type
+d'équipement, jamais une adresse, un nom de serveur ou un numéro de série.
+
+## Serveur
+
+| Élément | État |
+| --- | --- |
+| Ubuntu Server 24.04 et 26.04 | Pris en charge. Tout autre système est signalé comme jamais essayé |
+| Processeur x86-64 (amd64) | Pris en charge : seule architecture publiée |
+| Processeur ARM | Non publié, non essayé |
+| Mémoire, disque | [Avant de commencer](../INSTALLATION.md#avant-de-commencer) |
+| Paquets du système | Versions minimales dans `deploy/dependances`, contrôlées avant chaque mise à jour |
+| Compilation | Go, dans la version figée par `go.mod` |
+
+## Navigateur
+
+| Navigateur | État |
+| --- | --- |
+| Chromium | Essayé : parcours complet à chaque pull request |
+| Chrome, Edge | Même moteur que Chromium, non essayés automatiquement |
+| Firefox, Safari | Non essayés automatiquement |
+
+Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par un nom, pas par une adresse IP.
+
+## Cibles
+
+| Type | Essayé automatiquement | Non essayé automatiquement |
+| --- | --- | --- |
+| VNC | TigerVNC, mot de passe VNC | Un vrai poste UltraVNC : MS-Logon, discussion et transfert de fichiers ne sont joués que contre un poste simulé |
+| SSH | Tests du code, avec un serveur SSH de test | Serveurs et équipements réseau réels |
+| Web | Serveur web de test, avec connexion par cookie et redirection | Cartes d'administration, commutateurs, pare-feu |
+
+Les clients VNC et SSH d'un poste ne servent pas : la session s'ouvre dans le navigateur.
+
+## Ce qui ne fonctionne pas
+
+| Besoin | État |
+| --- | --- |
+| RDP | Non pris en charge |
+| SSH avec une clé au lieu d'un mot de passe | Non pris en charge |
+| Équipement web dont la page crée elle-même son cookie de connexion | La connexion ne tient pas |
+| Console web quand le bastion n'a qu'une adresse IP | Impossible : il faut un nom et `console.<nom>` |
+| Règles de pare-feu en IPv6 | À ajouter soi-même |
+
+Détail et précautions : [limites connues](architecture/security.md#6-limites-connues).

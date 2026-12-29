@@ -37,19 +37,7 @@ bash test/lancer.sh                     # si l'interface ou les sessions ont cha
 GitHub rejoue ces contrôles, avec la recherche de failles connues et de secrets. Ne jamais annoncer un test réussi
 sans l'avoir lancé.
 
-Vérifications plus poussées, avant une version ou après un changement dans les protocoles :
-
-```bash
-# Entrées malformées ; idem FuzzFilter et FuzzRecevoirFichier
-go test ./internal/rfb -run '^$' -fuzz '^FuzzConnect$' -fuzztime=30s
-
-# Endurance, avec test/env.sh lancé dans <dossier>
-go run ./test/endurance -dossier <dossier> -duree 1m
-go run ./test/endurance -dossier <dossier> -pannes
-```
-
-En charge, l'outil d'endurance compte des erreurs du côté du client à la fermeture. Ce qui importe : aucune erreur
-du serveur, et aucune session restée ouverte en base.
+Entrées malformées, endurance, restauration, résultats attendus et limites : [référentiel des tests](docs/testing.md).
 
 ## Règles de code
 
@@ -79,7 +67,11 @@ visible met à jour le document concerné, dans la même pull request.**
 | Composant, dépendance, schéma de base | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Rôle, permission, commande | [docs/administration/users-and-roles.md](docs/administration/users-and-roles.md) |
 | Événement du journal | [docs/administration/logs.md](docs/administration/logs.md) |
-| Limite levée ou découverte | [SECURITY.md](SECURITY.md#limites-connues) |
+| Limite levée ou découverte | [docs/architecture/security.md](docs/architecture/security.md#6-limites-connues) |
+| Clé, secret, rotation | [docs/security/key-management.md](docs/security/key-management.md) |
+| Vérification automatique, seuil d'alerte | [docs/administration/monitoring.md](docs/administration/monitoring.md) |
+| Système, navigateur ou équipement essayé | [docs/compatibility.md](docs/compatibility.md) |
+| Test ajouté ou retiré | [docs/testing.md](docs/testing.md) |
 | Unité, script, chemin | [INSTALLATION.md](INSTALLATION.md) et `docs/procedures/`. Leurs blocs se collent **tels quels** : pas de valeur à remplacer, pas d'éditeur à ouvrir. `test/procedure.py` les rejoue |
 
 `bash outils/verifier-doc.sh` contrôle les liens, et que chaque variable, chaque commande et chaque document sont

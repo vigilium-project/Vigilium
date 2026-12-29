@@ -74,7 +74,7 @@ Limites : 50 sessions VNC et SSH à la fois, 5 par personne.
 | Motif, nouveau code, durée, inactivité, coupure | Oui, code TOTP seulement | Oui, code TOTP seulement | Oui |
 | Lecture seule, sans le droit « Clavier et souris » | Ni frappe ni souris | Aucune frappe | Consultations seulement (GET, HEAD) |
 | Déblocage exceptionnel | Oui | Oui | Oui |
-| Enregistrement | Écran | Terminal | **Relevé des requêtes, pas l'écran** ([limite connue](SECURITY.md#limites-connues)) |
+| Enregistrement | Écran | Terminal | **Relevé des requêtes, pas l'écran** ([limite connue](docs/architecture/security.md#6-limites-connues)) |
 | Trace au journal | Ouverture et fermeture | Ouverture et fermeture | Ouverture, fermeture et chaque requête : méthode, chemin, code. Les actions sont inscrites avant de partir vers la cible |
 
 La console web est servie sur un sous-domaine à part, `console.<nom du bastion>`. Le code d'un équipement,
