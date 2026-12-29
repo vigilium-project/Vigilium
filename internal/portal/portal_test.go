@@ -208,10 +208,10 @@ func TestHoldAndSupervision(t *testing.T) {
 
 	// Supervision élargie : état des services et certificats proches de l'expiration.
 	s.p.CertExpiry = func() time.Time { return time.Now().Add(10 * 24 * time.Hour) } // bastion : expire sous 10 jours
-	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(5,'irmc5','10.0.0.5',5900,'vnc',0)`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(5,'bmc5','10.0.0.5',5900,'vnc',0)`)
 	s.exec(`INSERT INTO machine_certs(machine_id,fingerprint,pinned_by,pinned_at,cert_expires) VALUES(5,'ab',?,0,?)`, "u1", time.Now().Add(5*24*time.Hour).Unix())
 	sup := s.do(full, "GET", "/supervision", "").Body.String()
-	for _, want := range []string{"État des services", "injoignable", "à renouveler", "irmc5", "Certificat TLS du bastion"} {
+	for _, want := range []string{"État des services", "injoignable", "à renouveler", "bmc5", "Certificat TLS du bastion"} {
 		if !strings.Contains(sup, want) {
 			t.Errorf("supervision élargie : %q attendu", want)
 		}
@@ -1378,7 +1378,7 @@ func TestConsoleOuverture(t *testing.T) {
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
-	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'irmc','10.0.0.9',443,'none',0,'web','https')`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO machine_web(machine_id,port,enabled) VALUES(1,443,1)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)

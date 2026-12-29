@@ -278,7 +278,7 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 			return
 		}
 		// Isolation d'origine : la console web est servie UNIQUEMENT sur le sous-domaine dédié, et le
-		// portail ne la sert JAMAIS en same-origin. Ainsi le JavaScript d'une console (iRMC
+		// portail ne la sert JAMAIS en same-origin. Ainsi le JavaScript d'une console (BMC
 		// éventuellement vulnérable) tourne sous une origine distincte et ne peut pas atteindre
 		// l'API du portail avec la session de l'administrateur.
 		if onConsole {

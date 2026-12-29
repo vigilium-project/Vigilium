@@ -10,7 +10,7 @@
 //     classique (RootCAs renseigné, InsecureSkipVerify=false). C'est le cas d'une cible dont le
 //     certificat est émis par l'AC maison : date et SAN sont alors exigés comme il se doit.
 //
-//   - ÉPINGLAGE PAR EMPREINTE (certificats vraiment auto-signés, p. ex. BMC/iRMC) : sinon, on
+//   - ÉPINGLAGE PAR EMPREINTE (certificats vraiment auto-signés, p. ex. BMC) : sinon, on
 //     s'appuie sur le magasin d'empreintes de la cible. En Go, épingler un certificat précis (et
 //     ignorer sa chaîne, sa date et son SAN souvent faux sur un BMC) passe par VerifyConnection,
 //     qui n'est appelé QUE si InsecureSkipVerify=true. Ici, InsecureSkipVerify=true NE désactive
