@@ -8,8 +8,8 @@ quoi, où l'on trace, et où l'on peut couper. Sans lui, chaque équipement a se
 propres journaux.
 
 **Vigilium est-il prêt pour la production ?**
-Le projet est en développement et n'a pas encore été audité par un tiers. L'essayer sur une machine isolée, lire les
-[limites connues](SECURITY.md#limites-connues), et faire réaliser un audit avant un usage en production.
+Le projet est en développement et n'a pas été audité par un tiers indépendant. L'essayer sur une machine isolée, lire les
+[limites connues](docs/architecture/security.md#6-limites-connues), et faire réaliser un audit avant un usage en production.
 
 **Est-il certifié, ou conforme à NIS 2 ou à l'ISO 27001 ?**
 Non. Un outil ne rend pas conforme à lui seul. Vigilium peut contribuer à des mesures comme le contrôle d'accès, la
@@ -71,7 +71,7 @@ Aucune image n'est fournie. L'isolation repose sur systemd, qui remet à chaque 
 
 ## Problèmes connus
 
-Les limites de sécurité sont dans [SECURITY.md](SECURITY.md#limites-connues), les pannes courantes dans le
+Les limites de sécurité sont dans le [modèle de sécurité](docs/architecture/security.md#6-limites-connues), les pannes courantes dans le
 [dépannage](docs/procedures/troubleshooting.md). Autres points :
 
 - Une clé d'hôte SSH épinglée ne se remplace pas depuis le portail : il faut supprimer puis recréer la cible.

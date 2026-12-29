@@ -4,43 +4,15 @@
 
 | Fréquence | Action |
 | --- | --- |
-| Chaque jour | Regarder le bandeau et les [vérifications](#vérifications-automatiques) de la page **Mise à jour**. Regarder le tableau de bord : événements à surveiller, journal intact. Vérifier que la sauvegarde a réussi |
+| Chaque jour | Regarder le bandeau et les [vérifications](monitoring.md#vérifications-automatiques) de la page **Mise à jour**. Regarder le tableau de bord : événements à surveiller, journal intact. Vérifier que la sauvegarde a réussi |
 | Chaque semaine | Appliquer les correctifs Ubuntu en attente, visibles dans **Supervision** |
-| Chaque mois | Contrôler espace disque et certificats ; lire les nouvelles versions de Vigilium ; tester une sauvegarde |
+| Chaque mois | Contrôler [espace disque](monitoring.md#espace-disque) et certificats ; lire les nouvelles versions de Vigilium ; tester une sauvegarde |
 | Chaque trimestre | [Revue des droits](users-and-roles.md#revue-des-droits) ; restauration complète sur une machine d'essai |
 | À chaque départ | Désactiver le compte dans le bastion, en plus de l'annuaire |
 
 ## Vérifications automatiques
 
-Toutes les 15 minutes, `bastion-verifs.timer` contrôle le serveur, sans rien modifier. La page **Mise à jour**,
-réservée à l'administrateur complet, affiche le résultat et quoi faire. Un point « à corriger » sur le serveur
-apparaît aussi dans le bandeau en haut du portail.
-
-| Point | À corriger | À surveiller |
-| --- | --- | --- |
-| Système, dépendances | Système jamais essayé, paquet absent ou trop ancien | Redémarrage en attente |
-| Heure du serveur | Horloge non synchronisée | Aucun service de temps actif ; un seul serveur, sans authentification |
-| Services | Passerelle ou portail arrêté, ou absent du démarrage ; tâche en échec | |
-| Espace disque | Moins de 512 Mio | Moins de 2 Gio |
-| Secrets du serveur | Clé du coffre ou du certificat lisible par un autre compte que root | |
-| Sauvegarde | La dernière a plus de 48 h | Aucune dans le dossier attendu |
-| Pare-feu | nftables a refusé les règles | nftables absent du démarrage |
-| Clé des versions, recherche sur GitHub | | Liste des signataires invalide ; recherche en échec |
-| Passerelle, journal d'audit | Pas de réponse ; chaîne rompue | |
-| Certificat du portail | Expiré, ou un nom du bastion y manque | Expire dans moins de 30 jours |
-| Correctifs Ubuntu | | Correctif de sécurité en attente, décompte arrêté |
-| Serveur de courriel | Un compte n'a que le code e-mail comme 2e facteur, mais l'envoi n'est pas configuré | |
-
-La même liste à la demande, avec un code de sortie 1 s'il y a un défaut :
-
-```bash
-sudo /opt/bastion/verifier-bastion.sh
-```
-
-Si les sauvegardes sont ailleurs que dans `/var/backups/vigilium-quotidien`, l'indiquer à `bastion-verifs` par
-`systemctl edit` ([BASTION_SAUVEGARDES](../../CONFIGURATION.md#vérifications-bastion-verifs)). Ces contrôles
-disent que le bastion peut fonctionner. Ils ne remplacent ni une supervision extérieure, qui seule voit un serveur
-éteint, ni un audit de sécurité.
+Points contrôlés toutes les 15 minutes, seuils et commandes : [surveiller Vigilium](monitoring.md#vérifications-automatiques).
 
 ## Heure du serveur
 
@@ -169,11 +141,6 @@ pour le vérifier, puis l'enregistre au coffre. Personne ne le voit.
 | Toujours incertain | Changer le mot de passe sur la cible, puis le saisir sur sa fiche |
 
 Essayer d'abord sur une machine de test, et garder un autre accès d'administration à la cible.
-
-## Espace disque
-
-La page **Supervision** montre l'espace occupé et libre. Pour en gagner : réduire `BASTION_REC_KEEP_DAYS`, ou
-agrandir le disque. Ne pas supprimer de fichiers à la main dans `recordings`.
 
 ## Reprise après la perte d'accès
 

@@ -1,0 +1,80 @@
+# Surveiller Vigilium
+
+Ce que le bastion contrôle lui-même, ce qu'il ne voit pas, et par où commencer quand un point est signalé.
+
+## En bref
+
+| À surveiller | Où | Alerte à prévoir |
+| --- | --- | --- |
+| Services, heure, sauvegarde, certificat, dépendances | Page **Mise à jour** ou `verifier-bastion.sh` | Code de sortie 1 du script |
+| Version, correctifs Ubuntu, espace disque | Page **Supervision** | Moins de 2 Gio libres |
+| Base et journal d'audit | Vérifications automatiques, `audit-verify` | Chaîne rompue |
+| Accès et actions sensibles | [Événements à surveiller](logs.md#journal-daudit) | Sur le collecteur distant |
+| Serveur éteint ou injoignable, processeur, mémoire | **Outil extérieur** : Vigilium ne les mesure pas | Port 443 muet, serveur saturé |
+
+Vigilium n'envoie pas d'alerte de lui-même : ses pages et son journal les montrent. Les alertes se règlent sur le collecteur
+de journaux ou sur l'outil de supervision.
+
+## Vérifications automatiques
+
+Toutes les 15 minutes, `bastion-verifs.timer` contrôle le serveur, sans rien modifier. La page **Mise à jour**,
+réservée à l'administrateur complet, affiche le résultat et quoi faire. Un point « à corriger » sur le serveur
+apparaît aussi dans le bandeau en haut du portail.
+
+| Point | À corriger | À surveiller |
+| --- | --- | --- |
+| Système, dépendances | Système jamais essayé, paquet absent ou trop ancien | Redémarrage en attente |
+| Heure du serveur | Horloge non synchronisée | Aucun service de temps actif ; un seul serveur, sans authentification |
+| Services | Passerelle ou portail arrêté, ou absent du démarrage ; tâche en échec | |
+| Espace disque | Moins de 512 Mio | Moins de 2 Gio |
+| Secrets du serveur | Clé du coffre ou du certificat lisible par un autre compte que root | |
+| Sauvegarde | La dernière a plus de 48 h | Aucune dans le dossier attendu |
+| Pare-feu | nftables a refusé les règles | nftables absent du démarrage |
+| Clé des versions, recherche sur GitHub | | Liste des signataires invalide ; recherche en échec |
+| Passerelle, journal d'audit | Pas de réponse ; chaîne rompue | |
+| Certificat du portail | Expiré, ou un nom du bastion y manque | Expire dans moins de 30 jours |
+| Correctifs Ubuntu | | Correctif de sécurité en attente, décompte arrêté |
+| Serveur de courriel | Un compte n'a que le code e-mail comme 2e facteur, mais l'envoi n'est pas configuré | |
+
+La même liste à la demande, avec un code de sortie 1 s'il y a un défaut :
+
+```bash
+sudo /opt/bastion/verifier-bastion.sh
+```
+
+Si les sauvegardes sont ailleurs que dans `/var/backups/vigilium-quotidien`, l'indiquer à `bastion-verifs` par
+`systemctl edit` ([BASTION_SAUVEGARDES](../../CONFIGURATION.md#vérifications-bastion-verifs)). Ces contrôles
+disent que le bastion peut fonctionner. Ils ne remplacent ni une supervision extérieure, qui seule voit un serveur
+éteint, ni un audit de sécurité.
+
+## Services
+
+```bash
+systemctl status bastion-gateway bastion-portal
+systemctl list-timers 'bastion-*'
+```
+
+systemd redémarre un service qui s'arrête sur une erreur ou ne répond plus pendant 30 secondes. Il borne sa mémoire à 1 Gio
+pour la passerelle et 512 Mio pour le portail. Des redémarrages répétés sont donc à examiner, même si le portail répond :
+
+```bash
+journalctl -u bastion-gateway -u bastion-portal --since today
+```
+
+## Base et journal d'audit
+
+`audit-verify` relit toute la chaîne du journal, sans rien modifier. Un défaut se traite selon le
+[dépannage](../procedures/troubleshooting.md#le-journal-est-annoncé-modifié).
+
+## Espace disque
+
+La page **Supervision** montre l'espace occupé et libre. Pour en gagner : réduire `BASTION_REC_KEEP_DAYS`, ou
+agrandir le disque. Ne pas supprimer de fichiers à la main dans `recordings`.
+
+## Trouver la cause
+
+1. Lire la page **Mise à jour** : chaque défaut y est suivi de ce qu'il faut faire.
+2. Lire les [journaux du serveur](logs.md#consulter-les-journaux-du-serveur).
+3. Chercher le message dans le [dépannage](../procedures/troubleshooting.md).
+
+Avant de partager un extrait de journal, en retirer les noms, les adresses et les motifs de connexion.

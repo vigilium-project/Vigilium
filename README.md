@@ -25,8 +25,9 @@ matérielle **depuis leur navigateur**, sans jamais recevoir le mot de passe de 
 décide qui accède à quoi et quand, voit les sessions en cours et peut les couper. Un auditeur les relit.
 
 > [!IMPORTANT]
-> Projet en développement, fourni sans garantie. Un audit de sécurité indépendant est recommandé avant un
-> usage en production. Lire aussi les [limites connues](SECURITY.md#limites-connues).
+> Projet en développement, fourni sans garantie. **Aucun audit externe indépendant n'a été réalisé.**
+> [Contrôles de sécurité internes](docs/testing.md#contrôles-de-sécurité) réalisés. Version 0.x : à valider dans votre
+> environnement avant la production. Lire aussi les [limites connues](docs/architecture/security.md#6-limites-connues).
 
 ## Fonctionnalités
 
@@ -98,7 +99,9 @@ bash test/env.sh /tmp/vigilium-essai      # https://localhost:8443, Ctrl+C pour 
 | [Questions fréquentes](FAQ.md) | [Configuration](CONFIGURATION.md) | [Réseau et pare-feu](docs/architecture/network.md) |
 | [Journal des versions](CHANGELOG.md) | [Utilisateurs et rôles](docs/administration/users-and-roles.md) | [Modèle de sécurité](docs/architecture/security.md) |
 | [Politique de sécurité](SECURITY.md) | [Journaux](docs/administration/logs.md) | [Contribuer](CONTRIBUTING.md) |
-| | [Entretien](docs/administration/maintenance.md) | [Publier une version](docs/procedures/release.md), [régler le dépôt](docs/procedures/github.md) |
+| [Compatibilité](docs/compatibility.md) | [Entretien](docs/administration/maintenance.md) | [Tests](docs/testing.md) |
+| | [Surveillance](docs/administration/monitoring.md) | [Clés et secrets](docs/security/key-management.md) |
+| | | [Publier une version](docs/procedures/release.md), [régler le dépôt](docs/procedures/github.md) |
 
 Procédures : [sauvegarder](docs/procedures/backup.md), [restaurer](docs/procedures/restore.md),
 [mettre à jour ou revenir en arrière](docs/procedures/upgrade.md), [dépanner](docs/procedures/troubleshooting.md).

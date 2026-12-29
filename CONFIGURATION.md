@@ -43,7 +43,7 @@ portail.
 | `BASTION_WEBAUTHN_ORIGINS` | `https://` + `BASTION_HOST` | Origines acceptées, séparées par des virgules. À régler si le port n'est pas 443 |
 | `BASTION_ETAT` | `/var/lib/bastion/etat.json` | Version installée, écrite par la mise à jour |
 | `BASTION_MAJ_SYSTEME` | `/var/lib/bastion/maj-systeme.json` | Correctifs Ubuntu en attente, écrits par le minuteur |
-| `BASTION_VERIFS` | `/run/bastion-verifs/etat.json` | Résultat des [vérifications](docs/administration/maintenance.md#vérifications-automatiques) du serveur |
+| `BASTION_VERIFS` | `/run/bastion-verifs/etat.json` | Résultat des [vérifications](docs/administration/monitoring.md#vérifications-automatiques) du serveur |
 
 Changer `BASTION_WEBAUTHN_RPID` rend inutilisables les clés FIDO2 déjà inscrites. Si `BASTION_HOST` est une
 adresse IP, les clés FIDO2 sont désactivées : la norme exige un nom. Le TOTP continue de fonctionner.

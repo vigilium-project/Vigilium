@@ -50,7 +50,7 @@ La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne vo
 | secret illisible | Clé du coffre différente, ou fiche modifiée | Ressaisir le mot de passe ; si toutes les cibles sont touchées, contrôler la clé du coffre |
 | mot de passe refusé | Mot de passe changé sur la cible | Le mettre à jour sur la fiche |
 | clé d'hôte différente de la clé épinglée | Serveur réinstallé, **ou interception** | [Vérifier d'abord](../administration/maintenance.md#certificat-ou-clé-dune-cible) |
-| espace disque insuffisant pour l'enregistrement | Moins de 512 Mio libres | [Libérer de l'espace](../administration/maintenance.md#espace-disque) |
+| espace disque insuffisant pour l'enregistrement | Moins de 512 Mio libres | [Libérer de l'espace](../administration/monitoring.md#espace-disque) |
 
 ## Je vois la cible, mais rien ne répond à mes actions
 

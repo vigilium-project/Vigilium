@@ -7,6 +7,15 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.10.0 (en préparation)
+
+### Modifié
+
+- Documentation : nouvelles pages [clés et secrets](docs/security/key-management.md),
+  [surveillance](docs/administration/monitoring.md), [compatibilité](docs/compatibility.md) et [tests](docs/testing.md). Flux
+  internes et interdits ajoutés à la page réseau. Les limites connues sont dans le
+  [modèle de sécurité](docs/architecture/security.md#6-limites-connues) ; `SECURITY.md` ne garde que le signalement.
+
 ## v0.9.2 (2026-12-26)
 
 Correction des consoles web. La base, l'installation et le pare-feu ne changent pas.

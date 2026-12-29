@@ -1,0 +1,62 @@
+# Référentiel des tests
+
+Ce qui est testé, comment le rejouer, et ce que ces tests ne prouvent pas. Les résultats à jour sont ceux de la page
+[Actions](https://github.com/vigilium-project/vigilium/actions/workflows/controles.yml) du dépôt : aucun n'est recopié ici.
+
+> [!IMPORTANT]
+> Aucun audit externe indépendant n'a été réalisé. Des tests réussis montrent que le comportement prévu est respecté, pas
+> qu'il n'existe aucune faille.
+
+## Contrôles automatiques
+
+Rejoués sur chaque pull request, chaque fusion et chaque lundi. Une pull request ne fusionne que s'ils réussissent tous.
+
+| Contrôle | Ce qu'il vérifie | Rejouer |
+| --- | --- | --- |
+| Format, analyse et tests | Mise en forme, analyse statique, tests unitaires et d'intégration avec détection d'accès concurrents | [Commandes](../CONTRIBUTING.md#tester) |
+| Scripts et mise à jour | Scripts, documentation fidèle au code, mise à jour, refus et retour arrière, installation en collant les guides, archive reproductible | `bash deploy/scripts/test-maj.sh`, `bash outils/verifier-doc.sh` |
+| Failles connues et secrets | Failles publiées dans les dépendances appelées, secrets dans tout l'historique | govulncheck et gitleaks, voir `.github/workflows/controles.yml` |
+| Parcours complet dans un navigateur | Comptes, droits, sessions VNC et web, déblocage, relecture, journal | `bash test/lancer.sh` |
+
+## Contrôles de sécurité
+
+- **Contrôles internes** : analyse CodeQL, recherche de failles connues et de secrets, tests automatisés des refus (droits,
+  origine des requêtes, adresses interdites, empreinte modifiée, signature invalide).
+- **Entrées malformées** : trois tests de fuzzing sur le protocole VNC, ci-dessous.
+- **Non fait** : test d'intrusion externe. Il est exigé avant la `v1.0.0`.
+
+Un rapport d'audit brut n'est pas publié : il peut décrire une faille non corrigée. Les limites qui restent sont dans le
+[modèle de sécurité](architecture/security.md#6-limites-connues).
+
+## Vérifications à lancer à la main
+
+Avant une version, ou après un changement dans les protocoles :
+
+```bash
+# Entrées malformées ; idem FuzzFilter et FuzzRecevoirFichier
+go test ./internal/rfb -run '^$' -fuzz '^FuzzConnect$' -fuzztime=30s
+
+# Endurance, avec test/env.sh lancé dans <dossier>
+go run ./test/endurance -dossier <dossier> -duree 1m
+go run ./test/endurance -dossier <dossier> -pannes
+```
+
+| Test | Résultat attendu | Limite |
+| --- | --- | --- |
+| Fuzzing | Aucun plantage, aucune nouvelle entrée en échec | Durée courte ; ne couvre que le VNC |
+| Endurance (`-duree`) | Aucune erreur du serveur, aucune session restée ouverte en base | Le client compte des erreurs à la fermeture : elles sont normales |
+| Pannes (`-pannes`) | Reprise après l'arrêt d'un service, journal d'audit intact | Une seule machine, sans vraie coupure réseau |
+
+## Restauration, mise à jour et retour arrière
+
+| Test | Commande | Limite |
+| --- | --- | --- |
+| Une sauvegarde se restaure et son journal est intact | `deploy/scripts/test-restauration.sh` avec le chemin de la sauvegarde | Ne contrôle ni la clé du coffre ni les enregistrements : faire l'[essai complet](procedures/restore.md#essai-complet) |
+| Mise à jour, refus d'une version piégée, retour arrière | `bash deploy/scripts/test-maj.sh` | `systemctl` et `curl` sont simulés |
+| Guides d'installation et de mise à jour collés tels quels | `test/procedure.py`, **sur une machine jetable seulement** | GitHub est simulé ; la clé de signature est une clé d'essai |
+
+## Ce qui n'est pas couvert
+
+- Les équipements réels : voir la [compatibilité](compatibility.md).
+- La résistance à une saturation volontaire du réseau.
+- La configuration de chaque installation : pare-feu, segmentation, annuaire, messagerie.

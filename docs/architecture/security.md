@@ -1,7 +1,7 @@
 # Modèle de sécurité
 
-Ce que Vigilium protège, contre qui, et les règles que toute évolution du code doit respecter. Pour signaler
-une faille ou connaître les limites actuelles : [SECURITY.md](../../SECURITY.md).
+Ce que Vigilium protège, contre qui, les règles que toute évolution du code doit respecter, et les
+[limites connues](#6-limites-connues). Pour signaler une faille : [SECURITY.md](../../SECURITY.md).
 
 ## 1. Menaces prises en compte
 
@@ -27,7 +27,9 @@ pull request.
    viennent du compte de la cible ; pour un accès web sans compte, de `BASTION_RESEAUX`, dont l'absence vaut
    refus. La boucle locale et les adresses non « global unicast » restent bloquées dans tous les cas.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
-   d'hôte SSH : refus d'un équipement inconnu ou modifié. La vérification TLS ou SSH n'est jamais désactivée.
+   d'hôte SSH : refus d'un équipement modifié. En HTTPS, un équipement inconnu est refusé tant qu'un administrateur n'a
+   pas épinglé son certificat. En SSH, la première clé vue est épinglée ([limite connue](#6-limites-connues)). La
+   vérification TLS ou SSH n'est jamais désactivée.
 4. **Origine séparée pour les consoles web.** Elles sont servies sur `console.<hôte>`. Le portail refuse
    `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles : tout chemin y part
    vers l'équipement, sauf `/web/_ouvrir`, qui ouvre la console avec un passage à usage unique. Aucun cookie du
@@ -52,7 +54,7 @@ connexion et devant une action sensible ; le code e-mail ne vaut pour une action
 l'administrateur l'a autorisé pour ce compte. Un compte en e-mail seul ne peut pas s'inscrire un TOTP de
 lui-même : la passerelle le refuse (`totpBegin`), l'administrateur seul fixe les facteurs. Le facteur est
 toujours tranché côté passerelle (`facteurFrais`) ; le portail ne fait que proposer le choix. Voir les
-[limites connues](../../SECURITY.md#limites-connues) pour le cas du compte en e-mail seul et des écrans
+[limites connues](#6-limites-connues) pour le cas du compte en e-mail seul et des écrans
 VNC/SSH.
 
 ## 3. Chaîne de mise à jour
@@ -80,18 +82,9 @@ contrôle. Le guide et l'archive venant tous deux de GitHub, comparer l'empreint
 
 ## 4. Protection des secrets
 
-| Secret | Où | Protection |
-| --- | --- | --- |
-| Mots de passe des cibles | Base | XChaCha20-Poly1305, liés à la cible, à l'identifiant et aux réseaux : recopiés ou modifiés, ils deviennent illisibles |
-| Codes TOTP | Base | Même chiffrement, liés à l'utilisateur ; vérifiés par la passerelle |
-| Codes e-mail (2e facteur) | Base | Hachés, liés à l'utilisateur et à l'usage (connexion ou action sensible), à usage unique et expirants |
-| Mot de passe SMTP | Base | Scellé par le coffre (`vault.SMTPContext`), ouvert par la seule passerelle, jamais réaffiché |
-| Mots de passe des utilisateurs | Base | Argon2id, jamais relisibles |
-| Clé du coffre | `/etc/bastion/vault-key` | Lisible par root ; remise par systemd à la passerelle seule |
-| Clé privée TLS | `/etc/bastion/tls/key.pem` | Lisible par root ; remise par systemd au portail seul |
-| Clé de signature des versions | Hors du serveur et de GitHub | Phrase secrète, sur le poste de la personne qui publie |
-
-Un mot de passe de cible n'est jamais réaffiché ni envoyé au navigateur.
+Les secrets de la base sont chiffrés ou hachés. La clé qui les ouvre n'est remise qu'à la passerelle. Un mot de passe de
+cible n'est jamais réaffiché ni envoyé au navigateur. Emplacement, protection, sauvegarde, rotation et révocation de chaque
+clé : [gestion des clés et des secrets](../security/key-management.md).
 
 ## 5. Durcissement des services
 
@@ -102,3 +95,39 @@ passerelle aucun. Mesurer sur le serveur :
 ```bash
 systemd-analyze security bastion-gateway bastion-portal
 ```
+
+## 6. Limites connues
+
+Faits établis à la lecture du code, à prendre en compte avant de déployer.
+
+| Limite | Conséquence | En attendant |
+| --- | --- | --- |
+| **Consoles web** : l'écran n'est pas filmé, même en déblocage exceptionnel. Le journal garde un relevé des requêtes | On sait quelles pages et quelles actions ont été demandées, pas ce qui a été vu ou saisi | Se fier aussi au journal de l'équipement ; compte nominatif sur chaque équipement |
+| **Consoles web** : une page qui se rafraîchit seule compte comme une activité | La coupure après inactivité peut ne pas jouer | Durée maximale courte |
+| **Consoles web en lecture seule** : le tri se fait sur la méthode HTTP (GET et HEAD passent, le reste est refusé) | Une consultation GET qui modifie l'équipement reste possible sur un matériel qui s'y prête | Réserver la lecture seule à des équipements dont les GET ne changent rien ; sinon accorder « Clavier et souris » et s'en remettre au journal |
+| **Consoles web ouvertes en même temps** : toutes partagent l'adresse `console.<nom du bastion>` | Deux consoles ouvertes dans le même navigateur ne sont pas isolées l'une de l'autre. Le portail, lui, reste isolé | Une console à la fois ; fermer l'onglet d'un équipement avant d'en ouvrir un autre |
+| **Consoles web** : seuls les cookies posés par le serveur de l'équipement lui sont rendus | Un équipement dont la page crée elle-même son cookie de connexion ne garde pas la connexion | Administrer cet équipement autrement |
+| **VNC** : l'image et les frappes ne sont pas chiffrées entre le bastion et le poste, et l'identité du poste n'est pas vérifiée | Lecture ou usurpation possible par qui contrôle ce réseau | Réseau d'administration isolé |
+| **Web en HTTP** : même situation | Mot de passe de l'équipement lisible sur ce réseau | Préférer HTTPS |
+| **SSH** : la première clé d'hôte vue est acceptée | Interception possible lors de la toute première connexion | Comparer l'empreinte inscrite au journal avec celle du serveur |
+| **SSH** : identification par mot de passe seulement | Pas de clé SSH vers les cibles | Mot de passe long, propre à chaque cible |
+| Mots de passe des cibles : pas de changement périodique automatique ; à la demande pour SSH seulement, option désactivée par défaut | Rotation dépendante d'une procédure | Calendrier de changement |
+| **Rotation SSH** : le compte doit être root ou pouvoir lancer `chpasswd` par `sudo` | Qui a ce droit peut changer tout mot de passe de la cible, root compris | Ne l'accorder que si ce compte administre déjà la machine ; sinon, changer le mot de passe à la main |
+| **Deuxième facteur par e-mail** : un compte en e-mail seul s'authentifie par mot de passe et code reçu par e-mail | Une boîte e-mail compromise, avec le mot de passe, suffit à ouvrir une session : l'e-mail n'est pas un second facteur aussi fort que le TOTP | Réserver le TOTP, ou les deux facteurs, aux comptes d'administration ; soigner la sécurité de la messagerie |
+| **Second facteur par e-mail** : les écrans VNC et SSH exigeant un code à la connexion, et la validation d'un transfert de fichiers, restent au TOTP | Un compte en e-mail seul ne peut pas satisfaire ce MFA de connexion | Donner le TOTP (ou les deux facteurs) aux comptes qui ouvrent des sessions VNC/SSH exigeant un MFA |
+| Un attaquant **root** sur le serveur contrôle tout | Journal local falsifiable, secrets lisibles | Durcissement, collecteur distant |
+| Un seul serveur, sans bascule automatique | Panne du bastion : plus d'accès par lui | Accès de secours hors bastion, contrôlé et tracé |
+
+## 7. Bonnes pratiques de déploiement
+
+1. **Isoler** le bastion dans un réseau d'administration, sur un serveur qui ne fait rien d'autre.
+2. **Fermer les accès directs** aux cibles : leurs ports d'administration ne répondent qu'au bastion.
+3. **Garder la clé du coffre hors ligne**, séparée des sauvegardes.
+4. **Envoyer le journal** vers un autre serveur, avec d'autres administrateurs.
+5. **Séparer les rôles**, deux administrateurs complets au plus, une revue des droits par trimestre.
+6. **Donner au bastion des comptes réservés** sur les cibles, avec les seuls droits utiles.
+7. **Appliquer** les correctifs Ubuntu et les nouvelles versions, **sauvegarder** chaque jour, **essayer** la
+   restauration.
+
+La mise en œuvre est décrite dans [INSTALLATION.md](../../INSTALLATION.md) et
+[réseau et pare-feu](network.md).
