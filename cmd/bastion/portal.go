@@ -92,6 +92,7 @@ func runPortal(ctx context.Context) error {
 		return err
 	}
 	p.Version = version
+	p.FichierCap = capFichier() // même plafond que la passerelle, pour la seule route /fichier/envoi
 	// Le portail lit lui-même BASTION_ROTATION pour n'AFFICHER le formulaire de rotation que si la
 	// fonction est activée ; la passerelle garde le verrou qui fait foi.
 	p.Rotation = envBool("BASTION_ROTATION")

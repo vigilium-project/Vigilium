@@ -40,6 +40,7 @@ async function code(user) {
 const sansProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)));
 const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP *.console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
 const errors = [];
+let trames = []; // demandes RFB envoyées par la dernière session VNC ouverte
 async function person(name, pw, first) {
   const c = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.ECHELLE || 1), colorScheme: process.env.THEME || 'light' });
   const p = await c.newPage();
@@ -168,6 +169,8 @@ async function open(grantName) {
   const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: grantName }).locator('a').click()]);
   v.on('pageerror', e => errors.push(`vnc: ${e}`));
   v.on('console', m => { if (m.type() === 'error') errors.push(`vnc: ${m.text()}`); });
+  trames = [];
+  v.on('websocket', ws => ws.on('framesent', f => { if (Buffer.isBuffer(f.payload)) trames.push(f.payload); })); // demandes RFB du navigateur
   await v.waitForSelector('#form');
   if (await v.locator('#code').count()) await v.fill('#code', await code('alice'));
   // Le champ motif n'apparaît que si l'autorisation l'exige (sinon connexion directe).
@@ -178,12 +181,18 @@ async function open(grantName) {
 }
 const v = await open('Contrôle');
 ok('VNC affiché', await v.locator('#screen canvas').isVisible());
+// Rafraîchir demande une image complète : une demande RFB « type 3, non incrémentale » part du navigateur.
+const avantRafraichir = trames.length;
+await v.click('#refresh'); await sleep(400);
+ok('Rafraîchir demande une image complète', trames.slice(avantRafraichir).some(b => b[0] === 3 && b[1] === 0));
 await sleep(1500);
 await v.screenshot({ path: `${SHOTS}/vnc.png` });
 
 // Netteté : chaque point reçu est comparé à l'écran réel du poste.
 // Le pointeur est posé dans un coin de l'écran distant, quelle que soit l'échelle : laissé au
 // milieu, il figurerait dans l'image de référence et fausserait la comparaison.
+// L'affichage par défaut ajuste l'écran à la fenêtre : la correspondance point à point se mesure en pixels réels.
+await v.selectOption('#size', 'real'); await sleep(400);
 const cadre = await v.locator('#screen canvas').boundingBox();
 const bas = Math.min(cadre.y + cadre.height, await v.evaluate(() => innerHeight));
 await v.mouse.move(cadre.x + 5, bas - 5);
@@ -394,6 +403,12 @@ ok('compte désactivé : accès coupé aussitôt', await status(alice, '/access'
 cli('full-admin-revoke', 'chef');
 ok('administrateur complet retiré par la console', await status(chef, '/users') === 303);
 ok('aucune erreur dans les navigateurs', errors.length === 0, errors.join('\n'));
+// Session expirée (compte désactivé plus haut) : « Se connecter » sur la page VNC ramène à la connexion
+// au lieu de rester sur le message. Placé après le contrôle des erreurs : le 401 attendu est journalisé.
+await ro.fill('#code', await code('alice'));
+await ro.click('#start button');
+const ramene = await ro.waitForURL(/\/login/, { timeout: 10000 }).then(() => true, () => false);
+ok('session expirée : Se connecter ramène à la connexion', ramene, ro.url());
 await browser.close();
 console.log(`${count - failed} / ${count} contrôles réussis`);
 process.exit(failed ? 1 : 0);

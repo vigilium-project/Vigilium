@@ -1,2 +1,3 @@
 noVNC 1.7.0 (paquet npm @novnc/novnc), licence MPL-2.0.
 Seul core/rfb.js est modifié : qualité -1 (sans perte) et mode pixelPerfect. Les ajouts portent la mention « bastion ».
+bastion : méthode refresh() (image complète sur demande) et demande complète après chaque changement de taille ou d'écran dans _resize().
