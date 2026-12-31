@@ -17,8 +17,25 @@ body:
     id: partie
     attributes:
       label: Partie concernée
-      options: [Connexion au portail, Accès VNC, Accès SSH, Console web HTTPS, Administration et droits, Journal et enregistrements, Installation ou mise à jour, Autre]
+      options: [Connexion au portail, Accès VNC, Accès SSH, Console web HTTPS, Administration et droits, Transfert de fichiers, Journal et enregistrements, Page d'état, Installation ou mise à jour, Autre]
     validations: { required: true }
+  - type: input
+    id: systeme
+    attributes:
+      label: Système du serveur
+      placeholder: Ubuntu 24.04
+    validations: { required: true }
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation neuve ou mise à jour
+      options: [Installation neuve, Mise à jour, Je ne sais pas]
+    validations: { required: true }
+  - type: dropdown
+    id: cible
+    attributes:
+      label: Type de cible
+      options: [VNC, SSH, Console web HTTPS, Aucune ou sans objet]
   - type: textarea
     id: etapes
     attributes:
@@ -35,3 +52,10 @@ body:
       label: Journaux
       description: "`journalctl -t bastion`, après avoir masqué les adresses et les noms"
       render: text
+  - type: checkboxes
+    id: masque
+    attributes:
+      label: Données masquées
+      options:
+        - label: J'ai masqué les données (secrets, adresses, noms de serveur, de personne et d'entreprise), captures comprises.
+          required: true

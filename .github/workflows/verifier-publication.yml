@@ -1,0 +1,33 @@
+# Après publication, refait ce que fait un serveur avant d'installer : signature, puis empreinte, sur les
+# fichiers téléchargés sans jeton depuis la page de la version. Ne corrige rien : un échec veut dire
+# qu'aucun serveur n'acceptera cette version.
+name: Vérifier la publication
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version à vérifier (vide = la dernière publiée)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  signature:
+    name: Signature et empreinte de la version publiée
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # La liste des signataires et les fonctions de contrôle viennent de main, pas de l'étiquette vérifiée.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Télécharger et vérifier
+        env:
+          VERSION: ${{ github.event.release.tag_name || inputs.version }}
+          PUBLICATIONS: ${{ github.server_url }}/${{ github.repository }}/releases
+        run: bash outils/verifier-publication.sh "$VERSION"

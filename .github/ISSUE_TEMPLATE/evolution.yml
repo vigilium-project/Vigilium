@@ -8,6 +8,11 @@ body:
       label: Besoin
       description: Qui est gêné, dans quelle situation ? Décrire le problème avant la solution.
     validations: { required: true }
+  - type: dropdown
+    id: cible
+    attributes:
+      label: Type de cible concernée
+      options: [VNC, SSH, Console web HTTPS, Aucune ou sans objet]
   - type: textarea
     id: proposition
     attributes:
@@ -18,3 +23,10 @@ body:
       label: Effet sur la sécurité
       description: Nouveaux droits, nouveaux flux réseau, nouvelles données conservées ?
     validations: { required: true }
+  - type: checkboxes
+    id: masque
+    attributes:
+      label: Données masquées
+      options:
+        - label: J'ai masqué les données (secrets, adresses, noms de serveur, de personne et d'entreprise), captures comprises.
+          required: true
