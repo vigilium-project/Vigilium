@@ -51,7 +51,7 @@ Dans *Settings*, *General*, *Releases* : *Enable release immutability*, si l'opt
 | Chaque pull request, chaque fusion | Les cinq contrôles de `.github/workflows/controles.yml` |
 | Chaque lundi | Les mêmes, dont govulncheck : une faille peut être publiée sans que le code ait bougé |
 | Chaque semaine | Les liens externes de la documentation. Informatif : un site en panne ne bloque pas une fusion |
-| Chaque version publiée | *Vérifier la publication* : signature, empreintes et contenu de l'archive |
+| Chaque version publiée | *Vérifier la publication* : signature et empreinte de l'archive, comme le fait un serveur |
 | Chaque semaine | Dependabot propose les nouvelles versions des dépendances, une semaine au moins après leur sortie. Les correctifs de sécurité n'attendent pas |
 
 Une pull request de Dependabot se relit comme une autre. Rien n'est fusionné automatiquement.
