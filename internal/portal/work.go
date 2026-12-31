@@ -1,12 +1,15 @@
 package portal
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,11 +65,11 @@ func (p *Portal) dashboard(c *req) error {
 // sur favorites : c'est un marque-page PUREMENT VISUEL ET PERSONNEL qui n'accorde AUCUN droit.
 // La jointure ne filtre donc rien et n'élargit jamais les accès : access.Check reste la seule
 // porte. Paramètres numérotés (?1 = user_id) pour que mineOne puisse ajouter g.id/m.id en ?2/?3.
-const mine = `SELECT g.id AS grant_id,g.name AS grant_name,m.id AS machine_id,m.name AS machine,m.host AS host,m.auth AS auth,m.kind AS kind,m.ultravnc AS ultravnc,mg.name AS mgroup,
+const mine = `SELECT g.id AS grant_id,g.name AS grant_name,m.id AS machine_id,m.name AS machine,m.host AS host,m.auth AS auth,m.kind AS kind,m.ultravnc AS ultravnc,mg.id AS mgroup_id,mg.name AS mgroup,
  coalesce(a.name,'') AS account,g.features AS features,
  g.need_reason OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=m.id AND q.need_reason) AS need_reason,
  g.need_mfa OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=m.id AND q.need_mfa) AS need_mfa,
- g.max_min AS max_min,t.name AS timeframe,t.hours AS hours,
+ g.max_min AS max_min,g.record AS record,t.name AS timeframe,t.hours AS hours,
  (f.user_id IS NOT NULL) AS favorite,
  coalesce((SELECT max(b.expires) FROM breakglass b WHERE b.user_id=?1 AND b.grant_id=g.id AND b.machine_id=m.id AND b.expires>unixepoch()),0) AS debloque
 FROM grants g JOIN ugroup_members um ON um.group_id=g.ugroup_id AND um.user_id=?1
@@ -81,10 +84,10 @@ func (p *Portal) accessPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	q := c.r.URL.Query().Get("q")
+	f, groupes, protos := filtresAcces(c.r.URL.Query(), l)
 	out := []row{}
 	for _, r := range l {
-		if !strings.Contains(strings.ToLower(fmt.Sprint(r["machine"], " ", r["host"], " ", r["mgroup"])), strings.ToLower(q)) {
+		if !retenu(f, r) {
 			continue
 		}
 		// Hors plage, un déblocage exceptionnel est proposé si l'autorisation porte cette fonction. Une
@@ -94,6 +97,7 @@ func (p *Portal) accessPage(c *req) error {
 		r["exception"] = !plage && permis && r["debloque"].(int64) > 0
 		r["open"] = plage || r["exception"].(bool)
 		r["bg"] = !r["open"].(bool) && permis
+		r["proto"] = protocole(r["kind"].(string))
 		out = append(out, r)
 	}
 	// Ses consoles ouvertes comptent dans son plafond : elle les voit et les ferme ici.
@@ -101,7 +105,119 @@ func (p *Portal) accessPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	return c.render("access", "access", "Mes accès", "Vous voyez uniquement les cibles autorisées pour votre groupe.", map[string]any{"Rows": out, "Q": q, "Consoles": consoles})
+	return c.render("access", "access", "Mes accès", "Seuls les équipements autorisés pour vos groupes sont affichés.", map[string]any{
+		"Rows": out, "Total": len(l), "Filtre": f, "Filtres": len(f) > 0, "Favoris": puceAcces(f, "favoris", "1", "Favoris"),
+		"Groupes": groupes, "Protos": protos, "Conditions": conditions(out), "Consoles": consoles})
+}
+
+// puce est un choix de filtre. Son lien garde les autres filtres ; cliquer le choix en cours le retire.
+type puce struct {
+	Nom, URL string
+	Choisi   bool
+}
+
+func puceAcces(f url.Values, cle, valeur, nom string) puce {
+	u := maps.Clone(f)
+	choisi := f.Get(cle) == valeur
+	if choisi {
+		u.Del(cle)
+	} else {
+		u.Set(cle, valeur)
+	}
+	return puce{nom, strings.TrimSuffix("/access?"+u.Encode(), "?"), choisi}
+}
+
+// filtresAcces garde, de l'adresse, les seuls filtres qui ont un sens pour la liste l, déjà limitée aux
+// accès de la personne. Groupes et protocoles proposés viennent de cette liste : le nom ou l'existence
+// d'un groupe non autorisé ne se devine donc pas, une valeur inconnue étant ignorée comme les autres.
+func filtresAcces(v url.Values, l []row) (f url.Values, groupes, protos []puce) {
+	f = url.Values{}
+	if q := strings.TrimSpace(v.Get("q")); q != "" {
+		f.Set("q", q)
+	}
+	if v.Get("favoris") == "1" {
+		f.Set("favoris", "1")
+	}
+	noms, kinds := map[string]string{}, map[string]string{}
+	for _, r := range l {
+		noms[fmt.Sprint(r["mgroup_id"])] = r["mgroup"].(string)
+		kinds[r["kind"].(string)] = protocole(r["kind"].(string))
+	}
+	for cle, choix := range map[string]map[string]string{"groupe": noms, "proto": kinds} {
+		if x := v.Get(cle); choix[x] != "" {
+			f.Set(cle, x)
+		}
+	}
+	puces := func(cle string, choix map[string]string) (p []puce) {
+		for valeur, nom := range choix {
+			p = append(p, puceAcces(f, cle, valeur, nom))
+		}
+		slices.SortFunc(p, func(a, b puce) int {
+			return cmp.Or(strings.Compare(strings.ToLower(a.Nom), strings.ToLower(b.Nom)), strings.Compare(a.URL, b.URL))
+		})
+		return
+	}
+	return f, puces("groupe", noms), puces("proto", kinds)
+}
+
+// retenu dit si l'accès r passe tous les filtres.
+func retenu(f url.Values, r row) bool {
+	return (!f.Has("favoris") || r["favorite"] == int64(1)) &&
+		(!f.Has("groupe") || f.Get("groupe") == fmt.Sprint(r["mgroup_id"])) &&
+		(!f.Has("proto") || f.Get("proto") == r["kind"]) &&
+		strings.Contains(strings.ToLower(fmt.Sprint(r["machine"], " ", r["host"], " ", r["mgroup"])), strings.ToLower(f.Get("q")))
+}
+
+func protocole(kind string) string {
+	switch kind {
+	case "ssh":
+		return "SSH"
+	case "web":
+		return "Web"
+	}
+	return "VNC"
+}
+
+// conditions résume ce que la passerelle exige et garde pour les accès affichés, sans rien promettre de
+// plus : une condition qui ne vaut que pour certains le dit. Une session VNC ou SSH est enregistrée si
+// l'autorisation le demande, ou pendant un déblocage (access.Check) ; une console web ne l'est jamais, son
+// relevé au journal en tient lieu.
+func conditions(l []row) (out []string) {
+	n, total := map[string]int{}, map[string]int{"motif": len(l), "code": len(l)}
+	for _, r := range l {
+		k := protocole(r["kind"].(string))
+		total[k]++
+		if r["record"] == int64(1) || r["exception"] == true {
+			n[k]++
+		}
+		if r["need_reason"] == int64(1) {
+			n["motif"]++
+		}
+		if r["need_mfa"] == int64(1) {
+			n["code"]++
+		}
+	}
+	dire := func(cle, texte string) {
+		if n[cle] == 0 {
+			return
+		}
+		if n[cle] < total[cle] {
+			texte += fmt.Sprintf(" (%d accès sur %d)", n[cle], total[cle])
+		}
+		out = append(out, texte)
+	}
+	dire("motif", "Motif obligatoire")
+	dire("code", "Code redemandé à la connexion")
+	if n["SSH"] > 0 && n["SSH"] == total["SSH"] && n["VNC"] > 0 && n["VNC"] == total["VNC"] {
+		out = append(out, "Sessions SSH et VNC enregistrées")
+	} else {
+		dire("SSH", "Sessions SSH enregistrées")
+		dire("VNC", "Sessions VNC enregistrées")
+	}
+	if total["Web"] > 0 {
+		out = append(out, "Consoles web journalisées (sans vidéo)")
+	}
+	return
 }
 
 // favori bascule l'étoile « favori » de l'utilisateur courant sur un de ses accès (couple

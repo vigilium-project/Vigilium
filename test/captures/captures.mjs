@@ -129,7 +129,7 @@ await aller(alice, '/access');
 await photo(alice, 'mes-acces');
 async function ouvrir(cible, motif) {
   await aller(alice, '/access');
-  const [p] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: cible }).locator('a.btn, a[href]').last().click()]);
+  const [p] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: cible }).locator('a.btn, a[href]').last().click()]);
   await p.fill('[name=reason], #reason', motif);
   if (await p.locator('[name=code], #code').count()) await p.fill('[name=code], #code', await code('alice'));
   await p.locator('form button').last().click();

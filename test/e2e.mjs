@@ -160,7 +160,7 @@ ok('autorisation sensible', /enregistrée/.test(await grant('Sensible', ['Clavie
 
 // ---- Alice travaille
 const [alice, bob, carl] = await Promise.all(['alice', 'bob', 'carl'].map(n => person(n, PW[n], first[n])));
-ok('Alice ne voit que ses trois accès', await alice.locator('main tr').count() === 4);
+ok('Alice ne voit que ses trois accès', await alice.locator('main .acces').count() === 3);
 await alice.screenshot({ path: `${SHOTS}/mes-acces.png` });
 for (const u of ['/users', '/grants', '/targets', '/audit', '/roles', '/dashboard', '/sessions', '/replay?id=1', '/timeframes', '/grants/0', '/users/1'])
   ok(`Alice : ${u} interdit`, await status(alice, u) === 403);
@@ -173,7 +173,7 @@ ok('nom de serveur inconnu refusé', await status(alice, '/login', { headers: { 
 
 async function open(grantName) {
   await go(alice, '/access');
-  const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: grantName }).locator('a').click()]);
+  const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: grantName }).locator('a').click()]);
   v.on('pageerror', e => errors.push(`vnc: ${e}`));
   v.on('console', m => { if (m.type() === 'error') errors.push(`vnc: ${m.text()}`); });
   trames = [];
@@ -284,7 +284,7 @@ const message = async (p, re) => p.waitForFunction(r => new RegExp(r).test(docum
 const listeCible = p => p.locator('#ftcible li').allTextContents();
 async function explorateur(natif) {
   await go(alice, '/access');
-  const lien = await alice.locator('tr', { hasText: 'Fichiers' }).locator('a').getAttribute('href');
+  const lien = await alice.locator('.acces', { hasText: 'Fichiers' }).locator('a').getAttribute('href');
   const p = await alice.context().newPage();
   p.on('pageerror', e => errors.push(`fichiers: ${e}`));
   // Le choix d'un dossier passe par une fenêtre du système, qu'un essai ne peut pas piloter : le dossier
@@ -395,7 +395,7 @@ await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('
 ok('autorisation de console web', /enregistrée/.test(await grant('Équipements', ['Clavier et souris', 'Motif obligatoire', 'Redemander le TOTP'], {}, 'Consoles')));
 await go(alice, '/access');
 ok('étiquettes de protocole de taille normale', (await alice.locator('.tag').evaluateAll(l => l.map(e => e.offsetHeight))).every(h => h > 0 && h < 40));
-const [web] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'CONSOLE-01' }).locator('a').click()]);
+const [web] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: 'CONSOLE-01' }).locator('a').click()]);
 web.on('pageerror', e => errors.push(`console web: ${e}`));
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', '000000');
 await web.click('main form button');
@@ -463,7 +463,7 @@ await go(chef, '/targets');
 await chef.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click();
 await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
 await go(alice, '/access');
-const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click()]);
+const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: 'VOISIN-02' }).locator('a').click()]);
 await webB.fill('[name=reason]', 'Comparaison'); await webB.fill('[name=code]', await code('alice')); await webB.click('main form button');
 ok('seconde console ouverte à une autre adresse', await webB.getByText('Voisin prêt').waitFor({ timeout: 10000 }).then(() => true, () => false) && new URL(webB.url()).host !== new URL(web.url()).host, webB.url());
 await web.reload();
@@ -494,9 +494,9 @@ await go(chef, '/grants'); await chef.locator('tr', { hasText: 'Équipements' })
 await chef.locator('[name=timeframe]').selectOption({ label: 'Fermée' }); await chef.locator('[name=breakglass]').check();
 await chef.locator('main button', { hasText: 'Enregistrer' }).first().click(); await flash(chef);
 await go(alice, '/access');
-const acces = alice.locator('tr', { hasText: 'CONSOLE-01' });
+const acces = alice.locator('.acces', { hasText: 'CONSOLE-01' });
 ok('console web fermée hors plage, déblocage proposé', /Hors plage/.test(await acces.textContent()) && await acces.locator('a[href^="/console"], form[action^="/console"]').count() === 0);
-await acces.locator('a', { hasText: 'Débloquer' }).click();
+await acces.locator('a', { hasText: 'Déblocage exceptionnel' }).click();
 await alice.fill('[name=reason]', 'Astreinte'); await alice.fill('[name=code]', await code('alice')); await alice.click('main form button');
 ok('déblocage accordé', /Accès débloqué/.test(await flash(alice)), await flash(alice));
 await alice.screenshot({ path: `${SHOTS}/debloque.png` });

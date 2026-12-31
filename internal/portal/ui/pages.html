@@ -31,30 +31,30 @@
 
 {{define "chain"}}{{if .At.IsZero}}<b>Vérification</b><span>journal en cours de contrôle</span>{{else if .OK}}<b class="good">Journal intact</b><span>{{.Lines}} lignes, vérifiées à {{.At.Format "15:04"}}</span>{{else}}<b class="wrong">Journal modifié</b><span>contrôle à {{.At.Format "15:04"}}</span>{{end}}{{end}}
 
-{{define "login"}}{{template "head" "Connexion"}}<body>{{if .Fond}}<img class="fond" src="/fond-connexion" alt="" width="1920" height="1080"><div class="voile" aria-hidden="true"></div>{{end}}<div class="gate{{if .Fond}} avecfond{{end}}"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/login"><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
+{{define "login"}}{{template "head" "Connexion"}}<body>{{if .Fond}}<img class="fond" src="/fond-connexion" alt="" width="1920" height="1080"><div class="voile" aria-hidden="true"></div>{{end}}<div class="gate{{if .Fond}} avecfond{{end}}"><form class="panel" method="post" action="/login"><img class="brandmark" src="/static/logo.svg" alt=""><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
 <label class="t" for="n">Identifiant</label><input id="n" type="text" name="name" autocomplete="username" autocapitalize="none" maxlength="64" required autofocus>
 <label class="t" for="p">Mot de passe</label><input id="p" type="password" name="password" autocomplete="current-password" required>
-<button class="btn">Continuer</button></form></div></body></html>{{end}}
+<button class="btn">{{icone "log-in"}}Continuer</button></form></div></body></html>{{end}}
 
-{{define "totp"}}{{template "head" "Code TOTP"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/totp"><h1>Code à 6 chiffres</h1>
-{{if .QR}}<p class="note">Scannez ce code avec votre application TOTP, puis saisissez le code affiché.</p><img class="qr" src="{{.QR}}" alt="QR code d'inscription TOTP"><p class="note">Saisie manuelle : <span class="mono" id="secret">{{.Secret}}</span></p>{{else}}<p class="note">Ouvrez votre application TOTP.</p>{{end}}
+{{define "totp"}}{{template "head" "Code TOTP"}}<body><div class="gate"><form class="panel" method="post" action="/totp"><img class="brandmark" src="/static/logo.svg" alt=""><h1>Code à 6 chiffres</h1>
+{{if .QR}}<p class="note">Scannez ce code avec votre application TOTP, puis saisissez le code affiché.</p><img class="qr" src="{{.QR}}" alt="QR code d'inscription TOTP"><p class="note secret">Saisie manuelle : <span class="mono" id="secret">{{.Secret}}</span></p>{{else}}<p class="note">Ouvrez votre application TOTP.</p>{{end}}
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
 <label class="t" for="c">Code</label><input id="c" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus>
-<button class="btn">Valider</button>{{if and .Enroll (not .QR)}}<p class="note"><a href="/totp">Afficher un nouveau QR code</a></p>{{end}}{{if .Cle}}<p class="note">ou</p><button type="button" class="btn s" id="wa-mfa" hidden>Utiliser ma clé de sécurité</button>{{end}}{{if .Courriel}}<p class="note"><a href="/mfa/email">Recevoir un code par e-mail à la place</a></p>{{end}}</form>{{if .Cle}}<div id="wa-err" class="flash bad" role="alert" hidden></div><script src="/static/webauthn.js" defer></script>{{end}}</div></body></html>{{end}}
+<button class="btn">{{icone "check"}}Valider</button>{{if and .Enroll (not .QR)}}<p class="note"><a href="/totp">Afficher un nouveau QR code</a></p>{{end}}{{if .Cle}}<p class="note ou">ou</p><button type="button" class="btn s" id="wa-mfa" hidden>{{icone "key-round"}}Utiliser ma clé de sécurité</button>{{end}}{{if .Courriel}}<p class="note"><a href="/mfa/email">Recevoir un code par e-mail à la place</a></p>{{end}}</form>{{if .Cle}}<div id="wa-err" class="flash bad" role="alert" hidden></div><script src="/static/webauthn.js" defer></script>{{end}}</div></body></html>{{end}}
 
-{{define "mfacourriel"}}{{template "head" "Code par e-mail"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><div class="panel"><h1>Code par e-mail</h1>
+{{define "mfacourriel"}}{{template "head" "Code par e-mail"}}<body><div class="gate"><div class="panel"><img class="brandmark" src="/static/logo.svg" alt=""><h1>Code par e-mail</h1>
 <p class="note">Un code à usage unique vous est envoyé par e-mail. Il est valable quelques minutes et ne sert qu'une fois.</p>
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
 {{if .Sent}}<p class="note">Code envoyé à votre adresse. Saisissez-le ci-dessous.</p>{{end}}
-<form method="post" action="/mfa/email/send"><button class="btn s">{{if .Sent}}Renvoyer un code{{else}}Envoyer le code{{end}}</button></form>
+<form method="post" action="/mfa/email/send"><button class="btn s">{{icone "mail"}}{{if .Sent}}Renvoyer un code{{else}}Envoyer le code{{end}}</button></form>
 <form method="post" action="/mfa/email/verify"><label class="t" for="c">Code</label><input id="c" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required{{if .Sent}} autofocus{{end}}>
-<button class="btn">Valider</button></form>{{if .Totp}}<p class="note"><a href="/totp">Utiliser le TOTP à la place</a></p>{{end}}</div></div></body></html>{{end}}
+<button class="btn">{{icone "check"}}Valider</button></form>{{if .Totp}}<p class="note"><a href="/totp">Utiliser le TOTP à la place</a></p>{{end}}</div></div></body></html>{{end}}
 
 {{/* frais : choix et saisie du facteur frais avant une action sensible. .TOTP et .Email disent quels
 facteurs le compte peut présenter. S'insère dans un formulaire d'action sensible (champ « code », et
 « facteur » quand un choix est possible). */}}
-{{define "frais"}}{{if .Email}}<div data-frais>{{if .TOTP}}<p class="t">Valider par</p><label class="chk"><input type="radio" name="facteur" value="totp" checked><span>Code TOTP</span></label><label class="chk"><input type="radio" name="facteur" value="email"><span>Code reçu par e-mail</span></label>{{else}}<input type="hidden" name="facteur" value="email"><p class="t">Validation par code reçu par e-mail</p>{{end}}<p data-frais-send-wrap{{if .TOTP}} hidden{{end}}><button type="button" class="btn s" data-frais-send>Envoyer un code par e-mail</button> <span class="note" data-frais-sent hidden>Code envoyé à votre adresse.</span></p><label><span class="t">Code</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label><div data-frais-err class="flash bad" role="alert" hidden></div></div><script src="/static/frais.js" defer></script>{{else}}<input type="hidden" name="facteur" value="totp"><label><span class="t">Code TOTP</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>{{end}}{{end}}
+{{define "frais"}}{{if .Email}}<div data-frais>{{if .TOTP}}<p class="t">Valider par</p><div class="choix"><label class="chk"><input type="radio" name="facteur" value="totp" checked><span>Code TOTP</span></label><label class="chk"><input type="radio" name="facteur" value="email"><span>Code reçu par e-mail</span></label></div>{{else}}<input type="hidden" name="facteur" value="email"><p class="t">Validation par code reçu par e-mail</p>{{end}}<p data-frais-send-wrap{{if .TOTP}} hidden{{end}}><button type="button" class="btn s" data-frais-send>{{icone "mail"}}Envoyer un code par e-mail</button> <span class="note" data-frais-sent hidden>Code envoyé à votre adresse.</span></p><label><span class="t">Code</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label><div data-frais-err class="flash bad" role="alert" hidden></div></div><script src="/static/frais.js" defer></script>{{else}}<input type="hidden" name="facteur" value="totp"><label><span class="t">Code TOTP</span><input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>{{end}}{{end}}
 
 {{define "smtp"}}{{template "top" .}}{{$s := .D.S}}
 <form class="panel narrow" method="post"><h2>Serveur d'envoi (SMTP)</h2>
@@ -92,22 +92,22 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{else}}<p>Une adresse par équipement, <span class="mono">cN.{{.D.Consoles}}</span> : plusieurs consoles peuvent rester ouvertes à la fois, sans rien partager.</p>{{end}}</div>
 {{template "end"}}{{end}}
 
-{{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="{{.Action}}"><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>
+{{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><form class="panel" method="post" action="{{.Action}}"><img class="brandmark" src="/static/logo.svg" alt=""><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
 {{if not .First}}<label class="t" for="o">Mot de passe actuel</label><input id="o" type="password" name="old" autocomplete="current-password" required>{{end}}
 <label class="t" for="w">Nouveau mot de passe</label><input id="w" type="password" name="new" autocomplete="new-password" minlength="14" required>
 <label class="t" for="a">Confirmation</label><input id="a" type="password" name="again" autocomplete="new-password" minlength="14" required>
-<button class="btn">Enregistrer</button>{{if not .First}}<p class="note"><a href="/">Retour</a></p>{{end}}</form></div></body></html>{{end}}
+<button class="btn">{{icone "check"}}Enregistrer</button>{{if not .First}}<p class="note"><a href="/">Retour</a></p>{{end}}</form></div></body></html>{{end}}
 
 {{define "profil"}}{{template "top" .}}
-<div class="panel"><h2>Mes clés de sécurité</h2>
+<div class="panel cles"><h2 class="titre">{{icone "fingerprint"}}Mes clés de sécurité</h2>
 <p class="note">Une clé FIDO2 (YubiKey, clé Titan, authentificateur matériel…) sert de second facteur fort, à la place du code TOTP lors de la connexion. Le code TOTP reste disponible en secours.</p>
 {{if .D.Cles}}<table><tr><th>Nom</th><th>Enrôlée le</th><th></th></tr>
-{{range .D.Cles}}<tr><td>{{.name}}</td><td class="nw">{{when .created}}</td><td class="r"><form method="post" action="/profil/webauthn/suppr" data-confirm="Retirer cette clé ? Vous ne pourrez plus l'utiliser pour vous connecter."><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Retirer</button></form></td></tr>{{end}}</table>
+{{range .D.Cles}}<tr><td><b>{{.name}}</b></td><td class="nw">{{when .created}}</td><td class="r"><form method="post" action="/profil/webauthn/suppr" data-confirm="Retirer cette clé ? Vous ne pourrez plus l'utiliser pour vous connecter."><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Retirer</button></form></td></tr>{{end}}</table>
 {{else}}<p class="note">Aucune clé enrôlée. Le code TOTP reste votre second facteur.</p>{{end}}</div>
-{{if .D.Actif}}<div class="panel"><h2>Ajouter une clé</h2><p class="note">Donnez un nom pour reconnaître la clé, puis suivez l'invite du navigateur (code PIN ou empreinte de la clé).</p>
+{{if .D.Actif}}<div class="panel narrow"><h2 class="titre">{{icone "key-round"}}Ajouter une clé</h2><p class="note">Donnez un nom pour reconnaître la clé, puis suivez l'invite du navigateur (code PIN ou empreinte de la clé).</p>
 <label class="t" for="wa-nom">Nom de la clé</label><input id="wa-nom" type="text" maxlength="64" placeholder="Ma YubiKey" autocomplete="off">
-<div class="actions"><button type="button" class="btn" id="wa-add">Ajouter une clé</button></div>
+<div class="actions"><button type="button" class="btn" id="wa-add">{{icone "key-round"}}Ajouter une clé</button></div>
 <div id="wa-err" class="flash bad" role="alert" hidden></div></div>
 {{else}}<div class="panel"><p class="note">La connexion par clé n'est pas configurée sur ce bastion.</p></div>{{end}}
 <script src="/static/webauthn.js" defer></script>
@@ -123,86 +123,97 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec") (eq . "acces.refuse")}}bad{{else if eq . "connexion.administrateur_complet"}}warn{{end}}">{{.}}</span>{{end}}
 
 {{define "access"}}{{template "top" .}}
-<form class="filter" method="get"><input type="search" name="q" value="{{.D.Q}}" placeholder="Nom, adresse ou groupe" aria-label="Rechercher une cible"><button class="btn s">Rechercher</button></form>
-{{if .D.Consoles}}<div class="panel" id="consoles"><h2>Vos consoles web ouvertes</h2><table>{{range .D.Consoles}}<tr><td>{{.machine_name}}<small>ouverte le {{when .started}}</small></td><td class="r"><form method="post" action="/console/fermer"><input type="hidden" name="id" value="{{.id}}"><button class="btn s sm">Fermer</button></form></td></tr>{{end}}</table></div>{{end}}
-<div class="panel">{{if .D.Rows}}<table><tr><th></th><th>Cible</th><th>Ce que vous pouvez faire</th><th>Disponible</th><th></th></tr>
-{{range .D.Rows}}<tr><td class="r"><form method="post" action="/favori"><input type="hidden" name="grant" value="{{.grant_id}}"><input type="hidden" name="machine" value="{{.machine_id}}"><button class="btn s sm" title="{{if .favorite}}Retirer des favoris{{else}}Ajouter aux favoris{{end}}" aria-pressed="{{if .favorite}}true{{else}}false{{end}}">{{if .favorite}}★{{else}}☆{{end}}</button></form></td><td>{{.machine}}<small>{{.mgroup}}, {{.host}}</small></td><td><span class="tag p-{{.kind}}">{{if eq .kind "ssh"}}SSH{{else if eq .kind "web"}}Web{{else}}VNC{{end}}</span> {{range features .features}}<span class="tag acc">{{.}}</span> {{end}}<small>{{.grant_name}}</small></td>
-<td>{{if not .open}}<span class="tag bad">Hors plage horaire</span>{{else if .exception}}<span class="tag warn">Débloqué jusqu'au {{when .debloque}}</span>{{else}}<span class="tag ok">Maintenant</span>{{end}}<small>{{.timeframe}}{{if .need_mfa}}, TOTP redemandé{{end}}</small></td>
-<td class="r">{{if .open}}{{if eq .kind "ssh"}}<a class="btn" href="/ssh?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Terminal SSH</a>{{else if eq .kind "web"}}{{if or .need_reason .need_mfa}}<a class="btn" href="/console?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Console web</a>{{else}}<form method="post" action="/console?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener"><input type="hidden" name="grant" value="{{.grant_id}}"><input type="hidden" name="machine" value="{{.machine_id}}"><button class="btn">Console web</button></form>{{end}}{{else}}<a class="btn" href="/vnc?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener">Se connecter</a>{{end}}{{else if .bg}}<a class="btn s" href="/breakglass?grant={{.grant_id}}&amp;machine={{.machine_id}}">Débloquer exceptionnellement</a>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune cible. Vos accès dépendent des autorisations données à vos groupes.</p>{{end}}</div>
+<form class="filter" method="get" role="search"><input type="search" name="q" value="{{.D.Filtre.Get "q"}}" placeholder="Nom, adresse ou groupe" aria-label="Rechercher un équipement">{{range $k, $v := .D.Filtre}}{{if ne $k "q"}}<input type="hidden" name="{{$k}}" value="{{index $v 0}}">{{end}}{{end}}<button class="btn s">{{icone "search"}}Rechercher</button></form>
+<div class="filtres"><div class="puces" role="group" aria-label="Favoris et groupes"><a href="/access"{{if not .D.Filtres}} aria-current="true"{{end}}>Tous ({{.D.Total}})</a>{{template "puce" .D.Favoris}}{{range .D.Groupes}}{{template "puce" .}}{{end}}</div>
+<div class="puces" role="group" aria-label="Protocoles">{{range .D.Protos}}{{template "puce" .}}{{end}}</div></div>
+{{if .D.Consoles}}<div class="panel" id="consoles"><h2 class="titre">{{icone "globe"}}Vos consoles web ouvertes</h2><table>{{range .D.Consoles}}<tr><td>{{.machine_name}}<small>ouverte le {{when .started}}</small></td><td class="r"><form method="post" action="/console/fermer"><input type="hidden" name="id" value="{{.id}}"><button class="btn s sm">Fermer</button></form></td></tr>{{end}}</table></div>{{end}}
+{{if .D.Filtres}}<p class="note compte-acces">{{len .D.Rows}} accès affiché{{if gt (len .D.Rows) 1}}s{{end}} sur {{.D.Total}}. <a href="/access">Retirer les filtres</a></p>{{end}}
+{{if .D.Rows}}<div class="cartes">{{range .D.Rows}}<article class="panel acces"><div class="tete"><span class="ico">{{if eq .kind "ssh"}}{{icone "terminal"}}{{else if eq .kind "web"}}{{icone "globe"}}{{else}}{{icone "monitor"}}{{end}}</span><div><h2>{{.machine}}</h2><p class="note">{{.mgroup}} · {{.host}}</p></div>
+<form method="post" action="/favori"><input type="hidden" name="grant" value="{{.grant_id}}"><input type="hidden" name="machine" value="{{.machine_id}}"><button class="etoile" title="{{if .favorite}}Retirer des favoris{{else}}Ajouter aux favoris{{end}}" aria-label="Favori : {{.machine}}, {{.grant_name}}" aria-pressed="{{if .favorite}}true{{else}}false{{end}}">{{icone "star"}}</button></form></div>
+<p><span class="tag p-{{.kind}}">{{.proto}}</span>{{if not .open}}<span class="tag bad">Hors plage</span>{{else if .exception}}<span class="tag warn">Débloqué jusqu'au {{when .debloque}}</span>{{else}}<span class="tag ok">Disponible</span>{{end}}{{if .need_reason}}<span class="tag">Motif requis</span>{{end}}{{if .need_mfa}}<span class="tag">Code redemandé</span>{{end}}</p>
+<p class="note ligne">{{icone "clock"}}<span>Plage : {{.timeframe}}</span></p>
+<p class="note ligne">{{icone "shield-check"}}<span>{{.grant_name}} : {{range $i, $x := features .features}}{{if $i}}, {{end}}{{$x}}{{end}}</span></p>
+<div class="bas">{{if .open}}{{if eq .kind "ssh"}}<a class="btn" href="/ssh?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener" aria-label="Se connecter à {{.machine}} en SSH, {{.grant_name}}">{{icone "link"}}Se connecter</a>{{else if eq .kind "web"}}{{if or .need_reason .need_mfa}}<a class="btn" href="/console?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener" aria-label="Se connecter à la console web de {{.machine}}, {{.grant_name}}">{{icone "link"}}Se connecter</a>{{else}}<form method="post" action="/console?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener"><input type="hidden" name="grant" value="{{.grant_id}}"><input type="hidden" name="machine" value="{{.machine_id}}"><button class="btn" aria-label="Se connecter à la console web de {{.machine}}, {{.grant_name}}">{{icone "link"}}Se connecter</button></form>{{end}}{{else}}<a class="btn" href="/vnc?grant={{.grant_id}}&amp;machine={{.machine_id}}" target="_blank" rel="noopener" aria-label="Se connecter à {{.machine}} en VNC, {{.grant_name}}">{{icone "link"}}Se connecter</a>{{end}}{{else if .bg}}<a class="btn s" href="/breakglass?grant={{.grant_id}}&amp;machine={{.machine_id}}" aria-label="Déblocage exceptionnel de {{.machine}}, {{.grant_name}}">{{icone "lock"}}Déblocage exceptionnel</a>{{else}}<span class="note">Accès fermé hors de la plage.</span>{{end}}</div></article>
+{{end}}{{if .D.Conditions}}<section class="panel conditions"><h2>Conditions appliquées</h2><ul>{{range .D.Conditions}}<li>{{icone "check"}}<span>{{.}}</span></li>{{end}}</ul></section>{{end}}</div>
+{{else if .D.Filtres}}<div class="panel"><p class="note">Aucun de vos accès ne correspond à ces filtres.</p></div>
+{{else}}<div class="panel"><p class="note">Aucun équipement. Vos accès dépendent des autorisations données à vos groupes.</p></div>{{end}}
 {{template "end"}}{{end}}
 
+{{define "puce"}}<a href="{{.URL}}"{{if .Choisi}} aria-current="true" title="Retirer ce filtre"{{end}}>{{.Nom}}</a>{{end}}
+
 {{define "breakglass"}}{{template "top" .}}{{$r := .D.R}}
-<div class="panel narrow"><h2>Déblocage exceptionnel hors plage horaire</h2>
-<p class="flash bad">Cette action lève <b>uniquement la plage horaire</b> pour <b>{{$r.machine}}</b> (autorisation « {{$r.grant_name}} »), pendant {{.D.Min}} minutes. {{if eq $r.kind "web"}}Une console web n'est pas filmée : <b>chaque page et chaque action</b> seront inscrites au journal, comme le déblocage.{{else}}La session sera <b>enregistrée</b> et le déblocage est <b>journalisé</b>.{{end}}</p>
+<div class="panel narrow"><h2 class="titre">{{icone "lock"}}{{$r.machine}}</h2>
+<div class="avis">{{icone "triangle-alert"}}<p>Cette action lève <b>uniquement la plage horaire</b> pour <b>{{$r.machine}}</b> (autorisation « {{$r.grant_name}} »), pendant {{.D.Min}} minutes. {{if eq $r.kind "web"}}Une console web n'est pas filmée : <b>chaque page et chaque action</b> seront inscrites au journal, comme le déblocage.{{else}}La session sera <b>enregistrée</b> et le déblocage est <b>journalisé</b>.{{end}}</p></div>
 <form method="post"><input type="hidden" name="grant" value="{{$r.grant_id}}"><input type="hidden" name="machine" value="{{$r.machine_id}}">
 <label class="t" for="bgr">Motif (obligatoire)</label><input id="bgr" type="text" name="reason" maxlength="300" required autocomplete="off" placeholder="Pourquoi cet accès hors plage horaire ?">
 <p class="t">Facteur à renouveler maintenant</p>{{template "frais" .D.Frais}}
-<div class="actions"><button class="btn">Débloquer pour {{.D.Min}} minutes</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
+<div class="actions"><button class="btn">{{icone "lock"}}Débloquer pour {{.D.Min}} minutes</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
 {{template "end"}}{{end}}
 
 {{define "console"}}{{template "top" .}}{{$r := .D.R}}
-<div class="panel narrow"><h2>{{$r.machine}}</h2><p>Autorisation « {{$r.grant_name}} », {{$r.max_min}} minutes au plus. Une console web n'est pas filmée : chaque page et chaque action sont inscrites au journal.</p>
+<div class="panel narrow"><h2 class="titre">{{icone "globe"}}{{$r.machine}}</h2><p class="note">Autorisation « {{$r.grant_name}} », {{$r.max_min}} minutes au plus.</p>
+<div class="avis info">{{icone "scroll-text"}}<p>Une console web n'est pas filmée : chaque page et chaque action sont inscrites au journal.</p></div>
 <form method="post"><input type="hidden" name="grant" value="{{$r.grant_id}}"><input type="hidden" name="machine" value="{{$r.machine_id}}">
 {{if $r.need_reason}}<label class="t" for="cr">Motif</label><input id="cr" type="text" name="reason" maxlength="150" required autocomplete="off">{{end}}
 {{if $r.need_mfa}}{{template "frais" .D.Frais}}{{end}}
-<div class="actions"><button class="btn">Ouvrir la console</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
+<div class="actions"><button class="btn">{{icone "link"}}Ouvrir la console</button> <a class="btn s" href="/access">Annuler</a></div></form></div>
 {{template "end"}}{{end}}
 
 {{define "consoleprete"}}{{template "top" .}}
-<div class="panel narrow"><h2>{{.D.R.machine}}</h2><p>La console s'ouvre. Si rien ne se passe, <a href="{{.D.URL}}" rel="noreferrer">ouvrir la console</a> dans les 30 secondes.</p></div>
+<div class="panel narrow"><h2 class="titre">{{icone "globe"}}{{.D.R.machine}}</h2><p>La console s'ouvre. Si rien ne se passe, <a href="{{.D.URL}}" rel="noreferrer">ouvrir la console</a> dans les 30 secondes.</p></div>
 {{template "end"}}{{end}}
 
 {{define "vnc"}}{{template "head" .R.machine}}<body class="vnc" data-replay="{{if .Replay}}{{.Replay}}{{end}}" data-input="{{if and (not .Replay) (has .R.features 1)}}1{{end}}"{{if and (not .Replay) (not .R.need_reason) (not .R.need_mfa)}} data-direct="1"{{end}}>
-<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b>{{if .Replay}}<span class="tag warn">Relecture de la session n° {{.Replay}}</span>{{end}}<span class="soft" id="status" role="status"></span></div>
+<div class="bar"><div class="barinfo"><b>{{icone "monitor"}}{{.R.machine}}</b>{{if .Replay}}<span class="tag warn">Relecture de la session n° {{.Replay}}</span>{{end}}<span class="soft" id="status" role="status"></span></div>
 <div id="tools" hidden>{{if not .Replay}}<select id="quality" aria-label="Qualité d'image"><option value="-1">Image sans perte</option><option value="8">Image équilibrée</option><option value="4">Image rapide</option></select>{{end}}
 <select id="size" aria-label="Taille d'affichage"><option value="real">Pixels réels</option><option value="fit" selected>Ajuster à la fenêtre</option></select>
-{{if not .Replay}}<button class="btn s sm" id="refresh" title="Redemander une image complète du poste">Rafraîchir</button>{{if has .R.features 2}}<button class="btn s sm" id="cad">Ctrl+Alt+Suppr</button>{{end}}{{if has .R.features 64}}<button class="btn s sm" id="clipbtn">Presse-papiers</button>{{end}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 128}}<button class="btn s sm" id="blockinput" aria-pressed="false">Bloquer le poste</button>{{end}}{{if has .R.features 4}}<select id="monitor" aria-label="Écran du poste"><option value="0">Écran principal</option><option value="1">Écran n° 1</option><option value="2">Écran n° 2</option></select>{{end}}{{if has .R.features 8}}<button class="btn s sm" id="chatbtn">Chat</button>{{end}}{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn">Fichiers</button>{{end}}{{end}}{{end}}
-<button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+{{if not .Replay}}<button class="btn s sm" id="refresh" title="Redemander une image complète du poste">{{icone "refresh-cw"}}Rafraîchir</button>{{if has .R.features 2}}<button class="btn s sm" id="cad">Ctrl+Alt+Suppr</button>{{end}}{{if has .R.features 64}}<button class="btn s sm" id="clipbtn">{{icone "clipboard"}}Presse-papiers</button>{{end}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 128}}<button class="btn s sm" id="blockinput" aria-pressed="false">Bloquer le poste</button>{{end}}{{if has .R.features 4}}<select id="monitor" aria-label="Écran du poste"><option value="0">Écran principal</option><option value="1">Écran n° 1</option><option value="2">Écran n° 2</option></select>{{end}}{{if has .R.features 8}}<button class="btn s sm" id="chatbtn">{{icone "message-square"}}Chat</button>{{end}}{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn">{{icone "folder"}}Fichiers</button>{{end}}{{end}}{{end}}
+<button class="btn s sm" id="full">{{icone "maximize"}}Plein écran</button><button class="btn d sm" id="end">{{icone "power"}}Terminer</button></div><span class="grow"></span></div>
 {{if not .Replay}}{{if has .R.features 64}}<div class="panel ov" id="clip" hidden><div class="ovtete"><h2>Presse-papiers</h2><button class="btn s sm" data-ferme="clip">Fermer</button></div><label class="t" for="cliptext">Texte copié sur le poste, ou à y envoyer</label><textarea id="cliptext"></textarea><div class="actions"><button class="btn sm" id="clipsend">Envoyer au poste</button></div></div>{{end}}{{end}}
 {{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 8}}<div class="panel ov" id="chat" hidden><div class="ovtete"><h2>Chat avec le poste</h2><button class="btn s sm" data-ferme="chat">Fermer</button></div><div id="chatlog" class="chatlog" aria-live="polite"></div><div class="chatrow"><input id="chattext" type="text" maxlength="4096" aria-label="Message au poste"><button class="btn sm" id="chatsend">Envoyer</button></div></div>{{end}}{{end}}{{end}}
 {{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{template "explorateur" .R}}{{end}}{{end}}
 <div id="screen" hidden></div>
 <div class="panel" id="start"><h1>{{if .Replay}}Relire la session{{else}}Se connecter{{end}}</h1><div class="flash bad" id="msg" role="alert" hidden></div>
 <form id="form">{{if .Replay}}<p>{{.R.user_name}}, le {{when .R.started}}. Cette relecture est inscrite au journal.</p><label class="t" for="speed">Vitesse</label><select id="speed"><option>1</option><option>2</option><option>4</option><option>8</option></select>
-{{else}}<p>Autorisation « {{.R.grant_name}} », {{.R.max_min}} minutes au plus.</p>{{if not .Replay}}<p class="soft">Droits : {{range features .R.features}}{{.}} ; {{else}}aucun{{end}}</p>{{end}}<input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
+{{else}}<p>Autorisation « {{.R.grant_name}} », {{.R.max_min}} minutes au plus.</p>{{if not .Replay}}<p class="note">Droits : {{range $i, $x := features .R.features}}{{if $i}}, {{end}}{{$x}}{{else}}aucun{{end}}</p>{{end}}<input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
 {{if .R.need_reason}}<label class="t" for="reason">Motif</label><input id="reason" type="text" name="reason" maxlength="150" required>{{end}}
 {{if .R.need_mfa}}<label class="t" for="code">Code TOTP</label><input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>{{end}}{{end}}
-<div class="actions"><button class="btn" disabled>{{if .Replay}}Lire{{else}}Se connecter{{end}}</button></div></form></div>
+<div class="actions"><button class="btn" disabled>{{if .Replay}}{{icone "play"}}Lire{{else}}{{icone "link"}}Se connecter{{end}}</button></div></form></div>
 <script type="module" src="/static/viewer.js"></script></body></html>{{end}}
 
 {{define "explorateur"}}{{if or (has .features 16) (has .features 32)}}<div class="panel ov explo" id="files" hidden><div class="ovtete"><h2>Transfert de fichiers</h2><button class="btn s sm" data-ferme="files">Fermer</button></div>
 <div class="ftcols"><section aria-label="Cet ordinateur"><h3>Cet ordinateur</h3>
-<div class="actions" data-natif="1"><button class="btn s sm" id="ftchoisir">Choisir un dossier</button><button class="btn s sm" id="ftlocalparent" disabled>Dossier parent</button></div><p class="note mono" id="ftlocalchemin" data-natif="1">aucun dossier choisi</p>
+<div class="actions" data-natif="1"><button class="btn s sm" id="ftchoisir">{{icone "folder"}}Choisir un dossier</button><button class="btn s sm" id="ftlocalparent" disabled>Dossier parent</button></div><p class="note mono" id="ftlocalchemin" data-natif="1">aucun dossier choisi</p>
 {{if has .features 16}}<div data-natif="0"><label class="t" for="ftfichiers">Fichiers à envoyer</label><input type="file" id="ftfichiers" multiple><label class="t" for="ftarbre">Ou un dossier entier</label><input type="file" id="ftarbre" webkitdirectory></div>{{end}}{{if has .features 32}}<p class="note" data-natif="0">Ce que vous récupérez arrive dans vos téléchargements, un dossier en archive ZIP.</p>{{end}}
-<ul id="ftlocal" class="ftliste"></ul>{{if has .features 16}}<div class="actions"><button class="btn sm" id="ftenvoyer">Envoyer vers la cible</button></div>{{end}}</section>
-<section aria-label="La cible"><h3>{{.machine}}</h3>
-<div class="actions"><button class="btn s sm" id="ftparent" disabled>Dossier parent</button><button class="btn s sm" id="ftactualiser">Actualiser</button></div><p class="note"><span class="mono" id="ftracine"></span> : <span id="ftchemin"></span></p>
-<ul id="ftcible" class="ftliste"></ul>{{if has .features 32}}<div class="actions"><button class="btn sm" id="ftrecevoir">Récupérer sur cet ordinateur</button></div>{{end}}
+<ul id="ftlocal" class="ftliste"></ul>{{if has .features 16}}<div class="actions"><button class="btn sm" id="ftenvoyer">{{icone "upload"}}Envoyer vers l'équipement</button></div>{{end}}</section>
+<section aria-label="L'équipement"><h3>{{.machine}}</h3>
+<div class="actions"><button class="btn s sm" id="ftparent" disabled>Dossier parent</button><button class="btn s sm" id="ftactualiser">{{icone "refresh-cw"}}Actualiser</button></div><p class="note"><span class="mono" id="ftracine"></span> : <span id="ftchemin"></span></p>
+<ul id="ftcible" class="ftliste"></ul>{{if has .features 32}}<div class="actions"><button class="btn sm" id="ftrecevoir">{{icone "download"}}Récupérer sur cet ordinateur</button></div>{{end}}
 {{if has .features 16}}<div class="chatrow"><input id="ftnom" type="text" maxlength="255" placeholder="nouveau dossier" aria-label="Nom du nouveau dossier"><button class="btn s sm" id="ftnouveau">Créer</button></div>{{end}}</section></div>
 <div id="ftconflit" class="flash" role="alertdialog" aria-labelledby="ftconflittexte" hidden><p id="ftconflittexte"></p><label class="chk"><input type="checkbox" id="fttous"><span>Même réponse pour les suivants</span></label><div class="actions"><button class="btn s sm" id="ftignorer">Garder l'existant</button><button class="btn d sm" id="ftremplacer">Remplacer</button></div></div>
 <div class="ftpied"><span class="soft" id="ftmsg" role="status"></span><button class="btn s sm" id="ftstop" hidden>Annuler</button></div></div>{{end}}{{end}}
 
 {{define "ssh"}}{{template "head" .R.machine}}<body class="vnc"{{if and (not .R.need_reason) (not .R.need_mfa)}} data-direct="1"{{end}}>
-<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b><span class="tag ok">Terminal SSH</span>{{if not .Validee}}<span class="tag bad" title="Personne n'a encore validé la clé SSH de cette cible">Clé SSH jamais validée</span>{{end}}<span class="mono soft">{{dash .R.account}}</span><span class="soft" id="status" role="status"></span></div>
-<div id="tools" hidden>{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn" aria-expanded="false">Fichiers</button>{{end}}<button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+<div class="bar"><div class="barinfo"><b>{{icone "terminal"}}{{.R.machine}}</b><span class="tag p-ssh">Terminal SSH</span>{{if not .Validee}}<span class="tag bad" title="Personne n'a encore validé la clé SSH de cet équipement">Clé SSH jamais validée</span>{{end}}<span class="mono soft">{{dash .R.account}}</span><span class="soft" id="status" role="status"></span></div>
+<div id="tools" hidden>{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn" aria-expanded="false">{{icone "folder"}}Fichiers</button>{{end}}<button class="btn s sm" id="full">{{icone "maximize"}}Plein écran</button><button class="btn d sm" id="end">{{icone "power"}}Terminer</button></div><span class="grow"></span></div>
 {{template "explorateur" .R}}
 <div id="screen" hidden></div>
 <div class="panel" id="start"><h1>Ouvrir le terminal</h1><div class="flash bad" id="msg" role="alert" hidden></div>
-{{if not .Validee}}<p class="flash bad">Personne n'a encore validé la clé SSH de cette cible : rien ne prouve que c'est la bonne machine. La connexion reste possible et sera signalée au journal. Un administrateur peut comparer et valider la clé sur la fiche de la cible.</p>{{end}}
+{{if not .Validee}}<div class="flash bad">Personne n'a encore validé la clé SSH de cet équipement : rien ne prouve que c'est la bonne machine. La connexion reste possible et sera signalée au journal. Un administrateur peut comparer et valider la clé sur la fiche de l'équipement.</div>{{end}}
 <form id="form"><p>Autorisation « {{.R.grant_name}} », compte <span class="mono">{{dash .R.account}}</span>, {{.R.max_min}} minutes au plus.</p><input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
 {{if .R.need_reason}}<label class="t" for="reason">Motif</label><input id="reason" type="text" name="reason" maxlength="150" required>{{end}}
 {{if .R.need_mfa}}<label class="t" for="code">Code TOTP</label><input id="code" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>{{end}}
-<div class="actions"><button class="btn" disabled>Ouvrir le terminal</button></div></form></div>
+<div class="actions"><button class="btn" disabled>{{icone "terminal"}}Ouvrir le terminal</button></div></form></div>
 <link rel="stylesheet" href="/static/xterm/xterm.css">
 <script src="/static/xterm/xterm.js"></script><script src="/static/xterm/addon-fit.js"></script><script type="module" src="/static/terminal.js"></script></body></html>{{end}}
 
 {{define "sshreplay"}}{{template "head" .R.machine}}<body class="vnc" data-replay="{{.Replay}}">
-<div class="bar"><div class="barinfo"><b>{{.R.machine}}</b><span class="tag warn">Relecture de la session n° {{.Replay}}</span><span class="soft" id="status" role="status"></span></div>
-<div id="tools" hidden><button class="btn s sm" id="full">Plein écran</button></div><span class="grow"></span></div>
+<div class="bar"><div class="barinfo"><b>{{icone "terminal"}}{{.R.machine}}</b><span class="tag warn">Relecture de la session n° {{.Replay}}</span><span class="soft" id="status" role="status"></span></div>
+<div id="tools" hidden><button class="btn s sm" id="full">{{icone "maximize"}}Plein écran</button></div><span class="grow"></span></div>
 <div id="screen" hidden></div>
 <div class="panel" id="start"><h1>Relire la session</h1><div class="flash bad" id="msg" role="alert" hidden></div>
 <form id="form"><p>{{.R.user_name}}, le {{when .R.started}}. Cette relecture est inscrite au journal. Le terminal est en lecture seule.</p><label class="t" for="speed">Vitesse</label><select id="speed"><option>1</option><option>2</option><option>4</option><option>8</option></select>
-<div class="actions"><button class="btn" disabled>Lire</button></div></form></div>
+<div class="actions"><button class="btn" disabled>{{icone "play"}}Lire</button></div></form></div>
 <link rel="stylesheet" href="/static/xterm/xterm.css">
 <script src="/static/xterm/xterm.js"></script><script src="/static/xterm/addon-fit.js"></script><script type="module" src="/static/terminal.js"></script></body></html>{{end}}
 

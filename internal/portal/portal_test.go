@@ -449,7 +449,7 @@ func TestSshTerminal(t *testing.T) {
 	// Page des accès : une cible SSH propose le terminal SSH, pas le bouton VNC.
 	acc := s.do(u, "GET", "/access", "").Body.String()
 	if !strings.Contains(acc, `href="/ssh?grant=1&amp;machine=1"`) {
-		t.Error("bouton « Terminal SSH » absent pour une cible SSH")
+		t.Error("lien vers le terminal absent pour une cible SSH")
 	}
 	if strings.Contains(acc, `href="/vnc?grant=1&amp;machine=1"`) {
 		t.Error("bouton VNC affiché pour une cible SSH")
@@ -1475,10 +1475,10 @@ func TestFavori(t *testing.T) {
 
 	// Au départ : formulaire vers /favori et étoile vide présents, aucune étoile pleine.
 	body := s.do(u, "GET", "/access", "").Body.String()
-	if !strings.Contains(body, `action="/favori"`) || !strings.Contains(body, "☆") {
+	if !strings.Contains(body, `action="/favori"`) || !strings.Contains(body, `aria-pressed="false"`) {
 		t.Fatal("formulaire favori ou étoile vide absent au départ")
 	}
-	if strings.Contains(body, "★") {
+	if strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine affichée alors qu'aucun favori n'existe")
 	}
 
@@ -1496,7 +1496,7 @@ func TestFavori(t *testing.T) {
 
 	// L'étoile pleine apparaît, et la cible favorite (poste-b) est listée AVANT la non favorite (poste-a).
 	body = s.do(u, "GET", "/access", "").Body.String()
-	if !strings.Contains(body, "★") {
+	if !strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine absente après mise en favori")
 	}
 	if ib, ia := strings.Index(body, "poste-b"), strings.Index(body, "poste-a"); ib < 0 || ia < 0 || ib > ia {
@@ -1513,7 +1513,7 @@ func TestFavori(t *testing.T) {
 	if favs() != 0 {
 		t.Fatalf("favori non retiré : %d lignes", favs())
 	}
-	if body := s.do(u, "GET", "/access", "").Body.String(); strings.Contains(body, "★") {
+	if body := s.do(u, "GET", "/access", "").Body.String(); strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine encore affichée après retrait")
 	}
 
