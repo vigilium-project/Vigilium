@@ -16,7 +16,7 @@ Rejoués sur chaque pull request, chaque fusion et chaque lundi. Une pull reques
 | Format, analyse et tests | Mise en forme, analyse statique, tests unitaires et d'intégration avec détection d'accès concurrents | [Commandes](../CONTRIBUTING.md#tester) |
 | Scripts et mise à jour | Scripts, documentation fidèle au code, mise à jour, refus et retour arrière, installation en collant les guides, archive reproductible | `bash deploy/scripts/test-maj.sh`, `bash outils/verifier-doc.sh` |
 | Failles connues et secrets | Failles publiées dans les dépendances appelées, secrets dans tout l'historique | govulncheck et gitleaks, voir `.github/workflows/controles.yml` |
-| Parcours complet dans un navigateur | Comptes, droits, sessions VNC et web, déblocage, relecture, journal | `bash test/lancer.sh` |
+| Parcours complet dans un navigateur | Comptes, droits, sessions VNC, SSH et web, transferts de fichiers, conditions par groupe, déblocage, relecture, journal | `bash test/lancer.sh` |
 
 ## Contrôles de sécurité
 
@@ -58,5 +58,7 @@ go run ./test/endurance -dossier <dossier> -pannes
 ## Ce qui n'est pas couvert
 
 - Les équipements réels : voir la [compatibilité](compatibility.md).
+- Le transfert de fichiers avec un vrai poste UltraVNC : poste simulé et x11vnc seulement.
+- La fenêtre du navigateur qui choisit un dossier du poste : l'essai la remplace par un dossier privé du navigateur.
 - La résistance à une saturation volontaire du réseau.
 - La configuration de chaque installation : pare-feu, segmentation, annuaire, messagerie.

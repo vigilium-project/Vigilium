@@ -75,6 +75,7 @@ Limites : 50 sessions VNC et SSH à la fois, 5 par personne.
 | Lecture seule, sans le droit « Clavier et souris » | Ni frappe ni souris | Aucune frappe | Consultations seulement (GET, HEAD) |
 | Déblocage exceptionnel | Oui | Oui | Oui |
 | Enregistrement | Écran | Terminal | **Relevé des requêtes, pas l'écran** ([limite connue](docs/architecture/security.md#6-limites-connues)) |
+| Transfert de fichiers, si l'autorisation le permet | Oui, sur un poste UltraVNC | Oui, par SFTP | Non |
 | Trace au journal | Ouverture et fermeture | Ouverture et fermeture | Ouverture, fermeture et chaque requête : méthode, chemin, code. Les actions sont inscrites avant de partir vers la cible |
 
 Chaque console web est servie à une adresse à part, `cN.console.<nom du bastion>`, où N est le numéro de la cible. Le code
@@ -137,6 +138,7 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | `internal/rotation` | Changement du mot de passe d'une cible SSH, avec vérification et retour arrière |
 | `internal/audit` | Journal chaîné |
 | `internal/rfb`, `internal/ssh` | Protocoles VNC et SSH vers les cibles |
+| `internal/chemin` | Noms et chemins des transferts de fichiers : seuls les chemins relatifs au dossier autorisé passent |
 | `internal/webproxy`, `internal/confiance` | Console web : TLS épinglé, empreintes de confiance |
 | `internal/fond` | Image de la page de connexion : contrôle, réduction et réencodage, dans le portail |
 | `internal/db` | Schéma et migrations |
@@ -152,6 +154,7 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | [Go](https://go.dev) et [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Langage, TLS, SSH, chiffrement | BSD-3-Clause |
 | [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | Image de la page de connexion : lecture du WebP, réduction | BSD-3-Clause |
 | [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) | Base de données, sans bibliothèque système | BSD-3-Clause |
+| [pkg/sftp](https://github.com/pkg/sftp) | Transferts de fichiers vers les cibles SSH, dans la passerelle | BSD-2-Clause |
 | [coder/websocket](https://github.com/coder/websocket) | Flux des sessions | ISC |
 | [go-ldap/ldap](https://github.com/go-ldap/ldap) | Annuaires | MIT |
 | [go-webauthn/webauthn](https://github.com/go-webauthn/webauthn) | Clés FIDO2 | BSD-3-Clause |
