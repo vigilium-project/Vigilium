@@ -38,7 +38,8 @@ Avant une version, ou après un changement dans les protocoles :
 # Entrées malformées ; idem FuzzFilter et FuzzRecevoir
 go test ./internal/rfb -run '^$' -fuzz '^FuzzConnect$' -fuzztime=30s
 
-# Endurance, avec test/env.sh lancé dans <dossier>
+# Endurance, avec test/env.sh lancé dans <dossier> et un écran qui bouge
+DISPLAY=:9 xterm -e 'while :; do date +%N; sleep 0.02; done' &
 go run ./test/endurance -dossier <dossier> -duree 1m
 go run ./test/endurance -dossier <dossier> -pannes
 ```
@@ -46,7 +47,7 @@ go run ./test/endurance -dossier <dossier> -pannes
 | Test | Résultat attendu | Limite |
 | --- | --- | --- |
 | Fuzzing | Aucun plantage, aucune nouvelle entrée en échec | Durée courte ; ne couvre que le VNC |
-| Endurance (`-duree`) | Aucune erreur du serveur, aucune session restée ouverte en base | Le client compte des erreurs à la fermeture : elles sont normales |
+| Endurance (`-duree`) | Aucune erreur du serveur, aucune session restée ouverte en base, mémoire stable | Quelques « trop de sessions ouvertes » sont normales : l'essai se tient au plafond |
 | Pannes (`-pannes`) | Reprise après l'arrêt d'un service, journal d'audit intact | Une seule machine, sans vraie coupure réseau |
 
 ## Restauration, mise à jour et retour arrière
