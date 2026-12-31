@@ -244,7 +244,8 @@ def jouer(dossier):
 
         # Un pare-feu déjà en place doit rester tel quel : l'installation n'en pose et n'en change aucun.
         cmd("nft", "add table inet essai; add chain inet essai entree { type filter hook input priority 0; policy accept; }")
-        regles = sortie("nft", "list", "ruleset")
+        # -s : sans les compteurs de paquets, qui avancent seuls dès que la machine d'essai en a.
+        regles = sortie("nft", "-s", "list", "ruleset")
         dns, ntp = os.environ.get("VIGILIUM_ESSAI_DNS", ""), os.environ.get("VIGILIUM_ESSAI_NTP", "")
         questions = [("Taper OUI pour continuer", "OUI"), ("Nom du bastion", "bastion.exemple.lan"),
                      ("Adresse du serveur DNS interne", dns), ("Domaine interne", ""),
@@ -255,7 +256,8 @@ def jouer(dossier):
         verifie("le portail répond", portail_repond())
         verifie("certificat valable pour les consoles et pour chaque équipement",
                 portail_repond("console.bastion.exemple.lan", "-S") and portail_repond("c7.console.bastion.exemple.lan", "-S"))
-        verifie("aucune règle de pare-feu posée ni changée", sortie("nft", "list", "ruleset") == regles)
+        apres = sortie("nft", "-s", "list", "ruleset")
+        verifie("aucune règle de pare-feu posée ni changée", apres == regles, f"AVANT\n{regles}\nAPRÈS\n{apres}")
         verifie("absence de filtrage : dite, avec les ports", "N'EST PAS FILTRÉ" in vu and "TCP 443 depuis les utilisateurs" in vu, vu)
         verifie("enregistrements DNS : donnés", "*.console.bastion.exemple.lan" in vu, vu)
         verifie("plage des équipements : à régler dans le portail", "page « Paramètres »" in vu and
