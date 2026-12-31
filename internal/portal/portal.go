@@ -147,6 +147,7 @@ func (p *Portal) Handler() http.Handler {
 	m.HandleFunc("POST /login", p.login)
 	m.HandleFunc("GET /totp", p.stage(auth.StageMFA, p.totpPage))
 	m.HandleFunc("POST /totp", p.stage(auth.StageMFA, p.totp))
+	m.HandleFunc("POST /totp/inscrire", p.stage(auth.StageMFA, p.totpInscrire))
 	// Second facteur par clé FIDO2 (facultatif, à la place du code TOTP). Cérémonie WebAuthn menée
 	// côté portail, pendant l'étape MFA, avant toute session complète.
 	m.HandleFunc("POST /mfa/webauthn/begin", p.stage(auth.StageMFA, p.mfaWebauthnBegin))
@@ -346,6 +347,11 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 			// La console relayée est une application tierce (la cible) : elle porte ses propres
 			// en-têtes de sécurité et peut recevoir de gros corps (firmware). On ne lui impose donc
 			// ni la CSP stricte du portail — qui la casserait — ni le plafond de corps de 64 Kio.
+			if _, err := r.Cookie(gateway.WebCookie); err == nil {
+				// Envoi d'un microcode ou téléchargement par la page de l'équipement : les délais du portail le
+				// couperaient. La passerelle, elle, refuse aussitôt une requête sans console valable.
+				allonger(w)
+			}
 			consoles.ServeHTTP(w, r)
 			return
 		}
@@ -1048,7 +1054,7 @@ var featureNames = []feature{
 }
 
 var permNames = []struct{ Key, Name string }{
-	{"users", "Utilisateurs et groupes"}, {"targets", "Équipements et groupes"},
+	{"users", "Utilisateurs et groupes"}, {"targets", "Équipements et groupes"}, {"accounts", "Identifiants des équipements"},
 	{"grants", "Autorisations"}, {"sessions", "Sessions en cours, les couper"},
 	{"recordings", "Relire un enregistrement"}, {"audit", "Journal d'audit"}, {"roles", "Rôles"}, {"connect", "Se connecter à une cible autorisée"},
 }

@@ -193,7 +193,7 @@ CREATE TABLE audit(
   event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
 CREATE INDEX audit_ts ON audit(ts);
 -- les seuls événements lus par le tableau de bord et le centre d'alertes (evAlertes, internal/portal/alertes.go).
-CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 
@@ -223,7 +223,10 @@ CREATE TABLE fond_connexion(
 -- qu'un autre fait arrive. Le journal, lui, n'est jamais touché.
 CREATE TABLE alertes_vues(
   cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
-PRAGMA user_version=22;
+-- dernier numéro donné, par sorte de fiche : un numéro d'équipement ne sert jamais deux fois.
+CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
+INSERT INTO numeros VALUES('machine',0);
+PRAGMA user_version=23;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -258,7 +261,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 22
+const latestVersion = 23
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -411,6 +414,13 @@ CREATE INDEX vnc_sessions_debut ON vnc_sessions(started);`,
   cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
 CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE INDEX vnc_sessions_ouvertes ON vnc_sessions(started) WHERE ended IS NULL;`,
+	// Numéro du dernier équipement créé, pour ne jamais redonner celui d'un équipement supprimé. L'index des
+	// alertes est refait pour couvrir deux événements de plus : il ne contient aucune donnée propre, le journal
+	// n'est que lu. Réversible par restauration de la sauvegarde.
+	22: `CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
+INSERT INTO numeros SELECT 'machine',coalesce(max(id),0) FROM machines;
+DROP INDEX audit_alertes;
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

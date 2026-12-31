@@ -23,7 +23,7 @@ import (
 //
 // auditAlertes impose cet index : sans statistiques, SQLite lui préfère celui des dates, qui relit tout.
 const auditAlertes = `audit INDEXED BY audit_alertes`
-const evAlertes = `event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee')`
+const evAlertes = `event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee')`
 
 const (
 	echecsRepetes = 3   // échecs de connexion d'une même personne avant d'alerter
@@ -66,7 +66,7 @@ func (c *req) alertesJournal(jours int, frais bool) ([]alerte, error) {
 	// max(id) seul agrégat min/max : SQLite prend alors ts, ip, event et detail sur cette même ligne, la dernière.
 	l, err := c.rows(`SELECT genre,qui,acteur,count(*) AS n,max(id) AS id,ts,ip,event,detail FROM (
 SELECT id,ts,ip,event,detail,actor AS acteur,
- CASE event WHEN 'connexion.refusee' THEN 'connexion' WHEN 'connexion.administrateur_complet' THEN 'complet' WHEN 'acces.debloque' THEN 'deblocage' ELSE 'refus' END AS genre,
+ CASE event WHEN 'connexion.refusee' THEN 'connexion' WHEN 'connexion.administrateur_complet' THEN 'complet' WHEN 'acces.debloque' THEN 'deblocage' WHEN 'journal.repere_different' THEN 'journal' WHEN 'enregistrement.dossier_refuse' THEN 'dossier' ELSE 'refus' END AS genre,
  CASE WHEN event='connexion.refusee' AND actor='inconnu' THEN 'nom inconnu, adresse '||ip ELSE actor END AS qui
 FROM `+auditAlertes+` WHERE `+evAlertes+` AND ts>=?)
 GROUP BY genre,qui HAVING genre<>'connexion' OR n>=? ORDER BY id DESC LIMIT ?`, time.Now().AddDate(0, 0, -jours).Unix(), echecsRepetes, alertesMax)
@@ -93,6 +93,10 @@ GROUP BY genre,qui HAVING genre<>'connexion' OR n>=? ORDER BY id DESC LIMIT ?`, 
 			a.Titre, a.Detail = "Connexion d'un administrateur complet", fmt.Sprintf("%s%s depuis %v", a.Qui, fois, r["ip"])
 		case "deblocage":
 			a.Titre = "Déblocage exceptionnel"
+		case "journal":
+			a.Titre, a.Etat = "Journal d'audit différent de son repère", "bad"
+		case "dossier":
+			a.Titre, a.Etat = "Dossier des enregistrements refusé", "bad"
 		default:
 			a.Titre = "Accès refusé"
 		}

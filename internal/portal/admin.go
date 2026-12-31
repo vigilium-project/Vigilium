@@ -295,6 +295,16 @@ func (p *Portal) userPost(c *req) error {
 			return err
 		}
 		l := c.ids("group")
+		if self {
+			// Un groupe ouvre des accès : personne ne se les donne.
+			miens, err := c.rows(`SELECT group_id FROM ugroup_members WHERE user_id=?`, id)
+			if err != nil {
+				return err
+			}
+			if len(miens) != len(l) || slices.ContainsFunc(miens, func(r row) bool { return !slices.Contains(l, r["group_id"].(int64)) }) {
+				return bad("Personne ne change ses propres groupes : demandez à un autre administrateur.")
+			}
+		}
 		if err := c.change("utilisateur.modifie", fmt.Sprintf("%s, « %s », groupes : %s", name, display, c.names("ugroups", l...)), func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(c.ctx(), `UPDATE users SET display=? WHERE id=?`, display, id); err != nil {
 				return err
@@ -381,21 +391,19 @@ func (p *Portal) userPost(c *req) error {
 				return bad("Annuaire inconnu : configurez-le d'abord dans le fichier des annuaires.")
 			}
 		}
-		if err := c.change("utilisateur.source", name+" : "+src, func(tx *sql.Tx) error {
-			if src == "local" {
-				// Retour en local : le compte doit refaire un mot de passe provisoire (son mot de
-				// passe vivait dans l'annuaire, le bastion n'en a pas).
-				_, e := tx.ExecContext(c.ctx(), `UPDATE users SET auth_source='local',must_change=1,pw_expires=? WHERE id=?`, time.Now().Add(tempLife).Unix(), id)
-				return e
+		pw, h := "", ""
+		if src == "local" {
+			// Retour en local : le mot de passe vivait dans l'annuaire, le bastion en donne un provisoire.
+			pw = TempPassword()
+			if h, err = auth.HashPassword(c.ctx(), pw); err != nil {
+				return err
 			}
-			// Source annuaire : pas de mot de passe local géré par le bastion ; on ferme ses sessions.
-			if _, e := tx.ExecContext(c.ctx(), `UPDATE users SET auth_source=?,must_change=0 WHERE id=?`, src, id); e != nil {
-				return e
-			}
-			_, e := tx.ExecContext(c.ctx(), `DELETE FROM web_sessions WHERE user_id=?`, id)
-			return e
-		}); err != nil {
+		}
+		if err := c.change("utilisateur.source", name+" : "+src, func(tx *sql.Tx) error { return changerSource(c.ctx(), tx, id, src, h) }); err != nil {
 			return err
+		}
+		if pw != "" {
+			return c.user(map[string]string{"Name": name, "Password": pw})
 		}
 	case "facteur":
 		// Deuxième facteur du compte, fixé par l'administrateur : TOTP, code e-mail, ou les deux (au
@@ -430,8 +438,7 @@ func (p *Portal) userPost(c *req) error {
 		ancienne, _ := old["email"].(string)
 		detail := fmt.Sprintf("%s : facteur=%s, e-mail sensible=%t", name, kind, sensible == 1)
 		if err := c.change("utilisateur.facteur", detail, func(tx *sql.Tx) error {
-			_, e := tx.ExecContext(c.ctx(), `UPDATE users SET email=?,mfa_kind=?,email_sensible=? WHERE id=?`, email, kind, sensible, id)
-			return e
+			return changerFacteurs(c.ctx(), tx, id, email, kind, sensible)
 		}); err != nil {
 			return err
 		}
@@ -539,13 +546,11 @@ func (p *Portal) targetsPost(c *req) error {
 		}
 		var mid int64
 		if err := c.change("cible.creee", fmt.Sprintf("%s (%s), %s:%d", m.name, m.kind, m.host, m.port), func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(c.ctx(), `INSERT INTO machines(name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier) VALUES(?,?,?,?,?,?,?,?,?)`,
-				m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier)
-			if err != nil {
+			if mid, err = numeroMachine(c.ctx(), tx); err != nil {
 				return err
 			}
-			mid, err = res.LastInsertId()
-			if err != nil {
+			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier); err != nil {
 				return err
 			}
 			// Le port de service vit aussi dans la table par protocole, que la passerelle lit.
@@ -685,7 +690,7 @@ func (p *Portal) targetPost(c *req) error {
 		// Changement d'adresse : seule voie, la passerelle revérifie droits, motif, facteur frais et réseaux,
 		// puis écrit tout en une fois (adresse, réseaux du compte, secret re-scellé).
 		code, out, err := c.call("/target/rehome", map[string]any{"Machine": c.id(), "Host": c.f("newhost"), "Nets": c.f("acc_nets"),
-			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur"), "Secret": c.r.PostFormValue("secret")})
 		if err != nil {
 			return err
 		}
@@ -857,6 +862,11 @@ func (p *Portal) targetPost(c *req) error {
 	m, err := c.machine()
 	if err != nil {
 		return err
+	}
+	if m.kind != old["kind"].(string) && old["liee"].(int64) == 1 {
+		// Passer par le type « web », dont l'adresse se corrige ici, éviterait le motif et le code exigés pour
+		// changer l'adresse d'un équipement dont le bastion détient le mot de passe.
+		return bad("Le type d'un équipement qui a des identifiants enregistrés ne se change pas : créez un nouvel équipement.")
 	}
 	if m.host != old["host"].(string) && old["liee"].(int64) == 1 && (old["kind"].(string) != "web" || m.kind != "web") {
 		// Un compte est relié : ses réseaux et son secret suivent l'adresse, et la passerelle seule peut les
