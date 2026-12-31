@@ -177,7 +177,7 @@ parefeu() {
 	elif au_demarrage nftables; then
 		noter ok "Pare-feu" "nftables chargé au démarrage"
 	else
-		noter info "Pare-feu" "aucun pare-feu nftables sur ce serveur : Vigilium n'en pose pas" \
+		noter info "Pare-feu" "Vigilium n'en pose pas, et nftables n'est pas chargé au démarrage de ce serveur" \
 			"Le filtrer ici ou sur le pare-feu du réseau : en entrée, TCP 443 et 22 seulement. Modèle : deploy/bastion.nft"
 	fi
 }
