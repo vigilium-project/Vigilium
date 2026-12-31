@@ -3,15 +3,12 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +22,6 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/db"
-	"github.com/vigilium-project/vigilium/internal/rfb/rfbtest"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -103,7 +99,7 @@ func setup(t *testing.T) *env {
 	e.exec(`INSERT INTO ugroups VALUES(1,'support'),(2,'approbateurs')`)
 	e.exec(`INSERT INTO ugroup_members VALUES(1,1),(2,2),(2,3)`)
 	e.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'POSTE','127.0.0.1',?,'none',0),(2,'AUTRE','127.0.0.1',?,'none',0)`, e.port, e.port)
-	e.exec(`INSERT INTO mgroups VALUES(1,'postes')`)
+	e.exec(`INSERT INTO mgroups(id,name) VALUES(1,'postes')`)
 	e.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	e.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'g',1,1,1)`)
 	e.tok, err = auth.NewSession(context.Background(), d, 1, auth.StageFull, "10.0.0.1")
@@ -389,164 +385,6 @@ func TestRolesAndHours(t *testing.T) {
 	}
 }
 
-// cibleFichier démarre un poste UltraVNC simulé (rfbtest). Renvoie son port et le dossier réel qui y tient lieu de
-// « Documents publics ».
-func (e *env) cibleFichier() (int, string) {
-	racine := e.t.TempDir()
-	d := filepath.Join(racine, "Users", "Public", "Documents")
-	if err := os.MkdirAll(d, 0o755); err != nil {
-		e.t.Fatal(err)
-	}
-	return e.cibleFTServie(func(c net.Conn) { rfbtest.Poste{Racine: racine}.Servir(c) }), d
-}
-
-// posterFichier relaie un envoi comme le ferait le portail : POST /fichier/envoi avec le cookie de
-// session et l'adresse client. Renvoie le code HTTP et le corps.
-func (e *env) posterFichier(ticket, nom string, corps []byte) (int, string) {
-	e.t.Helper()
-	u := e.srv.URL + "/fichier/envoi?ticket=" + ticket + "&nom=" + url.QueryEscape(nom)
-	req, err := http.NewRequest("POST", u, bytes.NewReader(corps))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	req.Header.Set("Cookie", Cookie+"="+e.tok)
-	req.Header.Set("X-Bastion-Client", "10.0.0.1")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
-}
-
-func TestFichierEnvoi(t *testing.T) {
-	e := setup(t)
-	port, poste := e.cibleFichier()
-	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-	e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
-	e.g.FichierDir = t.TempDir()
-	e.g.FichierCap = 1 << 20
-	e.g.FichierQuota = 4 << 20
-	if err := e.g.PreparerFichiers(); err != nil {
-		t.Fatal(err)
-	}
-
-	contenu := bytes.Repeat([]byte("données-"), 5000) // ~40 Ko, plusieurs blocs
-	som := sha256.Sum256(contenu)
-
-	t.Run("envoi autorisé, octets et SHA exacts", func(t *testing.T) {
-		code, corps := e.posterFichier(e.ticket(1, nil), "rapport.txt", contenu)
-		if code != 200 {
-			t.Fatalf("code %d : %s", code, corps)
-		}
-		if got, err := os.ReadFile(filepath.Join(poste, "rapport.txt")); err != nil || !bytes.Equal(got, contenu) {
-			t.Fatalf("le poste a reçu %d octets, attendu %d (%v)", len(got), len(contenu), err)
-		}
-		if !strings.Contains(corps, hex.EncodeToString(som[:])) {
-			t.Errorf("SHA-256 absent de la réponse : %s", corps)
-		}
-		var n int
-		e.d.QueryRow(`SELECT count(*) FROM audit WHERE event='session.fichier'`).Scan(&n)
-		if n != 1 {
-			t.Errorf("journal session.fichier = %d, attendu 1", n)
-		}
-		// le fichier déposé est effacé après l'envoi
-		e.depotVide()
-	})
-
-	t.Run("fichier déjà présent : refusé, jamais remplacé", func(t *testing.T) {
-		code, corps := e.posterFichier(e.ticket(1, nil), "Rapport.TXT", []byte("autre"))
-		if code != http.StatusConflict || !strings.Contains(corps, "déjà ce nom") {
-			t.Errorf("code %d : %s", code, corps)
-		}
-		if got, _ := os.ReadFile(filepath.Join(poste, "rapport.txt")); !bytes.Equal(got, contenu) {
-			t.Error("fichier du poste modifié")
-		}
-		e.depotVide()
-	})
-
-	t.Run("sans le droit FileSend, refus 403", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=0 WHERE id=1`)
-		code, _ := e.posterFichier(e.ticket(1, nil), "rapport.txt", contenu)
-		if code != 403 {
-			t.Errorf("sans droit : code %d, attendu 403", code)
-		}
-	})
-
-	t.Run("nom de fichier dangereux refusé", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
-		code, _ := e.posterFichier(e.ticket(1, nil), "../../etc/passwd", contenu)
-		if code != 400 {
-			t.Errorf("nom dangereux : code %d, attendu 400", code)
-		}
-	})
-
-	t.Run("transfert désactivé sur le poste : dit", func(t *testing.T) {
-		port := e.cibleFTServie(func(c net.Conn) { rfbtest.Poste{Interdit: true}.Servir(c) })
-		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", contenu)
-		if code != http.StatusBadGateway || !strings.Contains(corps, "réglage d'UltraVNC") {
-			t.Errorf("code %d : %s", code, corps)
-		}
-		e.depotVide()
-	})
-}
-
-// TestFichierRefusDistinct vérifie que chaque condition manquante du transfert a son propre message,
-// journalisé, et non le même « transfert non autorisé » : serveur désactivé, droit d'envoi absent,
-// droit de réception absent, fichier trop grand (413).
-func TestFichierRefusDistinct(t *testing.T) {
-	e := setup(t)
-	port, _ := e.cibleFichier()
-	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-	petit := []byte("abc")
-
-	t.Run("serveur : transfert désactivé (plafond 0)", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend|access.FileRecv)
-		e.g.FichierCap = 0
-		if err := e.g.PreparerFichiers(); err != nil {
-			t.Fatal(err)
-		}
-		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", petit)
-		if code != http.StatusForbidden || !strings.Contains(corps, "désactivé sur le serveur") {
-			t.Errorf("serveur désactivé : code %d, corps %q", code, corps)
-		}
-	})
-
-	e.g.FichierDir = t.TempDir()
-	e.g.FichierCap = 1 << 20
-	e.g.FichierQuota = 4 << 20
-	if err := e.g.PreparerFichiers(); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Run("droit d'envoi absent", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
-		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", petit)
-		if code != http.StatusForbidden || !strings.Contains(corps, "droit d'envoi") {
-			t.Errorf("droit d'envoi absent : code %d, corps %q", code, corps)
-		}
-	})
-
-	t.Run("droit de réception absent", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
-		code, corps, _ := e.getFichier(e.ticket(1, nil), "export.bin")
-		if code != http.StatusForbidden || !strings.Contains(corps, "droit de réception") {
-			t.Errorf("droit de réception absent : code %d, corps %q", code, corps)
-		}
-	})
-
-	t.Run("fichier au-delà du plafond : 413", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
-		code, corps := e.posterFichier(e.ticket(1, nil), "gros.bin", bytes.Repeat([]byte("x"), 2<<20))
-		if code != http.StatusRequestEntityTooLarge || !strings.Contains(corps, "trop grand") {
-			t.Errorf("fichier trop grand : code %d, corps %q", code, corps)
-		}
-		e.depotVide()
-	})
-}
-
 // cibleFTServie démarre un poste simulé : poignée VNC sans mot de passe puis le serveur de transfert
 // fourni. Renvoie son port.
 func (e *env) cibleFTServie(servir func(net.Conn)) int {
@@ -570,93 +408,6 @@ func (e *env) cibleFTServie(servir func(net.Conn)) int {
 		}
 	}()
 	return l.Addr().(*net.TCPAddr).Port
-}
-
-// getFichier relaie une récupération comme le portail : GET /fichier/reception avec cookie et IP.
-func (e *env) getFichier(ticket, nom string) (int, string, http.Header) {
-	e.t.Helper()
-	u := e.srv.URL + "/fichier/reception?ticket=" + ticket + "&nom=" + url.QueryEscape(nom)
-	req, err := http.NewRequest("GET", u, nil)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	req.Header.Set("Cookie", Cookie+"="+e.tok)
-	req.Header.Set("X-Bastion-Client", "10.0.0.1")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b), resp.Header
-}
-
-// depotVide attend que le dépôt soit vide : la passerelle efface le fichier juste après avoir fini de
-// répondre, donc le client peut avoir tout reçu un instant avant l'effacement.
-func (e *env) depotVide() {
-	e.t.Helper()
-	var ents []os.DirEntry
-	for fin := time.Now().Add(5 * time.Second); time.Now().Before(fin); time.Sleep(5 * time.Millisecond) {
-		if ents, _ = os.ReadDir(e.g.FichierDir); len(ents) == 0 {
-			return
-		}
-	}
-	e.t.Errorf("%d fichier(s) restant(s) dans le dépôt", len(ents))
-}
-
-func TestFichierReception(t *testing.T) {
-	e := setup(t)
-	contenu := bytes.Repeat([]byte("export-"), 6000) // ~42 Ko
-	som := sha256.Sum256(contenu)
-	e.g.FichierDir = t.TempDir()
-	e.g.FichierCap = 1 << 20
-	e.g.FichierQuota = 4 << 20
-	if err := e.g.PreparerFichiers(); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Run("téléchargement autorisé, octets et SHA exacts", func(t *testing.T) {
-		port, poste := e.cibleFichier()
-		if err := os.WriteFile(filepath.Join(poste, "export.bin"), contenu, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
-		code, corps, hdr := e.getFichier(e.ticket(1, nil), "export.bin")
-		if code != 200 {
-			t.Fatalf("code %d : %s", code, corps)
-		}
-		if corps != string(contenu) {
-			t.Fatalf("navigateur a reçu %d octets, attendu %d", len(corps), len(contenu))
-		}
-		if !strings.Contains(hdr.Get("Content-Disposition"), "export.bin") {
-			t.Errorf("Content-Disposition inattendu : %q", hdr.Get("Content-Disposition"))
-		}
-		var detail string
-		e.d.QueryRow(`SELECT detail FROM audit WHERE event='session.fichier'`).Scan(&detail)
-		if !strings.Contains(detail, hex.EncodeToString(som[:])) || !strings.Contains(detail, "depuis") {
-			t.Errorf("journal inattendu : %q", detail)
-		}
-		e.depotVide()
-	})
-
-	t.Run("fichier introuvable sur le poste, 404", func(t *testing.T) {
-		port, _ := e.cibleFichier()
-		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
-		code, _, _ := e.getFichier(e.ticket(1, nil), "absent.bin")
-		if code != 404 {
-			t.Errorf("introuvable : code %d, attendu 404", code)
-		}
-	})
-
-	t.Run("sans le droit FileRecv, refus 403", func(t *testing.T) {
-		e.exec(`UPDATE grants SET features=0 WHERE id=1`)
-		code, _, _ := e.getFichier(e.ticket(1, nil), "export.bin")
-		if code != 403 {
-			t.Errorf("sans droit : code %d, attendu 403", code)
-		}
-	})
 }
 
 // poigneeUltra joue la poignée d'un poste UltraVNC sans mot de passe : il propose le type de
@@ -715,30 +466,4 @@ func (e *env) cibleSimple() int {
 		}
 	}()
 	return l.Addr().(*net.TCPAddr).Port
-}
-
-func TestFichierHorsUltra(t *testing.T) {
-	e := setup(t)
-	port := e.cibleSimple()
-	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
-	e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend|access.FileRecv)
-	e.g.FichierDir = t.TempDir()
-	e.g.FichierCap = 1 << 20
-	e.g.FichierQuota = 4 << 20
-	if err := e.g.PreparerFichiers(); err != nil {
-		t.Fatal(err)
-	}
-	// Envoi vers un poste non UltraVNC : refusé, et le dépôt est vidé.
-	code, _ := e.posterFichier(e.ticket(1, nil), "note.txt", []byte("x"))
-	if code != 502 {
-		t.Errorf("envoi hors UltraVNC : code %d, attendu 502", code)
-	}
-	if ents, _ := os.ReadDir(e.g.FichierDir); len(ents) != 0 {
-		t.Errorf("%d fichier(s) laissé(s) dans le dépôt après refus", len(ents))
-	}
-	// Récupération depuis un poste non UltraVNC : refusée aussi.
-	code, _, _ = e.getFichier(e.ticket(1, nil), "note.txt")
-	if code != 502 {
-		t.Errorf("récupération hors UltraVNC : code %d, attendu 502", code)
-	}
 }

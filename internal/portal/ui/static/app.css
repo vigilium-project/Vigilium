@@ -114,6 +114,23 @@ fieldset{border:0;padding:0}
 /* Panneaux de session (chat, fichiers, presse-papiers) : par-dessus l'écran, hors du flux, pour que
    l'écran garde toute la hauteur. */
 .vnc .ov{position:absolute;top:46px;right:10px;width:340px;max-width:calc(100% - 20px);max-height:calc(100% - 56px);overflow:auto;margin:0;z-index:5;box-shadow:0 10px 30px #0006}
+.vnc .explo{width:860px}
+.ftcols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.ftcols section{min-width:0}
+.ftcols h3{margin:10px 0 6px;font-size:14px}
+.ftliste{list-style:none;margin:8px 0;padding:0!important;height:240px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.ftliste li{display:flex;align-items:center;gap:8px;padding:4px 8px}
+.ftliste .ftnom,.ftliste .ftdossier{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left}
+.ftliste .ftdossier{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--acc);cursor:pointer}
+.ftliste small{white-space:nowrap}
+.ftpied{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;margin-top:8px}
+.ftpied .bad{color:var(--bad)}
+.occupe .ftcols{opacity:.6;pointer-events:none}
+.actions+h2{margin-top:26px}
+.ftcols .chatrow{margin-top:10px}
+.condition{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0}
+.condition b{min-width:120px}
+@media(max-width:820px){.ftcols{grid-template-columns:1fr}}
 .ovtete{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ovtete h2{margin:0;font-size:15px}
 [hidden]{display:none!important}

@@ -60,6 +60,9 @@ type Gateway struct {
 	FichierDir               string // zone de dépôt du transfert de fichiers (vide = transfert désactivé)
 	FichierCap, FichierQuota int64  // plafond par fichier et quota du dépôt, en octets
 	depot                    *depot // construit par PreparerFichiers ; nil = transfert désactivé
+	ftMu                     sync.Mutex
+	vivantes                 map[int64]*vivante // sessions VNC et SSH en cours, par numéro (voir transfert.go)
+	seances                  map[string]*seance // explorateurs ouverts, par jeton
 
 	mu     sync.Mutex
 	active map[int64]int
@@ -116,10 +119,15 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /email-code/send-sensible", g.emailSensibleSend)
 	m.HandleFunc("POST /email-notice", g.emailNotice)
 	m.HandleFunc("POST /smtp/save", g.smtpSave)
+	m.HandleFunc("POST /smtp/tester", g.smtpTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
 	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
 	m.HandleFunc("POST /stockage", g.stockage)
+	m.HandleFunc("POST /fichier/ouvrir", g.fichierOuvrir)
+	m.HandleFunc("POST /fichier/liste", g.fichierListe)
+	m.HandleFunc("POST /fichier/dossier", g.fichierDossier)
+	m.HandleFunc("POST /fichier/fermer", g.fichierFermer)
 	m.HandleFunc("POST /fichier/envoi", g.fichierEnvoi)
 	m.HandleFunc("GET /fichier/reception", g.fichierReception)
 	// Console web, toutes méthodes. Hors du ServeMux, qui « nettoie » les chemins : l'équipement doit
@@ -520,299 +528,6 @@ func InNetworks(list string, ip netip.Addr) bool {
 	return false
 }
 
-const (
-	fichierTimeout    = 5 * time.Minute  // délai d'un transfert complet (dépôt -> poste ou poste -> dépôt)
-	permissionTimeout = 15 * time.Second // réponse du poste à la demande de transfert
-	// dossierPoste est le seul dossier du poste où l'on dépose et d'où l'on récupère un fichier : « Documents
-	// publics », présent sur tout Windows. Un poste UltraVNC exige un chemin complet.
-	dossierPoste = `C:\Users\Public\Documents`
-	maxEntrees   = 10000 // entrées lues dans un dossier du poste
-)
-
-// PreparerFichiers construit la zone de dépôt du transfert de fichiers (dossier 0700). Sans dossier
-// configuré, ou avec un plafond par fichier nul ou négatif, le transfert reste désactivé : depot
-// demeure nil et les points /fichier/* refusent. À appeler une fois au démarrage.
-func (g *Gateway) PreparerFichiers() error {
-	if g.FichierDir == "" || g.FichierCap <= 0 {
-		return nil
-	}
-	if err := os.MkdirAll(g.FichierDir, 0o700); err != nil {
-		return err
-	}
-	g.depot = &depot{racine: g.FichierDir, capFichier: g.FichierCap, quota: g.FichierQuota}
-	slog.Info("transfert de fichiers activé", "dossier", g.FichierDir, "plafond_Mo", g.FichierCap>>20, "quota_Mo", g.FichierQuota>>20)
-	return nil
-}
-
-// connexionFT ouvre une connexion dédiée au poste, authentifiée exactement comme la session, pour
-// un transfert de fichiers (modèle courtier). Elle ne demande JAMAIS de mise à jour d'image : le
-// transfert n'a donc aucun effet sur le flux noVNC en direct. Le secret du coffre est effacé dès
-// l'authentification faite. La connexion rendue porte déjà un délai couvrant tout le transfert. Un poste
-// qui n'est pas UltraVNC rend errHorsUltra : le transfert est une extension d'UltraVNC.
-func (g *Gateway) connexionFT(ctx context.Context, p *plan) (net.Conn, *rfb.Transfert, error) {
-	up, err := g.dial(ctx, p)
-	if err != nil {
-		return nil, nil, err
-	}
-	up.SetDeadline(time.Now().Add(consentTimeout))
-	_, _, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
-		Password: string(p.secret), Info: p.sess.Display + " (transfert via le bastion)"})
-	clear(p.secret)
-	if err == nil && !ultra {
-		err = errHorsUltra
-	}
-	if err != nil {
-		up.Close()
-		return nil, nil, err
-	}
-	up.SetDeadline(time.Now().Add(permissionTimeout))
-	t, err := rfb.OuvrirTransfert(up)
-	if err != nil {
-		up.Close()
-		var delai net.Error
-		if errors.As(err, &delai) && delai.Timeout() {
-			err = rfb.Refused{Msg: "le poste n'a pas répondu à la demande de transfert : vérifier que le transfert de fichiers est activé dans UltraVNC"}
-		} else if errors.Is(err, rfb.ErrTransfertInterdit) {
-			err = rfb.Refused{Msg: err.Error()}
-		}
-		return nil, nil, err
-	}
-	up.SetDeadline(time.Now().Add(fichierTimeout))
-	return up, t, nil
-}
-
-var errHorsUltra = rfb.Refused{Msg: "le poste ne gère pas le transfert de fichiers (hors UltraVNC)"}
-
-// refusFichier dit pourquoi un transfert ne peut pas avoir lieu, une condition à la fois : zone de
-// transfert désactivée côté serveur (BASTION_FT_CAP à 0), droit d'envoi ou de réception absent de
-// l'autorisation. Renvoie ok à vrai si les deux conditions sont réunies. Le droit reste exigé ici,
-// côté passerelle ; le portail ne décide jamais.
-func (g *Gateway) refusFichier(p *plan, droit access.Features) (string, bool) {
-	if g.depot == nil {
-		return "transfert de fichiers désactivé sur le serveur (BASTION_FT_CAP)", false
-	}
-	if !p.grant.Features.Has(droit) {
-		if droit == access.FileSend {
-			return p.mName + " : droit d'envoi de fichier absent de l'autorisation", false
-		}
-		return p.mName + " : droit de réception de fichier absent de l'autorisation", false
-	}
-	return "", true
-}
-
-// fichierEnvoi reçoit un fichier du navigateur (HTTPS, relayé par le portail) et le pousse vers le
-// poste. Tout est revérifié ici : session, ticket, autorisation et droit FileSend. Le fichier est
-// d'abord déposé dans la zone dédiée (plafond, quota, SHA-256 exacts) puis envoyé sur une connexion
-// dédiée. Il est effacé à la fin comme en cas d'échec, et chaque transfert est journalisé.
-func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ip := clientIP(r)
-	p, err := g.autoriser(ctx, r)
-	if p == nil {
-		if err != nil && !errors.Is(err, access.ErrDenied) {
-			slog.Error("autorisation", "err", err)
-		}
-		http.Error(w, "accès refusé", http.StatusForbidden)
-		return
-	}
-	defer clear(p.secret)
-	name := p.sess.Name
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
-		http.Error(w, "accès refusé", http.StatusForbidden)
-		return
-	}
-	if msg, ok := g.refusFichier(p, access.FileSend); !ok {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
-		http.Error(w, msg, http.StatusForbidden)
-		return
-	}
-	nom, err := nomPoste(r.URL.Query().Get("nom"))
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
-		http.Error(w, "nom refusé : "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	st, err := g.depot.recevoir(nom, http.MaxBytesReader(w, r.Body, g.FichierCap+1))
-	if err != nil {
-		code, msg := http.StatusBadRequest, "fichier refusé : "+err.Error()
-		if errors.Is(err, errFichierTropGrand) {
-			code, msg = http.StatusRequestEntityTooLarge, "fichier trop grand (plafond "+strconv.FormatInt(g.FichierCap>>20, 10)+" Mio)"
-		} else if errors.Is(err, errQuotaDepot) {
-			code, msg = http.StatusInsufficientStorage, "quota de la zone de transfert atteint"
-		}
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
-		http.Error(w, msg, code)
-		return
-	}
-	defer g.depot.supprimer(st)
-
-	conn, tr, err := g.connexionFT(ctx, p)
-	if err != nil {
-		msg := "connexion au poste impossible"
-		if e := (rfb.Refused{}); errors.As(err, &e) {
-			msg = e.Msg
-		} else {
-			slog.Warn("transfert", "machine", p.mName, "err", err)
-		}
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", p.mName+" : "+msg)
-		http.Error(w, msg, http.StatusBadGateway)
-		return
-	}
-	defer conn.Close()
-
-	f, err := os.Open(st.chemin)
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", p.mName+" : lecture du dépôt")
-		http.Error(w, "erreur interne", http.StatusInternalServerError)
-		return
-	}
-	defer f.Close()
-
-	if err := g.pousser(tr, st, f); err != nil {
-		code, msg := http.StatusBadGateway, "transfert interrompu"
-		switch {
-		case errors.Is(err, errDejaPresent):
-			code, msg = http.StatusConflict, err.Error()
-		case errors.Is(err, rfb.ErrTransfertRefuse), errors.Is(err, rfb.ErrDossierIllisible), errors.Is(err, errNonRetrouve):
-			msg = err.Error()
-		default:
-			slog.Warn("transfert", "machine", p.mName, "err", err)
-		}
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", fmt.Sprintf("%s : %s (%s)", p.mName, st.nom, msg))
-		http.Error(w, msg, code)
-		return
-	}
-	audit.Log(ctx, g.DB, name, ip, "session.fichier",
-		fmt.Sprintf("vers %s : %s (%d o, SHA-256 %s)", p.mName, dossierPoste+`\`+st.nom, st.taille, st.sha))
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"nom": st.nom, "taille": st.taille, "sha": st.sha})
-}
-
-var (
-	errDejaPresent = errors.New("un fichier porte déjà ce nom dans " + dossierPoste + " sur le poste : il n'est pas remplacé")
-	errNonRetrouve = errors.New("le poste n'a pas gardé le fichier en entier")
-)
-
-// pousser envoie le fichier dans dossierPoste. Un fichier déjà présent n'est jamais remplacé, et le résultat
-// est relu : le protocole n'a pas d'accusé de réception, un envoi sans erreur ne prouve rien.
-func (g *Gateway) pousser(tr *rfb.Transfert, st *fichierStocke, f io.Reader) error {
-	l, err := tr.Lister(dossierPoste, maxEntrees)
-	if err != nil {
-		return err
-	}
-	if _, ok := trouver(l, st.nom); ok {
-		return errDejaPresent
-	}
-	if err := tr.Envoyer(dossierPoste+`\`+st.nom, uint64(st.taille), time.Now(), f); err != nil {
-		return err
-	}
-	if l, err = tr.Lister(dossierPoste, maxEntrees); err != nil {
-		return err
-	}
-	if e, ok := trouver(l, st.nom); !ok || e.Taille != st.taille {
-		return errNonRetrouve
-	}
-	return nil
-}
-
-func trouver(l []rfb.Entree, nom string) (rfb.Entree, bool) {
-	for _, e := range l {
-		if strings.EqualFold(e.Nom, nom) { // Windows ne distingue pas la casse
-			return e, true
-		}
-	}
-	return rfb.Entree{}, false
-}
-
-// fichierReception télécharge un fichier DEPUIS le poste et le renvoie au navigateur (HTTPS, relayé
-// par le portail). Tout est revérifié ici : session, ticket, autorisation et droit FileRecv. Le
-// fichier est tiré sur une connexion dédiée (jamais d'image), déposé dans la zone dédiée (plafond,
-// quota, SHA-256), journalisé, renvoyé en pièce jointe, puis supprimé (à la fin comme en cas
-// d'échec). Seul un nom simple est accepté : le téléchargement arborescent viendra avec l'interface.
-func (g *Gateway) fichierReception(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ip := clientIP(r)
-	p, err := g.autoriser(ctx, r)
-	if p == nil {
-		if err != nil && !errors.Is(err, access.ErrDenied) {
-			slog.Error("autorisation", "err", err)
-		}
-		http.Error(w, "accès refusé", http.StatusForbidden)
-		return
-	}
-	defer clear(p.secret)
-	name := p.sess.Name
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
-		http.Error(w, "accès refusé", http.StatusForbidden)
-		return
-	}
-	if msg, ok := g.refusFichier(p, access.FileRecv); !ok {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
-		http.Error(w, msg, http.StatusForbidden)
-		return
-	}
-	nom := r.URL.Query().Get("nom")
-	nom, err = nomPoste(nom)
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
-		http.Error(w, "nom refusé : "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	conn, tr, err := g.connexionFT(ctx, p)
-	if err != nil {
-		msg := "connexion au poste impossible"
-		if e := (rfb.Refused{}); errors.As(err, &e) {
-			msg = e.Msg
-		} else {
-			slog.Warn("transfert", "machine", p.mName, "err", err)
-		}
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", p.mName+" : "+msg)
-		http.Error(w, msg, http.StatusBadGateway)
-		return
-	}
-	defer conn.Close()
-
-	st, err := g.depot.recevoirDepuis(nom, func(dst io.Writer, borne int64) (int64, error) {
-		return tr.Recevoir(dossierPoste+`\`+nom, dst, borne)
-	})
-	if err != nil {
-		if errors.Is(err, rfb.ErrTransfertRefuse) {
-			audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", fmt.Sprintf("%s : %s refusé ou introuvable", p.mName, nom))
-			http.Error(w, "le poste a refusé le fichier : introuvable dans "+dossierPoste+", ou verrouillé", http.StatusNotFound)
-			return
-		}
-		if errors.Is(err, rfb.ErrPlafond) {
-			msg := "fichier trop grand (plafond " + strconv.FormatInt(g.FichierCap>>20, 10) + " Mio)"
-			audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", fmt.Sprintf("%s : %s, %s", p.mName, nom, msg))
-			http.Error(w, msg, http.StatusRequestEntityTooLarge)
-			return
-		}
-		slog.Warn("transfert", "machine", p.mName, "err", err)
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", fmt.Sprintf("%s : %s (%s)", p.mName, nom, err))
-		http.Error(w, "transfert interrompu", http.StatusBadGateway)
-		return
-	}
-	defer g.depot.supprimer(st)
-
-	audit.Log(ctx, g.DB, name, ip, "session.fichier",
-		fmt.Sprintf("depuis %s : %s (%d o, SHA-256 %s)", p.mName, dossierPoste+`\`+st.nom, st.taille, st.sha))
-
-	f, err := os.Open(st.chemin)
-	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", p.mName+" : lecture du dépôt")
-		http.Error(w, "erreur interne", http.StatusInternalServerError)
-		return
-	}
-	defer f.Close()
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", st.nom))
-	w.Header().Set("Content-Length", fmt.Sprint(st.taille))
-	io.Copy(w, f)
-}
-
 func (g *Gateway) serveVNC(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -1098,7 +813,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 			slog.Warn("audit chat", "session", id, "err", err)
 		}
 	}
-	reason := g.relay(ctx, ws, up, init, p, id, rec, logChat)
+	reason := g.relay(ctx, ws, up, init, p, id, ip, rec, logChat)
 	closeRec() // ferme l'enregistrement avant d'en publier l'empreinte
 	if rec != nil && recOK {
 		// Empreinte du fichier d'enregistrement, émise dans le journal donc déportée hors du
@@ -1118,7 +833,7 @@ func (g *Gateway) end(ctx context.Context, id int64, reason string) {
 	}
 }
 
-func (g *Gateway) relay(ctx context.Context, ws *websocket.Conn, up net.Conn, init []byte, p *plan, id int64, rec *vault.Recorder, logChat func(string)) string {
+func (g *Gateway) relay(ctx context.Context, ws *websocket.Conn, up net.Conn, init []byte, p *plan, id int64, ip string, rec *vault.Recorder, logChat func(string)) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	down := websocket.NetConn(ctx, ws, websocket.MessageBinary)
@@ -1131,6 +846,8 @@ func (g *Gateway) relay(ctx context.Context, ws *websocket.Conn, up net.Conn, in
 	start := time.Now()
 	var last atomic.Int64
 	last.Store(start.UnixNano())
+	finTransferts := g.inscrire(ctx, p, id, ip, &last)
+	defer finTransferts()
 	why := make(chan string, 3)
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -1150,6 +867,7 @@ func (g *Gateway) relay(ctx context.Context, ws *websocket.Conn, up net.Conn, in
 	wg.Go(func() { why <- g.toBrowser(up, down, rec, start) })
 	wg.Go(func() { why <- g.watch(ctx, p, id, start, &last) })
 	reason := <-why
+	finTransferts()
 	// Le poste d'abord : plus rien ne passe. Puis le navigateur, tant que le contexte vit encore,
 	// sinon la connexion tombe sans que le motif lui parvienne.
 	up.Close()
@@ -1413,7 +1131,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		return refused(err)
 	}
 
-	reason := g.relaySSH(ctx, ws, cli, p, id, rec)
+	reason := g.relaySSH(ctx, ws, cli, p, id, ip, rec)
 	closeRec() // ferme l'enregistrement avant d'en publier l'empreinte
 	if rec != nil && recOK {
 		audit.Log(context.WithoutCancel(ctx), g.DB, name, ip, "session.enregistrement", fmt.Sprintf("n° %d, %s, empreinte %s", id, recFile, rec.Sum()))
@@ -1426,13 +1144,15 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 // relaySSH fait passer les octets dans les deux sens entre le navigateur et le terminal de la
 // cible, enregistre la sortie (horodatée, comme le VNC) et surveille en parallèle la durée,
 // l'inactivité, la coupure administrateur et le maintien des droits.
-func (g *Gateway) relaySSH(ctx context.Context, ws *websocket.Conn, cli *ssh.Client, p *plan, id int64, rec *vault.Recorder) string {
+func (g *Gateway) relaySSH(ctx context.Context, ws *websocket.Conn, cli *ssh.Client, p *plan, id int64, ip string, rec *vault.Recorder) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	down := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	start := time.Now()
 	var last atomic.Int64
 	last.Store(start.UnixNano())
+	finTransferts := g.inscrire(ctx, p, id, ip, &last)
+	defer finTransferts()
 	why := make(chan string, 3)
 	var wg sync.WaitGroup
 	// Navigateur -> cible : frappes relayées vers l'entrée du terminal, mais seulement si
@@ -1490,6 +1210,7 @@ func (g *Gateway) relaySSH(ctx context.Context, ws *websocket.Conn, cli *ssh.Cli
 	})
 	wg.Go(func() { why <- g.watchSSH(ctx, p, id, start, &last) })
 	reason := <-why
+	finTransferts()
 	// On coupe d'abord la cible, puis le navigateur tant que le contexte vit encore.
 	cli.Fermer()
 	closeWS(ws, 4000, reason)

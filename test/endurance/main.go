@@ -168,7 +168,7 @@ func prepare(ctx context.Context) *bench {
 		}
 	}
 	run(`INSERT OR IGNORE INTO ugroups VALUES(900,'endurance')`)
-	run(`INSERT OR IGNORE INTO mgroups VALUES(900,'endurance')`)
+	run(`INSERT OR IGNORE INTO mgroups(id,name) VALUES(900,'endurance')`)
 	run(`INSERT OR IGNORE INTO machines(id,name,host,port,auth,allow_weak) VALUES(900,'endurance','127.0.0.1',?,'vnc',0)`, *target)
 	run(`INSERT OR IGNORE INTO mgroup_members VALUES(900,900)`)
 	run(`INSERT OR REPLACE INTO accounts VALUES(900,'endurance','','127.0.0.0/16',?)`, key.Seal(vault.AccountContext(900, "", "127.0.0.0/16"), []byte(pass)))

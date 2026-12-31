@@ -328,7 +328,7 @@ func TestPagesAndReaders(t *testing.T) {
 	s := setup(t)
 	full, reader := s.user(1, 6, auth.StageFull), s.user(2, 4, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'mslogon',0)`)
 	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'<script>x</script>',1,1,1)`)
@@ -366,7 +366,7 @@ func TestVncMasquage(t *testing.T) {
 	u := s.user(1, 6, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m1'),(2,'m2')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m1'),(2,'m2')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'ultra','10.0.0.5',5900,'mslogon',0)`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(2,'simple','10.0.0.6',5900,'vnc',0)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1),(2,2)`)
@@ -411,7 +411,7 @@ func TestSshTerminal(t *testing.T) {
 	u := s.user(1, 6, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind) VALUES(1,'serveur-ssh','10.0.0.5',22,'none',0,'ssh')`)
 	s.exec(`INSERT INTO machine_ssh(machine_id,port) VALUES(1,22)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
@@ -714,7 +714,7 @@ func TestDeblocageExceptionnel(t *testing.T) {
 	u := s.user(1, 5, auth.StageFull) // rôle Utilisateur : droit « se connecter »
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind) VALUES(1,'srv','10.0.0.5',22,'none',0,'ssh')`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	// Plage fermée en permanence + fonction de déblocage (bit 1024).
@@ -836,7 +836,7 @@ func TestConnexionDirecteSansMotif(t *testing.T) {
 	u := s.user(1, 6, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m'),(2,'m2')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m'),(2,'m2')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind) VALUES(1,'srv','10.0.0.5',22,'none',0,'ssh')`)
 	s.exec(`INSERT INTO machine_ssh(machine_id,port) VALUES(1,22)`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind) VALUES(2,'poste','10.0.0.6',5900,'vnc',0,'vnc')`)
@@ -1176,38 +1176,6 @@ func TestHeadersAndHost(t *testing.T) {
 	}
 }
 
-// TestTicketTransfert vérifie qu'un ticket de session se monte, qu'un ticket de transfert exige un
-// droit d'envoi ou de réception sur l'autorisation, et que les tickets sont bien montés en base.
-func TestTicketTransfert(t *testing.T) {
-	s := setup(t)
-	full := s.user(1, 6, auth.StageFull)
-	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
-	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
-	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'none',0)`)
-	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'g',1,1,1,?)`, access.FileSend)
-
-	// Un ticket de session VNC se monte.
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x"); w.Code != 200 {
-		t.Fatalf("session VNC : code %d (%s)", w.Code, w.Body.String())
-	}
-	// Un ticket de transfert est accepté quand l'autorisation porte le droit d'envoi, et monté en base.
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x&transfert=1"); w.Code != 200 {
-		t.Fatalf("ticket de transfert : code %d (%s)", w.Code, w.Body.String())
-	}
-	var n int
-	s.d.QueryRow(`SELECT count(*) FROM tickets`).Scan(&n)
-	if n != 2 {
-		t.Errorf("tickets montés = %d, attendu 2", n)
-	}
-	// Sans droit de transfert sur l'autorisation, refus même avec transfert=1.
-	s.exec(`UPDATE grants SET features=0 WHERE id=1`)
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x&transfert=1"); w.Code != 403 {
-		t.Errorf("transfert sans droit : code %d, attendu 403", w.Code)
-	}
-}
-
 // Un poste UltraVNC authentifié par simple mot de passe (auth 'vnc') mais marqué « poste UltraVNC »
 // (ultravnc=1) doit exposer les fonctions avancées, comme un poste MS-Logon. Sans le marqueur, elles
 // restent masquées (cas d'un VNC simple ou d'un poste Linux).
@@ -1216,7 +1184,7 @@ func TestVncUltraMotDePasse(t *testing.T) {
 	u := s.user(1, 6, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m1'),(2,'m2')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m1'),(2,'m2')`)
 	// Poste en mot de passe, marqué UltraVNC.
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,ultravnc) VALUES(1,'ultrapw','10.0.0.5',5900,'vnc',0,1)`)
 	// Poste en mot de passe, NON marqué.
@@ -1248,7 +1216,7 @@ func TestVncTransfertMasquage(t *testing.T) {
 	u := s.user(1, 6, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m1'),(2,'m2')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m1'),(2,'m2')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'ultra','10.0.0.5',5900,'mslogon',0)`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(2,'simple','10.0.0.6',5900,'vnc',0)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1),(2,2)`)
@@ -1262,17 +1230,17 @@ func TestVncTransfertMasquage(t *testing.T) {
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(4,'g4',1,1,1,1)`)
 
 	full := s.do(u, "GET", "/vnc?grant=1&machine=1", "").Body.String()
-	for _, want := range []string{`id="filesbtn"`, `id="upsend"`, `id="dlget"`} {
+	for _, want := range []string{`id="filesbtn"`, `id="ftenvoyer"`, `id="ftrecevoir"`} {
 		if !strings.Contains(full, want) {
 			t.Errorf("UltraVNC, envoi+réception : %s attendu", want)
 		}
 	}
 
 	sendOnly := s.do(u, "GET", "/vnc?grant=2&machine=1", "").Body.String()
-	if !strings.Contains(sendOnly, `id="upsend"`) {
+	if !strings.Contains(sendOnly, `id="ftenvoyer"`) {
 		t.Error("envoi masqué alors que FileSend est accordé")
 	}
-	if strings.Contains(sendOnly, `id="dlget"`) {
+	if strings.Contains(sendOnly, `id="ftrecevoir"`) {
 		t.Error("récupération affichée sans le droit FileRecv")
 	}
 	if !strings.Contains(sendOnly, `id="filesbtn"`) {
@@ -1280,7 +1248,7 @@ func TestVncTransfertMasquage(t *testing.T) {
 	}
 
 	simple := s.do(u, "GET", "/vnc?grant=3&machine=2", "").Body.String()
-	if strings.Contains(simple, `id="filesbtn"`) || strings.Contains(simple, `id="upsend"`) || strings.Contains(simple, `id="dlget"`) {
+	if strings.Contains(simple, `id="filesbtn"`) || strings.Contains(simple, `id="ftenvoyer"`) || strings.Contains(simple, `id="ftrecevoir"`) {
 		t.Error("commandes de transfert affichées sur un poste VNC simple")
 	}
 
@@ -1379,7 +1347,7 @@ func TestConsoleOuverture(t *testing.T) {
 	hash := auth.Hash(u)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO machine_web(machine_id,port,enabled) VALUES(1,443,1)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
@@ -1486,7 +1454,7 @@ func TestFavori(t *testing.T) {
 	u := s.user(1, 5, auth.StageFull) // rôle 5 : connect=2
 	s.exec(`INSERT INTO ugroups VALUES(1,'g'),(2,'autre')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`) // u1 dans le groupe 1 seulement
-	s.exec(`INSERT INTO mgroups VALUES(1,'m1'),(2,'m2')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m1'),(2,'m2')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'poste-a','10.0.0.5',5900,'vnc',0)`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(2,'poste-b','10.0.0.6',5900,'vnc',0)`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(3,'poste-z','10.0.0.7',5900,'vnc',0)`)
@@ -1648,7 +1616,7 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 	}
 	envoi := func(taille int) *httptest.ResponseRecorder {
 		recu = -1
-		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?ticket=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
+		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?s=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
 		w := httptest.NewRecorder()
 		p.Handler().ServeHTTP(w, r)

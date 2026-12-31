@@ -37,6 +37,20 @@ blocage du poste, plein écran. **Terminer** ferme la session.
 Le presse-papiers passe par une zone de texte : y coller un texte puis *Envoyer au poste*. Ne pas y laisser un mot
 de passe.
 
+### Transférer des fichiers
+
+En VNC sur un poste UltraVNC, et en SSH, le bouton *Fichiers* apparaît si l'autorisation permet d'envoyer ou de récupérer.
+Il ouvre deux listes : cet ordinateur à gauche, la cible à droite.
+
+1. *Choisir un dossier* sur cet ordinateur. Le navigateur demande la permission. S'il n'offre pas cette fonction, choisir des
+   fichiers ou un dossier à envoyer.
+2. À droite, ouvrir le dossier de destination. On ne sort pas du dossier autorisé par l'administrateur.
+3. Cocher des fichiers ou des dossiers, puis *Envoyer vers la cible* ou *Récupérer sur cet ordinateur*.
+
+Si un fichier existe déjà, l'explorateur demande de le garder ou de le remplacer. *Annuler* arrête l'opération en cours ; les
+fichiers déjà passés restent. L'original n'est jamais supprimé. Chaque transfert est inscrit au journal, et l'explorateur se
+ferme avec la session.
+
 ### Accès en lecture seule
 
 Sans le droit « Clavier et souris », on regarde sans agir : aucune frappe ne part vers un poste ou un serveur, et une
@@ -92,6 +106,7 @@ fonctions nécessaires. Le détail de chaque réglage est dans
 Facultatif. **Réglages SMTP**, réservé à l'administrateur complet, déclare le serveur d'envoi
 ([réglages](CONFIGURATION.md#envoi-des-e-mails-smtp)). Choisir ensuite le facteur de chaque compte sur sa fiche :
 [deuxième facteur](docs/administration/users-and-roles.md#deuxième-facteur-dun-compte).
+*Tester l'envoi* écrit à l'adresse de votre propre compte et affiche la cause d'un échec.
 
 ### Suivre et couper une session
 
@@ -105,7 +120,7 @@ aux mêmes rôles que la relecture des enregistrements.
 
 ### Superviser
 
-**Supervision** montre l'état des services, la version, les correctifs Ubuntu en attente, l'espace disque et les
+**Supervision** montre l'état du portail, de la passerelle, de la base, des services et de l'heure, la version, les correctifs Ubuntu en attente, l'espace disque et les
 certificats qui expirent dans les 30 jours.
 
 **Mise à jour**, réservée à l'administrateur complet, annonce la dernière version publiée et liste les

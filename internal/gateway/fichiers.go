@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -16,209 +15,130 @@ import (
 var (
 	errFichierTropGrand = errors.New("fichier trop grand")
 	errQuotaDepot       = errors.New("quota de la zone de transfert atteint")
+	errDisque           = errors.New("espace disque insuffisant sur le bastion")
 )
 
-// nomSur assainit un nom de fichier reçu pour un transfert. Il n'autorise qu'un nom simple,
-// sans chemin : pas de séparateur, pas de « . » ni « .. », pas de caractère de contrôle, taille
-// bornée. C'est la première barrière contre la traversée de chemin (modèle courtier : le fichier
-// est ensuite écrit dans la zone de dépôt dédiée de la passerelle, jamais dans un chemin choisi
-// par l'utilisateur). Les espaces de bord sont retirés. Renvoie le nom sûr ou une erreur.
-func nomSur(nom string) (string, error) {
-	n := strings.TrimSpace(nom)
-	if n == "" {
-		return "", errors.New("nom de fichier vide")
-	}
-	if len(n) > 255 {
-		return "", errors.New("nom de fichier trop long")
-	}
-	if strings.ContainsAny(n, `/\`) {
-		return "", errors.New("nom de fichier avec séparateur de chemin")
-	}
-	for _, r := range n {
-		if r < 0x20 || r == 0x7f {
-			return "", errors.New("nom de fichier avec caractère de contrôle")
-		}
-	}
-	if n == "." || n == ".." {
-		return "", errors.New("nom de fichier réservé")
-	}
-	if filepath.Base(n) != n {
-		return "", errors.New("nom de fichier non simple")
-	}
-	return n, nil
-}
-
-// nomPoste ajoute à nomSur ce que Windows interdit : « : » désignerait un flux caché d'un autre fichier, et
-// un point ou une espace en fin de nom disparaît sur le poste, donc le contrôle porterait sur un autre nom.
-func nomPoste(nom string) (string, error) {
-	n, err := nomSur(nom)
-	if err != nil {
-		return "", err
-	}
-	if strings.ContainsAny(n, `<>:"|?*`) || strings.HasSuffix(n, ".") {
-		return "", errors.New("nom de fichier interdit sous Windows")
-	}
-	base, _, _ := strings.Cut(strings.ToUpper(n), ".")
-	switch base = strings.TrimRight(base, " "); {
-	case base == "CON", base == "PRN", base == "AUX", base == "NUL",
-		len(base) == 4 && (base[:3] == "COM" || base[:3] == "LPT") && base[3] >= '0' && base[3] <= '9':
-		return "", errors.New("nom de fichier réservé par Windows")
-	}
-	return n, nil
-}
-
-// fichierStocke décrit un fichier déposé dans la zone de transfert. `nom` est le nom d'origine
-// assaini (transmis au poste), `chemin` le fichier réel sur le bastion (nom temporaire unique,
-// jamais un nom choisi par l'utilisateur), `taille` les octets exacts et `sha` leur SHA-256.
+// fichierStocke décrit un fichier déposé dans la zone de transfert : `chemin` est le fichier réel sur le
+// bastion (nom temporaire unique, jamais un nom choisi par l'utilisateur), `taille` les octets exacts et
+// `sha` leur SHA-256.
 type fichierStocke struct {
 	chemin string
-	nom    string
 	taille int64
 	sha    string
 }
 
-// depot est la zone de dépôt dédiée du transfert de fichiers (modèle courtier), côté passerelle,
-// dans un dossier 0700 qu'elle seule lit. `capFichier` borne un fichier, `quota` borne le dépôt
-// entier. capFichier <= 0 signifie transfert désactivé. Les transferts sont sérialisés par `mu`
-// pour que le contrôle du quota reste juste : acceptable ici (transferts d'admin peu fréquents).
+// depot est la zone de dépôt des transferts de fichiers, côté passerelle, dans un dossier 0700 qu'elle seule
+// lit. `capFichier` borne un fichier, `quota` borne le dépôt entier. La place est réservée avant d'écrire,
+// donc plusieurs transferts peuvent avancer ensemble sans jamais dépasser le quota.
 type depot struct {
 	racine     string
 	capFichier int64
 	quota      int64
-	mu         sync.Mutex
+	minLibre   uint64 // octets à laisser libres sur le disque (0 = sans contrôle)
+
+	mu  sync.Mutex
+	occ int64 // octets réservés ou occupés
 }
 
-// usage somme la taille des fichiers présents dans le dépôt.
-func (d *depot) usage() (int64, error) {
-	entrees, err := os.ReadDir(d.racine)
+const prefixeDepot = "ft-"
+
+// purger efface ce qu'un arrêt brutal aurait laissé. Seuls les fichiers du dépôt lui-même sont touchés.
+func (d *depot) purger() error {
+	restes, err := filepath.Glob(filepath.Join(d.racine, prefixeDepot+"*"))
 	if err != nil {
-		return 0, err
+		return err
 	}
-	var total int64
-	for _, e := range entrees {
-		info, err := e.Info()
+	for _, f := range restes {
+		if err := os.Remove(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reserver retient n octets ; liberer les rend.
+func (d *depot) reserver(n int64) error {
+	if d.minLibre > 0 {
+		if libre, err := freeBytes(d.racine); err == nil && libre < d.minLibre+uint64(n) {
+			return errDisque
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if n > d.quota-d.occ {
+		return errQuotaDepot
+	}
+	d.occ += n
+	return nil
+}
+
+func (d *depot) liberer(n int64) {
+	d.mu.Lock()
+	d.occ -= n
+	d.mu.Unlock()
+}
+
+// recevoir écrit le flux r dans le dépôt. annonce est la taille déclarée par le navigateur, ou -1 : elle
+// évite de recevoir pour rien un fichier trop grand, mais seule la taille lue fait foi.
+func (d *depot) recevoir(annonce int64, r io.Reader) (*fichierStocke, error) {
+	borne := d.capFichier
+	if annonce > borne {
+		return nil, errFichierTropGrand
+	}
+	if annonce >= 0 {
+		borne = annonce
+	}
+	return d.ecrire(borne, func(w io.Writer) (int64, error) {
+		n, err := io.Copy(w, io.LimitReader(r, borne+1)) // un octet de plus trahit un dépassement
+		if err == nil && n > borne {
+			err = errFichierTropGrand
+		}
+		if err == nil && annonce >= 0 && n != annonce {
+			err = io.ErrUnexpectedEOF
+		}
+		return n, err
+	})
+}
+
+// ecrire crée un fichier temporaire unique, y laisse `lire` écrire au plus borne octets, et calcule la taille
+// et le SHA-256 exacts au vol. En cas d'erreur, aucun fichier n'est laissé derrière.
+func (d *depot) ecrire(borne int64, lire func(io.Writer) (int64, error)) (_ *fichierStocke, err error) {
+	if err := d.reserver(borne); err != nil {
+		return nil, err
+	}
+	pris := borne
+	defer func() {
 		if err != nil {
-			// Un transfert concurrent peut effacer son fichier (supprimer) entre ReadDir et Info :
-			// l'entrée a disparu, elle ne compte simplement plus dans l'usage courant. Toute autre
-			// erreur reste remontée.
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return 0, err
+			d.liberer(pris)
 		}
-		if !info.IsDir() {
-			total += info.Size()
-		}
-	}
-	return total, nil
-}
-
-// recevoir écrit le flux r dans le dépôt sous un nom temporaire unique, en imposant le plafond
-// par fichier ET le quota du dépôt, et calcule la taille et le SHA-256 exacts. En cas d'erreur
-// (nom refusé, plafond ou quota dépassé, écriture), aucun fichier n'est laissé derrière.
-func (d *depot) recevoir(nom string, r io.Reader) (*fichierStocke, error) {
-	sr, err := nomSur(nom)
+	}()
+	f, err := os.CreateTemp(d.racine, prefixeDepot+"*")
 	if err != nil {
 		return nil, err
 	}
-	if d.capFichier <= 0 {
-		return nil, errors.New("transfert de fichiers désactivé")
-	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	u, err := d.usage()
-	if err != nil {
-		return nil, err
-	}
-	limite := d.capFichier
-	if reste := d.quota - u; reste < limite {
-		limite = reste
-	}
-	if limite <= 0 {
-		return nil, errQuotaDepot
-	}
-
-	f, err := os.CreateTemp(d.racine, "ft-*")
-	if err != nil {
-		return nil, err
-	}
-	chemin := f.Name()
 	h := sha256.New()
-	// LimitReader à limite+1 : si l'on peut lire plus que `limite`, le fichier dépasse.
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, limite+1))
-	cerr := f.Close()
+	n, err := lire(io.MultiWriter(f, h))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > borne {
+		err = errFichierTropGrand
+	}
 	if err != nil {
-		os.Remove(chemin)
+		os.Remove(f.Name())
 		return nil, err
 	}
-	if cerr != nil {
-		os.Remove(chemin)
-		return nil, cerr
-	}
-	if n > limite {
-		os.Remove(chemin)
-		if n > d.capFichier {
-			return nil, errFichierTropGrand
-		}
-		return nil, errQuotaDepot
-	}
-	return &fichierStocke{chemin: chemin, nom: sr, taille: n, sha: hex.EncodeToString(h.Sum(nil))}, nil
+	d.liberer(borne - n)
+	pris = n
+	return &fichierStocke{chemin: f.Name(), taille: n, sha: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// recevoirDepuis dépose dans la zone un fichier reçu DEPUIS une source (le poste). Il crée un
-// fichier temporaire unique dans le dossier 0700, calcule le plafond autorisé (plafond par fichier
-// ET quota du dépôt), puis appelle `lire` qui doit écrire le contenu dans le writer fourni sans
-// dépasser `borne` et renvoyer le nombre d'octets. La taille et le SHA-256 exacts sont calculés au
-// vol. En cas d'erreur (nom refusé, quota, échec de lecture), aucun fichier n'est laissé derrière.
-func (d *depot) recevoirDepuis(nom string, lire func(w io.Writer, borne int64) (int64, error)) (*fichierStocke, error) {
-	sr, err := nomSur(nom)
-	if err != nil {
-		return nil, err
-	}
-	if d.capFichier <= 0 {
-		return nil, errors.New("transfert de fichiers désactivé")
-	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	u, err := d.usage()
-	if err != nil {
-		return nil, err
-	}
-	limite := d.capFichier
-	if reste := d.quota - u; reste < limite {
-		limite = reste
-	}
-	if limite <= 0 {
-		return nil, errQuotaDepot
-	}
-
-	f, err := os.CreateTemp(d.racine, "ft-*")
-	if err != nil {
-		return nil, err
-	}
-	chemin := f.Name()
-	h := sha256.New()
-	n, err := lire(io.MultiWriter(f, h), limite)
-	cerr := f.Close()
-	if err != nil {
-		os.Remove(chemin)
-		return nil, err
-	}
-	if cerr != nil {
-		os.Remove(chemin)
-		return nil, cerr
-	}
-	return &fichierStocke{chemin: chemin, nom: sr, taille: n, sha: hex.EncodeToString(h.Sum(nil))}, nil
-}
-
-// supprimer efface un fichier déposé (à la fin du transfert ou en cas d'échec). Au mieux.
+// supprimer efface un fichier déposé, à la fin du transfert ou en cas d'échec.
 func (d *depot) supprimer(f *fichierStocke) {
 	if f == nil || f.chemin == "" {
 		return
 	}
 	os.Remove(f.chemin)
+	d.liberer(f.taille)
+	f.chemin = ""
 }

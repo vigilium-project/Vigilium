@@ -82,6 +82,10 @@ var (
 )
 
 // Check vérifie UNE autorisation précise : les droits de plusieurs autorisations ne s'additionnent pas.
+//
+// Le motif et le facteur frais peuvent aussi être exigés par un groupe de cibles. La règle la plus stricte
+// l'emporte : il suffit que l'autorisation OU un seul des groupes de la cible l'exige, y compris un groupe que
+// cette autorisation ne vise pas. Aucun réglage ne peut donc en lever un autre.
 func Check(ctx context.Context, d *sql.DB, userID, grantID, machineID int64, now time.Time) (*Grant, error) {
 	l, err := Level(ctx, d, userID, "connect")
 	if err != nil {
@@ -93,7 +97,10 @@ func Check(ctx context.Context, d *sql.DB, userID, grantID, machineID int64, now
 	g := &Grant{ID: grantID}
 	var acc sql.NullInt64
 	err = d.QueryRowContext(ctx, `
-SELECT g.name,g.features,g.account_id,g.max_min,g.idle_min,g.need_reason,g.need_mfa,g.record,t.hours
+SELECT g.name,g.features,g.account_id,g.max_min,g.idle_min,
+ g.need_reason OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=mm.machine_id AND q.need_reason),
+ g.need_mfa OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=mm.machine_id AND q.need_mfa),
+ g.record,t.hours
 FROM grants g JOIN timeframes t ON t.id=g.timeframe_id
 JOIN ugroup_members um ON um.group_id=g.ugroup_id AND um.user_id=?
 JOIN mgroup_members mm ON mm.group_id=g.mgroup_id AND mm.machine_id=?

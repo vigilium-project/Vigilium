@@ -70,6 +70,7 @@ func TestMigrationV1VersV2(t *testing.T) {
 		`INSERT INTO accounts(id,name,networks,secret_enc) VALUES(1,'compte-mig','10.0.0.0/24',x'abcd')`,
 		`CREATE TABLE mgroup_members(group_id INTEGER NOT NULL, machine_id INTEGER NOT NULL, PRIMARY KEY(group_id,machine_id)) STRICT`,
 		`CREATE TABLE grants(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, mgroup_id INTEGER NOT NULL, account_id INTEGER, timeframe_id INTEGER NOT NULL DEFAULT 1) STRICT`,
+		`CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE) STRICT`,
 		`PRAGMA user_version=1`,
 	} {
 		if _, err := raw.Exec(q); err != nil {

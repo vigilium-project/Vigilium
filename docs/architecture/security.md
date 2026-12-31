@@ -41,7 +41,8 @@ pull request.
    navigateur n'est transmis à un équipement. Les siens sont gardés par la passerelle, à part pour chaque console.
 5. **Décision d'accès côté passerelle.** Chaque session passe par `access.Check` : rôle, groupe, autorisation
    active et plage horaire, plus le facteur frais (TOTP ou code e-mail, selon la configuration du compte), le
-   motif et les durées exigés par l'autorisation. Il n'y a pas d'approbation par un tiers. Le déblocage
+   motif et les durées exigés par l'autorisation. Le motif et le facteur frais peuvent aussi être exigés par un groupe de
+   la cible : la règle la plus stricte l'emporte. Il n'y a pas d'approbation par un tiers. Le déblocage
    exceptionnel n'est accordé que sur facteur renouvelé (TOTP ou code e-mail selon le compte), borné,
    enregistré et journalisé. Une console web n'est pas filmée : le relevé de ses requêtes au journal tient lieu
    d'enregistrement. Il est obligatoire, et une action qui n'a pas pu y être inscrite ne part pas vers la cible. Les
@@ -52,6 +53,18 @@ pull request.
    `0700`, réservé à la passerelle.
 8. **Politique de contenu (CSP) stricte.** Seul `style-src` est assoupli, sur les pages de terminal et de
    relecture SSH, car xterm.js crée ses styles à l'exécution. `script-src` reste strict partout.
+
+**Transferts de fichiers.** Ils appliquent les règles ci-dessus, et les leurs :
+
+- Un transfert n'existe que pendant une session VNC ou SSH ouverte par la même personne, et s'arrête avec elle.
+- La passerelle relit l'autorisation et le droit d'envoyer ou de récupérer avant chaque opération. Masquer un bouton du portail
+  ne compte pas comme un contrôle.
+- Le navigateur ne donne qu'un chemin relatif au dossier autorisé de la cible. La passerelle contrôle chaque nom et refuse de
+  suivre un lien, à chaque niveau.
+- La taille est bornée par fichier et au total. La copie de passage est dans un dossier `0700` de la passerelle ; elle est effacée
+  à la fin de chaque transfert, quelle qu'en soit l'issue, à la fin de la session et au démarrage du service.
+- Un fichier déjà présent n'est remplacé que sur demande explicite. Le fichier d'origine n'est jamais supprimé.
+- Chaque transfert et chaque refus sont au journal, avec l'empreinte SHA-256 du contenu passé par le bastion.
 
 **Deuxième facteur par compte.** L'administrateur fixe, pour chaque compte, le TOTP, un code reçu par e-mail,
 ou les deux (au moins un ; jamais les deux exigés ensemble). La personne présente l'un des facteurs à la
@@ -123,7 +136,10 @@ Faits établis à la lecture du code, à prendre en compte avant de déployer.
 | Mots de passe des cibles : pas de changement périodique automatique ; à la demande pour SSH seulement, option désactivée par défaut | Rotation dépendante d'une procédure | Calendrier de changement |
 | **Rotation SSH** : le compte doit être root ou pouvoir lancer `chpasswd` par `sudo` | Qui a ce droit peut changer tout mot de passe de la cible, root compris | Ne l'accorder que si ce compte administre déjà la machine ; sinon, changer le mot de passe à la main |
 | **Deuxième facteur par e-mail** : un compte en e-mail seul s'authentifie par mot de passe et code reçu par e-mail | Une boîte e-mail compromise, avec le mot de passe, suffit à ouvrir une session : l'e-mail n'est pas un second facteur aussi fort que le TOTP | Réserver le TOTP, ou les deux facteurs, aux comptes d'administration ; soigner la sécurité de la messagerie |
-| **Second facteur par e-mail** : les écrans VNC et SSH exigeant un code à la connexion, et la validation d'un transfert de fichiers, restent au TOTP | Un compte en e-mail seul ne peut pas satisfaire ce MFA de connexion | Donner le TOTP (ou les deux facteurs) aux comptes qui ouvrent des sessions VNC/SSH exigeant un MFA |
+| **Second facteur par e-mail** : les écrans VNC et SSH exigeant un code à la connexion restent au TOTP | Un compte en e-mail seul ne peut pas satisfaire ce MFA de connexion | Donner le TOTP (ou les deux facteurs) aux comptes qui ouvrent des sessions VNC/SSH exigeant un MFA |
+| **Transferts** : le contenu des fichiers n'est pas analysé | Un fichier dangereux passe comme un autre, dans les deux sens | Antivirus sur les postes et les cibles ; ne donner le droit d'envoi qu'aux autorisations qui en ont besoin |
+| **Transferts** : l'arrivée sur la cible est contrôlée par la taille, pas par une relecture du contenu | L'empreinte du journal est celle du fichier passé par le bastion | Comparer l'empreinte sur la cible pour un fichier important |
+| **Transferts en VNC** : comme l'image, les fichiers ne sont pas chiffrés entre le bastion et le poste | Lecture ou modification possible par qui contrôle ce réseau | Réseau d'administration isolé ; préférer SSH quand il existe |
 | Un attaquant **root** sur le serveur contrôle tout | Journal local falsifiable, secrets lisibles | Durcissement, collecteur distant |
 | Un seul serveur, sans bascule automatique | Panne du bastion : plus d'accès par lui | Accès de secours hors bastion, contrôlé et tracé |
 

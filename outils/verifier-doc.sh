@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Contrôle que la documentation suit le code : bash outils/verifier-doc.sh
 #
-#   - les liens et ancres entre documents existent ;
+#   - les liens et ancres entre documents existent, adresses GitHub de la branche principale comprises ;
 #   - chaque variable BASTION_ lue par le code est décrite, et l'inverse ;
 #   - chaque commande du programme et chaque événement du journal est décrit, et l'inverse ;
 #   - la version du schéma et la liste des paquets d'ARCHITECTURE.md sont à jour ;
@@ -23,7 +23,17 @@ mapfile -t docs < <(git ls-files --cached --others --exclude-standard '*.md' | g
 # ancres FICHIER : les ancres que GitHub donne aux titres (hors blocs de code).
 ancres() {
 	awk '/^ *```/ { code = !code; next } !code && /^#+ / { sub(/^#+ +/, ""); print tolower($0) }' "$1" |
-		sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g; s/[^[:alnum:] _-]//g; s/ /-/g'
+		sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g; s/[^[:alnum:] _-]//g; s/ /-/g' |
+		awk '{ print (vu[$0]++ ? $0 "-" (vu[$0] - 1) : $0) }' # un titre répété est numéroté : titre-1
+	# Ancres posées à la main.
+	grep -oE '<a (id|name)="[^"]+"' "$1" | cut -d '"' -f 2 || true
+}
+
+# liens FICHIER : cibles des liens, hors blocs de code : en ligne (avec ou sans titre), par référence, en HTML.
+liens() {
+	awk '/^ *```/ { code = !code; next } !code' "$1" |
+		grep -oE '\]\([^) ]+( "[^"]*")?\)|^ {0,3}\[[^]^]+\]: +[^ ]+|(src|srcset|href)="[^"]+"' |
+		sed -E 's/^\]\(//; s/( "[^"]*")?\)$//; s/^ *\[[^]]+\]: +//; s/^(src|srcset|href)="//; s/"$//'
 }
 
 for f in "${docs[@]}"; do
@@ -37,14 +47,26 @@ for f in "${docs[@]}"; do
 		elif [[ "$lien" == *'#'* ]] && ! ancres "$cible" | grep -qxF -- "${lien#*#}"; then
 			faute "$f : ancre absente : $lien"
 		fi
-	done < <(awk '/^ *```/ { code = !code; next } !code' "$f" |
-		grep -oE '\]\([^) ]+\)|(src|srcset)="[^"]+"' | sed -E 's/^\]\(//; s/\)$//; s/^(src|srcset)="//; s/"$//')
+	done < <(liens "$f")
 	# Fichiers du dépôt cités entre accents graves.
 	# shellcheck disable=SC2016 # accents graves littéraux
 	while read -r chemin; do
 		[ -e "$chemin" ] || faute "$f : fichier cité absent : $chemin"
 	done < <(grep -oE '`(deploy|outils|test|docs|internal|cmd)/[A-Za-z0-9_./-]+`' "$f" | tr -d '`' | sort -u)
 done
+
+# Les liens vers la branche principale du dépôt lui-même, formulaires et portail compris, sont des liens internes.
+while IFS=: read -r f adresse; do
+	chemin="${adresse#*/blob/main/}"
+	ancre=""
+	[[ "$chemin" != *'#'* ]] || ancre="${chemin#*#}"
+	chemin="${chemin%%#*}"
+	if [ ! -e "$chemin" ]; then
+		faute "$f : lien vers un fichier absent : $adresse"
+	elif [ -n "$ancre" ] && [[ "$chemin" == *.md ]] && ! ancres "$chemin" | grep -qxF -- "$ancre"; then
+		faute "$f : ancre absente : $adresse"
+	fi
+done < <(git grep -ioIE 'https://github\.com/vigilium-project/vigilium/blob/main/[A-Za-z0-9_./#-]*[A-Za-z0-9_-]' -- . ':!internal/*_test.go')
 
 lues="$(git grep -hoE '(env|envInt|envMiB|envBool|Getenv)\("BASTION_[A-Z_]+"' -- 'cmd/*.go' 'internal/*.go' ':!*_test.go' |
 	grep -oE 'BASTION_[A-Z_]+' | sort -u)"

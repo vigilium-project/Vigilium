@@ -32,14 +32,14 @@ sudo /opt/bastion/bastion audit-verify      # « journal intact : N lignes »
 | Sessions VNC | `session.ouverte`, `session.fermee`, `session.refusee`, `session.echec`, `session.coupee` (VNC, SSH et web) |
 | Sessions SSH | `session.ssh.ouverte`, `session.ssh.fermee`, `session.ssh.refusee`, `session.ssh.echec`, `ssh.cle_epinglee`, `ssh.cle_refusee` |
 | Consoles web | `session.web.ouverte`, `session.web.fermee`, `session.web.action`, `session.web.requete`, `session.web.refusee`, `session.web.lecture_seule` (envoi refusé, accès en lecture seule), `cible.cert_inspecte`, `cible.cert_epingle`, `cible.cert_retire`. La ligne de refus donne la cause : hors plage, DNS, délai, certificat |
-| Fichiers et chat | `session.fichier`, `session.fichier_refuse`, `session.fichier_echec`, `session.chat` |
+| Fichiers et chat | `session.fichiers_ouverts` (explorateur ouvert, avec le dossier autorisé), `session.fichier` (transfert réussi : sens, nom, taille, SHA-256), `session.fichier_dossier` (dossier créé), `session.fichier_refuse`, `session.fichier_echec`, `session.chat` |
 | Hors plage horaire | `acces.debloque` |
-| Droits | `autorisation.*`, `role.*`, `plage.*` (plages horaires), `groupe.*` |
+| Droits | `autorisation.*`, `role.*`, `plage.*` (plages horaires), `groupe.*`, `groupe_cibles.*`, dont `groupe_cibles.conditions` (motif et code exigés par un groupe) |
 | Paramètres | `plage.modifiee` (plage des équipements, avec l'ancienne et la nouvelle valeur), `plage.modifiee.annule`, `fond.connexion.regle`, `fond.connexion.remis` |
 | Comptes et cibles | `utilisateur.*`, `cible.*`, `compte.*` (identifiant d'une cible), `secret.modifie`, `secret.rotation*`, `totp.inscrit`, `cle.*`, `motdepasse.change`, et `cible.adresse_demandee`, `cible.adresse_changee`, `cible.adresse_echec` (adresse d'une cible, avec le motif) |
 | Enregistrements | `session.enregistrement` (fichier et empreinte), `enregistrement.relu`, `enregistrement.supprime`, `enregistrement.gele`, `enregistrement.degele`, `enregistrement.espace_faible`, `enregistrement.espace_insuffisant`, `enregistrement.espace_retabli` |
 | Mise à jour depuis le portail | `maj.demande`, `maj.demande.annulee` |
-| Deuxième facteur et e-mail | `connexion.code_envoye` (code de connexion envoyé), `action.code_envoye` (code d'action sensible envoyé), `smtp.modifie` (réglages SMTP changés), `utilisateur.facteur` (facteur d'un compte changé), `utilisateur.courriel_notifie` (ancienne adresse prévenue) |
+| Deuxième facteur et e-mail | `connexion.code_envoye` (code de connexion envoyé), `action.code_envoye` (code d'action sensible envoyé), `smtp.modifie` (réglages SMTP changés), `smtp.essai` (message d'essai, envoyé ou en échec), `utilisateur.facteur` (facteur d'un compte changé), `utilisateur.courriel_notifie` (ancienne adresse prévenue) |
 | Serveur | `console.<commande>`, `certificat.expiration_proche`, `certificat.expire` |
 
 Pour une console web, le chemin de chaque requête est inscrit avec le numéro de la session, jamais ses paramètres ni ses en-têtes, qui
@@ -49,7 +49,7 @@ distant ; `session.web.requete` l'est à la réponse. Le *Relevé* de la page **
 ### Événements à surveiller en priorité
 
 `connexion.administrateur_complet`, `acces.debloque`, `ssh.cle_refusee`, `console.full-admin-grant`,
-`secret.rotation.echec`, `plage.modifiee`, `cible.adresse_changee`, `maj.demande`, `enregistrement.espace_insuffisant`, `connexion.refusee` répétés, et tout **trou dans les numéros** de ligne.
+`secret.rotation.echec`, `plage.modifiee`, `groupe_cibles.conditions`, `cible.adresse_changee`, `maj.demande`, `enregistrement.espace_insuffisant`, `connexion.refusee` répétés, et tout **trou dans les numéros** de ligne.
 
 ## Consulter les journaux du serveur
 

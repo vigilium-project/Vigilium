@@ -9,7 +9,7 @@ function finish(text) {
   screen.hidden = true;
   $('tools').hidden = true;
   if ($('clip')) $('clip').hidden = true;
-  if ($('files')) $('files').hidden = true;
+  explorateur?.oublie();
   if ($('chat')) $('chat').hidden = true;
   start.hidden = false;
   start.querySelector('button').disabled = false;
@@ -152,77 +152,11 @@ $('chatbtn')?.addEventListener('click', () => {
 $('chatsend')?.addEventListener('click', chatSend);
 $('chattext')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); chatSend(); } });
 
-// Transfert de fichiers (modèle courtier) : un ticket de transfert dédié est monté à chaque action,
-// puis le fichier passe par le relais du portail vers la passerelle. Aucun octet n'est traité ici.
-function ftMsg(text, bad) {
-  const m = $('ftmsg');
-  if (!m) return;
-  m.textContent = text; // textContent : jamais d'injection HTML par un nom de fichier.
-  m.classList.toggle('bad', !!bad);
-}
-
-async function ticketTransfert() {
-  const body = new URLSearchParams();
-  body.set('grant', document.querySelector('input[name=grant]').value);
-  body.set('machine', document.querySelector('input[name=machine]').value);
-  const reason = $('reason')?.value;
-  if (reason) body.set('reason', reason);
-  const code = $('ftcode')?.value;
-  if (code) body.set('code', code);
-  body.set('transfert', '1');
-  const r = await fetch('/ticket', { method: 'POST', body });
-  if (r.status === 401) { location.replace('/login'); throw new Error('Session expirée, reconnexion en cours…'); }
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error || 'Transfert refusé.');
-  return j.ticket;
-}
-
-$('filesbtn')?.addEventListener('click', () => basculer('files', 'filesbtn'));
-
-$('upsend')?.addEventListener('click', async () => {
-  const f = $('upfile').files[0];
-  if (!f) { ftMsg('Choisissez un fichier.', true); return; }
-  $('upsend').disabled = true;
-  try {
-    ftMsg('Envoi en cours…');
-    const t = await ticketTransfert();
-    const r = await fetch(`/fichier/envoi?ticket=${encodeURIComponent(t)}&nom=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
-    const txt = await r.text();
-    if (!r.ok) throw new Error(txt || 'Envoi refusé.');
-    let j = {};
-    try { j = JSON.parse(txt); } catch { /* corps non JSON : on garde la taille locale */ }
-    ftMsg(`Envoyé : ${f.name} (${j.taille ?? f.size} octets).`);
-  } catch (e) {
-    ftMsg(e.message || 'Envoi échoué.', true);
-  } finally {
-    $('upsend').disabled = false;
-  }
-});
-
-$('dlget')?.addEventListener('click', async () => {
-  const nom = $('dlname').value.trim();
-  if (!nom) { ftMsg('Indiquez un nom de fichier.', true); return; }
-  $('dlget').disabled = true;
-  try {
-    ftMsg('Récupération en cours…');
-    const t = await ticketTransfert();
-    const r = await fetch(`/fichier/reception?ticket=${encodeURIComponent(t)}&nom=${encodeURIComponent(nom)}`);
-    if (!r.ok) throw new Error((await r.text()) || 'Récupération refusée.');
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nom;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    ftMsg(`Récupéré : ${nom} (${blob.size} octets).`);
-  } catch (e) {
-    ftMsg(e.message || 'Récupération échouée.', true);
-  } finally {
-    $('dlget').disabled = false;
-  }
+// Transfert de fichiers : l'explorateur n'est dans la page que si l'autorisation donne un droit.
+const explorateur = $('files') ? await import('./fichiers.js') : null;
+$('filesbtn')?.addEventListener('click', () => {
+  basculer('files', 'filesbtn');
+  if (!$('files').hidden) explorateur.affiche();
 });
 
 // Le bouton reste inactif tant que ce script n'est pas chargé : sinon le motif partirait dans l'adresse.

@@ -69,6 +69,20 @@ type Client struct {
 // ouvre UN canal session avec pty-req et shell. En cas d'échec, cfg.Conn est fermée. En cas de
 // succès, le Client possède la connexion : Fermer ferme tout.
 func Connecter(ctx context.Context, cfg Config) (*Client, error) {
+	client, err := connecter(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	c, err := ouvrirSession(client, cfg)
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// connecter vérifie la clé d'hôte et s'authentifie, sans ouvrir de canal.
+func connecter(ctx context.Context, cfg Config) (*gossh.Client, error) {
 	auths, err := methodes(cfg)
 	if err != nil {
 		cfg.Conn.Close()
@@ -101,14 +115,7 @@ func Connecter(ctx context.Context, cfg Config) (*Client, error) {
 	// tout canal ouvert par le serveur (x11, forwarded-tcpip, auth-agent@openssh.com) est donc
 	// refusé d'office, et toutes les requêtes globales sont ignorées. Le durcissement est
 	// structurel : on ne demande jamais de redirection, d'agent ni de X11.
-	client := gossh.NewClient(conn, chans, reqs)
-
-	c, err := ouvrirSession(client, cfg)
-	if err != nil {
-		client.Close()
-		return nil, err
-	}
-	return c, nil
+	return gossh.NewClient(conn, chans, reqs), nil
 }
 
 // methodes construit la liste des méthodes d'authentification à partir de la config. La clé

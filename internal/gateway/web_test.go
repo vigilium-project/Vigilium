@@ -122,7 +122,7 @@ func gwWebAutz(t *testing.T) (*Gateway, string, func(hashSess string, grant int6
 		`INSERT INTO user_roles VALUES(1,5)`, // rôle Utilisateur : droit connect niveau 2
 		`INSERT INTO ugroups VALUES(1,'g')`,
 		`INSERT INTO ugroup_members VALUES(1,1)`,
-		`INSERT INTO mgroups VALUES(1,'m')`,
+		`INSERT INTO mgroups(id,name) VALUES(1,'m')`,
 		`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'console','127.0.0.1',443,'none',0,'web','https')`,
 		`INSERT INTO mgroup_members VALUES(1,1)`,
 		`INSERT INTO accounts VALUES(1,'compte','admin','127.0.0.1/32',NULL,NULL)`,

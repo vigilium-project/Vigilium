@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -299,4 +300,41 @@ func TestTOTPBeginAntiEscalade(t *testing.T) {
 			t.Fatalf("inscription TOTP sur compte 'both' : %d %v", st, out)
 		}
 	})
+}
+
+// Message d'essai : il part à l'adresse du compte connecté et à elle seule, avec les réglages enregistrés
+// même si l'envoi n'est pas activé, et la cause d'un échec est rendue.
+func TestSMTPEssai(t *testing.T) {
+	e, mem := prepEmail(t)
+	if st, _ := e.postJSON("/smtp/tester", `{}`); st != 403 {
+		t.Fatalf("sans le droit complet : %d, attendu 403", st)
+	}
+	e.exec(`INSERT OR IGNORE INTO user_roles VALUES(1,6)`)
+	e.exec(`UPDATE smtp SET enabled=0 WHERE id=1`)
+	if st, out := e.postJSON("/smtp/tester", `{"To":"autre@test"}`); st != 200 {
+		t.Fatalf("essai : %d %v", st, out)
+	}
+	if m, _ := mem.Dernier(); m.Dest != "alex@test" || len(mem.Messages) != 1 {
+		t.Fatalf("destinataire %q, %d message(s)", m.Dest, len(mem.Messages))
+	}
+	mem.Erreur = errors.New("authentification SMTP : refusée")
+	st, out := e.postJSON("/smtp/tester", `{}`)
+	if st != 422 || out["error"] != "authentification SMTP : refusée" {
+		t.Fatalf("échec : %d %v", st, out)
+	}
+	var envoyes, echecs int
+	e.g.DB.QueryRow(`SELECT count(*) FILTER(WHERE detail='envoyé'),count(*) FILTER(WHERE detail='échec') FROM audit WHERE event='smtp.essai'`).Scan(&envoyes, &echecs)
+	if envoyes != 1 || echecs != 1 {
+		t.Errorf("journal : %d envoyé(s), %d échec(s)", envoyes, echecs)
+	}
+	for range 12 {
+		st, _ = e.postJSON("/smtp/tester", `{}`)
+	}
+	if st != 429 {
+		t.Errorf("essais répétés : %d, attendu 429", st)
+	}
+	e.exec(`UPDATE users SET email='' WHERE id=1`)
+	if st, _ := e.postJSON("/smtp/tester", `{}`); st != 400 {
+		t.Errorf("compte sans adresse : %d, attendu 400", st)
+	}
 }

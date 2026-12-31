@@ -64,6 +64,13 @@ git push origin vX.Y.Z
 Étiquette simple, sans `-a` : une étiquette annotée publierait le nom et l'adresse e-mail réglés dans Git. Les notes
 de version viennent de `CHANGELOG.md`, et l'authenticité vient de la signature de la section 5.
 
+Chaque archive contient `SBOM.cdx.json`, l'inventaire de ses composants. Le brouillon reçoit une attestation de provenance, qui dit
+quel code et quelle tâche l'ont produit. Elle ne remplace pas la signature :
+
+```bash
+gh attestation verify ARCHIVE --repo vigilium-project/Vigilium
+```
+
 GitHub rejoue les contrôles, compile, et crée un **brouillon** dans *Releases*. Il refuse si l'étiquette
 n'est pas sur `main`, si les notes manquent ou si aucune clé n'est inscrite.
 
@@ -97,7 +104,8 @@ ssh-keygen -Y sign -f "%USERPROFILE%\.ssh\vigilium-release" -n vigilium-release 
 ```
 
 Ajouter le fichier `SHA256SUMS.sig` obtenu au brouillon (*Edit*, glisser le fichier), puis *Publish
-release*. Terminer par `mettre-a-jour.sh --verifier --derniere` sur un serveur d'essai.
+release*. Dans *Actions*, attendre que *Vérifier la publication* soit vert : sinon, les serveurs refuseront cette version.
+Terminer par `mettre-a-jour.sh --verifier --derniere` sur un serveur d'essai.
 
 **Les guides n'ont pas à être modifiés à chaque version** : leurs blocs cherchent eux-mêmes la dernière. En revanche, GitHub
 affiche les guides de `main`, et leurs blocs installent la dernière version **publiée**. Si une pull request change un

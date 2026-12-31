@@ -15,14 +15,17 @@ s'appliquent qu'à un dépôt **public**.
 | Règle | Effet |
 | --- | --- |
 | `main` | Ni suppression, ni réécriture de l'historique, ni poussée directe : tout passe par une pull request |
-| `main` | Fusion impossible si l'un des quatre contrôles échoue, si la branche est en retard ou si une remarque reste ouverte |
+| `main` | Fusion impossible si l'un des cinq contrôles échoue, si la branche est en retard ou si une remarque reste ouverte |
 | `versions` | Une étiquette `v*` ne peut être ni déplacée ni supprimée |
 
 Personne n'y échappe, administrateur compris. Aucune approbation n'est exigée, car GitHub interdit d'approuver sa
 propre pull request : avec un second mainteneur, passer `required_approving_review_count` à 1.
 
-**Vérifier** : la page *Rulesets* montre deux règles actives, et une pull request d'essai affiche les quatre contrôles
+**Vérifier** : la page *Rulesets* montre deux règles actives, et une pull request d'essai affiche les cinq contrôles
 comme obligatoires.
+
+Une tâche ajoutée à `controles.yml` s'ajoute aussi à `main.json`, ce que contrôle `outils/verifier-regles.sh`. Le fichier ne
+change pas la règle active : supprimer l'ancienne, puis réimporter, une fois la tâche passée au vert.
 
 ## 2. Sécurité
 
@@ -45,8 +48,10 @@ Dans *Settings*, *General*, *Releases* : *Enable release immutability*, si l'opt
 
 | Quand | Quoi |
 | --- | --- |
-| Chaque pull request, chaque fusion | Les quatre contrôles de `.github/workflows/controles.yml` |
+| Chaque pull request, chaque fusion | Les cinq contrôles de `.github/workflows/controles.yml` |
 | Chaque lundi | Les mêmes, dont govulncheck : une faille peut être publiée sans que le code ait bougé |
+| Chaque semaine | Les liens externes de la documentation. Informatif : un site en panne ne bloque pas une fusion |
+| Chaque version publiée | *Vérifier la publication* : signature et empreinte de l'archive, comme le fait un serveur |
 | Chaque semaine | Dependabot propose les nouvelles versions des dépendances, une semaine au moins après leur sortie. Les correctifs de sécurité n'attendent pas |
 
 Une pull request de Dependabot se relit comme une autre. Rien n'est fusionné automatiquement.

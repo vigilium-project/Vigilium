@@ -16,6 +16,7 @@ import (
 
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/chemin"
 	"github.com/vigilium-project/vigilium/internal/confiance"
 )
 
@@ -197,6 +198,11 @@ func (c *req) delGroup(table, event, to string) error {
 	g, err := c.one(`SELECT name FROM `+table+` WHERE id=?`, c.num("id"))
 	if err != nil {
 		return err
+	}
+	if table == "mgroups" {
+		if err := c.allegerGroupes([]int64{c.num("id")}); err != nil {
+			return err
+		}
 	}
 	if err := c.change(event, g["name"].(string), c.sql(`DELETE FROM `+table+` WHERE id=?`, c.num("id"))); err != nil {
 		return err
@@ -449,7 +455,7 @@ func (p *Portal) targetsPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	gs, err := c.rows(`SELECT g.id AS id,g.name AS name,(SELECT count(*) FROM mgroup_members WHERE group_id=g.id) AS n FROM mgroups g ORDER BY g.name`)
+	gs, err := c.rows(`SELECT g.id AS id,g.name AS name,g.need_reason=1 AS need_reason,g.need_mfa=1 AS need_mfa,(SELECT count(*) FROM mgroup_members WHERE group_id=g.id) AS n FROM mgroups g ORDER BY g.name`)
 	if err != nil {
 		return err
 	}
@@ -458,6 +464,7 @@ func (p *Portal) targetsPage(c *req) error {
 
 type machine struct {
 	name, host, auth, kind, scheme string
+	dossier                        string // dossier autorisé pour les transferts, vide : celui par défaut
 	port                           int64
 	weak                           bool
 	ultravnc                       bool
@@ -499,6 +506,15 @@ func (c *req) machine() (m machine, err error) {
 	default:
 		return m, bad("Type de cible invalide.")
 	}
+	if m.kind != "web" {
+		genre := chemin.VNC
+		if m.kind == "ssh" {
+			genre = chemin.SSH
+		}
+		if m.dossier, err = chemin.Dossier(genre, c.f("dossier")); err != nil {
+			return m, bad("Dossier autorisé pour les transferts : " + err.Error() + ".")
+		}
+	}
 	return m, nil
 }
 
@@ -508,6 +524,8 @@ func (p *Portal) targetsPost(c *req) error {
 		return c.addGroup("mgroups", "groupe_cibles.cree", "/targets")
 	case "delgroup":
 		return c.delGroup("mgroups", "groupe_cibles.supprime", "/targets")
+	case "conditions":
+		return c.conditionsGroupe()
 	case "machine":
 		m, err := c.machine()
 		if err != nil {
@@ -521,8 +539,8 @@ func (p *Portal) targetsPost(c *req) error {
 		}
 		var mid int64
 		if err := c.change("cible.creee", fmt.Sprintf("%s (%s), %s:%d", m.name, m.kind, m.host, m.port), func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(c.ctx(), `INSERT INTO machines(name,host,port,auth,allow_weak,kind,scheme,ultravnc) VALUES(?,?,?,?,?,?,?,?)`,
-				m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc)
+			res, err := tx.ExecContext(c.ctx(), `INSERT INTO machines(name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier) VALUES(?,?,?,?,?,?,?,?,?)`,
+				m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier)
 			if err != nil {
 				return err
 			}
@@ -573,12 +591,55 @@ func (p *Portal) targetsPost(c *req) error {
 	return bad("Action inconnue.")
 }
 
+// conditionsGroupe règle les conditions d'accès d'un groupe de cibles. Elles pèsent sur les autorisations,
+// donc le droit de les modifier est exigé, en plus de celui sur les cibles que la route contrôle déjà.
+func (c *req) conditionsGroupe() error {
+	if c.perms["grants"] < access.Edit {
+		return errForbidden
+	}
+	g, err := c.one(`SELECT name FROM mgroups WHERE id=?`, c.num("id"))
+	if err != nil {
+		return err
+	}
+	motif, code := c.on("reason"), c.on("mfa")
+	if err := c.change("groupe_cibles.conditions", fmt.Sprintf("%s, motif %s, code %s", g["name"], exige(motif), exige(code)),
+		c.sql(`UPDATE mgroups SET need_reason=?,need_mfa=? WHERE id=?`, motif, code, c.num("id"))); err != nil {
+		return err
+	}
+	return c.done("Conditions enregistrées. Elles s'appliquent dès la prochaine connexion.", "/targets")
+}
+
+func exige(oui bool) string {
+	if oui {
+		return "exigé"
+	}
+	return "non exigé"
+}
+
+// allegerGroupes refuse de sortir une cible d'un groupe qui porte des conditions, ou de supprimer ce
+// groupe, à qui ne peut pas modifier les autorisations : ce serait lever ces conditions par un détour.
+func (c *req) allegerGroupes(groupes []int64) error {
+	if c.perms["grants"] >= access.Edit {
+		return nil
+	}
+	for _, id := range groupes {
+		g, err := c.one(`SELECT name,need_reason+need_mfa AS n FROM mgroups WHERE id=?`, id)
+		if err != nil {
+			return err
+		}
+		if g["n"] != int64(0) {
+			return bad(fmt.Sprintf("Le groupe « %s » impose des conditions d'accès : en retirer une cible ou le supprimer demande le droit de modifier les autorisations.", g["name"]))
+		}
+	}
+	return nil
+}
+
 func (p *Portal) targetPage(c *req) error { return c.target(nil) }
 
 // target affiche la page d'une cible. extra ajoute des valeurs ponctuelles au gabarit (p. ex. une
 // empreinte tout juste inspectée à proposer à l'épinglage).
 func (c *req) target(extra map[string]any) error {
-	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
+	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -778,8 +839,25 @@ func (p *Portal) targetPost(c *req) error {
 		return bad("Pour changer l'adresse, utilisez le bloc « Changer l'adresse » (motif et code de validation exigés).")
 	}
 	l := c.ids("group")
-	if err := c.change("cible.modifiee", fmt.Sprintf("%s (%s), %s:%d, groupes : %s", m.name, m.kind, m.host, m.port, c.names("mgroups", l...)), func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, c.id()); err != nil {
+	avant, err := c.rows(`SELECT group_id FROM mgroup_members WHERE machine_id=?`, c.id())
+	if err != nil {
+		return err
+	}
+	var quittes []int64
+	for _, x := range avant {
+		if g := x["group_id"].(int64); !slices.Contains(l, g) {
+			quittes = append(quittes, g)
+		}
+	}
+	if err := c.allegerGroupes(quittes); err != nil {
+		return err
+	}
+	detail := fmt.Sprintf("%s (%s), %s:%d, groupes : %s", m.name, m.kind, m.host, m.port, c.names("mgroups", l...))
+	if m.dossier != "" {
+		detail += ", dossier de transfert : " + m.dossier
+	}
+	if err := c.change("cible.modifiee", detail, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,dossier=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier, c.id()); err != nil {
 			return err
 		}
 		// Garder le port de service de la table par protocole en phase avec celui de la cible.

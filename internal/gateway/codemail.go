@@ -55,19 +55,25 @@ func (g *Gateway) envoyeur(cfg courriel.SMTP) courriel.Envoyeur {
 	return cfg // courriel.SMTP implémente Envoyeur
 }
 
-// lireSMTP lit les réglages SMTP et ouvre le mot de passe scellé. actif est faux quand l'envoi
-// e-mail est désactivé.
+// lireSMTP lit les réglages SMTP. actif est faux quand l'envoi e-mail est désactivé : ils ne sont alors
+// pas rendus.
 func (g *Gateway) lireSMTP(ctx context.Context) (cfg courriel.SMTP, actif bool, err error) {
-	var en, port int
-	var host, sec, sender, user string
-	var pwEnc []byte
-	err = g.DB.QueryRowContext(ctx, `SELECT enabled,host,port,security,sender,username,password_enc FROM smtp WHERE id=1`).
-		Scan(&en, &host, &port, &sec, &sender, &user, &pwEnc)
-	if err != nil {
+	if err = g.DB.QueryRowContext(ctx, `SELECT enabled FROM smtp WHERE id=1`).Scan(&actif); err != nil || !actif {
 		return courriel.SMTP{}, false, err
 	}
-	if en == 0 {
-		return courriel.SMTP{}, false, nil
+	cfg, err = g.reglagesSMTP(ctx)
+	return cfg, err == nil, err
+}
+
+// reglagesSMTP rend les réglages enregistrés, activés ou non, et ouvre le mot de passe scellé.
+func (g *Gateway) reglagesSMTP(ctx context.Context) (cfg courriel.SMTP, err error) {
+	var port int
+	var host, sec, sender, user string
+	var pwEnc []byte
+	err = g.DB.QueryRowContext(ctx, `SELECT host,port,security,sender,username,password_enc FROM smtp WHERE id=1`).
+		Scan(&host, &port, &sec, &sender, &user, &pwEnc)
+	if err != nil {
+		return courriel.SMTP{}, err
 	}
 	cfg = courriel.SMTP{Hote: host, Port: port, Expediteur: sender, Utilisateur: user, Securite: courriel.STARTTLS}
 	if sec == "tls" {
@@ -76,11 +82,11 @@ func (g *Gateway) lireSMTP(ctx context.Context) (cfg courriel.SMTP, actif bool, 
 	if len(pwEnc) > 0 {
 		pw, err := g.Vault.Open(vault.SMTPContext(), pwEnc)
 		if err != nil {
-			return courriel.SMTP{}, false, err
+			return courriel.SMTP{}, err
 		}
 		cfg.MotDePasse = string(pw)
 	}
-	return cfg, true, nil
+	return cfg, nil
 }
 
 // cadenceCode applique la cadence (délai minimal entre deux envois) et le plafond horaire d'envoi
@@ -428,6 +434,84 @@ func (g *Gateway) smtpSave(w http.ResponseWriter, r *http.Request) {
 	if err := audit.Log(ctx, g.DB, s.Name, clientIP(r), "smtp.modifie", fmt.Sprintf("actif=%t", in.Enabled)); err != nil {
 		g.fail(w, err)
 		return
+	}
+	reply(w, 200, map[string]bool{"ok": true})
+}
+
+// smtpTester envoie un message d'essai avec les réglages ENREGISTRÉS, même si l'envoi n'est pas encore
+// activé, pour les vérifier avant que des comptes en dépendent. Réservé à l'administrateur complet. Le
+// destinataire n'est pas un paramètre : c'est l'adresse du compte connecté, et le texte est fixe. La cause
+// d'un échec lui est rendue telle quelle ; elle ne contient jamais le mot de passe.
+func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s, err := g.session(r)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	if s == nil {
+		reply(w, 403, map[string]string{"error": "accès refusé"})
+		return
+	}
+	lvl, err := access.Level(ctx, g.DB, s.UserID, access.Full)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	if lvl < access.Edit {
+		reply(w, 403, map[string]string{"error": "accès refusé"})
+		return
+	}
+	var dest string
+	if err := g.DB.QueryRowContext(ctx, `SELECT email FROM users WHERE id=?`, s.UserID).Scan(&dest); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if dest == "" {
+		reply(w, 400, map[string]string{"error": "votre compte n'a pas d'adresse e-mail"})
+		return
+	}
+	cfg, err := g.reglagesSMTP(ctx)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	if cfg.Hote == "" || cfg.Expediteur == "" {
+		reply(w, 400, map[string]string{"error": "enregistrez d'abord le serveur et l'adresse d'expéditeur"})
+		return
+	}
+	cle := fmt.Sprintf("smtpessai|%d", s.UserID)
+	wait, err := auth.Reserve(ctx, g.DB, cle, 10)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	if wait > 0 {
+		reply(w, 429, map[string]string{"error": fmt.Sprintf("trop d'essais, attendez %d minute(s)", int(wait.Minutes())+1)})
+		return
+	}
+	ctxEnvoi, fin := context.WithTimeout(ctx, 20*time.Second)
+	defer fin()
+	echec := g.envoyeur(cfg).Envoyer(ctxEnvoi, dest, "Essai d'envoi du bastion",
+		"Ce message confirme que le bastion peut envoyer des e-mails avec les réglages enregistrés.\n")
+	resultat := "envoyé"
+	if echec != nil {
+		resultat = "échec"
+	}
+	if err := audit.Log(ctx, g.DB, s.Name, clientIP(r), "smtp.essai", resultat); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if echec != nil {
+		cause := []rune(echec.Error())
+		if len(cause) > 300 {
+			cause = append(cause[:300], '…')
+		}
+		reply(w, 422, map[string]string{"error": string(cause)})
+		return
+	}
+	if err := auth.Clear(ctx, g.DB, cle); err != nil {
+		slog.Error("compteur d'essais SMTP", "err", err)
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
