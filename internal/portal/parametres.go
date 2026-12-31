@@ -27,7 +27,12 @@ func (p *Portal) parametresPage(c *req) error {
 			d[k] = v
 		}
 	}
-	return c.render("parametres", "parametres", "Paramètres", "Réglages du bastion.", map[string]any{"Plage": d, "Lue": lue, "Frais": fr})
+	pourquoi, err := c.etatAdresses()
+	if err != nil {
+		return err
+	}
+	return c.render("parametres", "parametres", "Paramètres", "Réglages du bastion.", map[string]any{"Plage": d, "Lue": lue, "Frais": fr,
+		"Commune": pourquoi, "Consoles": p.consoleHost})
 }
 
 // plagePost relaie la plage des équipements à la passerelle, qui seule la valide, exige le facteur

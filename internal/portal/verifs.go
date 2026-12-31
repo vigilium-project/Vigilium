@@ -78,6 +78,17 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 			return nil, err
 		}
 		l = append(l, p.verifCertificat(web["n"] != int64(0)))
+		if web["n"] != int64(0) {
+			pourquoi, err := c.etatAdresses()
+			if err != nil {
+				return nil, err
+			}
+			if pourquoi == "" {
+				ajouter("ok", "Adresses des consoles web", "une par équipement", "")
+			} else {
+				ajouter("info", "Adresses des consoles web", "une seule pour tous les équipements, donc une console ouverte à la fois : "+pourquoi, "Détail : page Paramètres")
+			}
+		}
 	}
 
 	// Comptes dont le code e-mail est le SEUL 2e facteur : sans serveur d'envoi utilisable, ils ne

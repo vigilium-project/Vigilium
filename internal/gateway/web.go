@@ -170,6 +170,11 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 			bocal.garder(res)
 			// Cet en-tête effacerait aussi les cookies du portail, qui est du même site.
 			res.Header.Del("Clear-Site-Data")
+			// « no-referrer » ferait partir les formulaires de l'équipement avec « Origin: null », que
+			// memeConsole refuse. « same-origin » n'en dit pas plus aux autres sites.
+			if strings.EqualFold(strings.TrimSpace(res.Header.Get("Referrer-Policy")), "no-referrer") {
+				res.Header.Set("Referrer-Policy", "same-origin")
+			}
 			return versConsole(res, r.Host)
 		},
 		Transport: &http.Transport{
@@ -241,9 +246,19 @@ func (g *Gateway) webAutoriser(ctx context.Context, r *http.Request) (*plan, err
 	if err != nil {
 		return &plan{}, access.ErrDenied
 	}
+	cible, ok := jetonDeLHote(r.Host, jc.Value)
+	if !ok {
+		return &plan{}, access.ErrDenied
+	}
 	p, err := g.webControle(ctx, auth.Hash(jc.Value))
 	if err != nil {
 		return p, err
+	}
+	if cible != 0 && cible != p.machine {
+		return p, RaisonAutreConsole
+	}
+	if !memeConsole(r) {
+		return p, RaisonAutreSite
 	}
 	// Réseaux opposables (anti-SSRF) : ceux du compte de l'autorisation, ou à défaut la plage des
 	// équipements, relue à chaque requête. Pas de secret : l'utilisateur s'authentifie lui-même dans la

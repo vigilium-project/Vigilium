@@ -38,6 +38,8 @@ const (
 	RaisonTLS           Raison = "https_refuse"
 	RaisonCoupee        Raison = "connexion_coupee"
 	RaisonParNom        Raison = "declarer_par_nom"
+	RaisonAutreConsole  Raison = "autre_console"
+	RaisonAutreSite     Raison = "autre_site"
 	RaisonIncomprise    Raison = "reponse_incomprise"
 	RaisonEnvoiCourriel Raison = "envoi_courriel"
 )
@@ -59,6 +61,8 @@ var raisons = map[Raison]string{
 	RaisonTLS:           "L'équipement refuse la liaison HTTPS proposée. Le bastion exige TLS 1.2 au minimum.",
 	RaisonCoupee:        "L'équipement a fermé la connexion sans répondre : vérifier HTTP ou HTTPS et le port, puis réessayer.",
 	RaisonParNom:        "L'équipement refuse l'adresse employée (réponse 421) : déclarer la cible par son nom, celui que l'équipement attend, et non par son adresse IP.",
+	RaisonAutreConsole:  "Cette adresse est celle d'un autre équipement : ouvrir la console depuis « Mes accès ».",
+	RaisonAutreSite:     "Requête partie d'une autre page que cette console : elle n'a pas été transmise à l'équipement.",
 	RaisonIncomprise:    "L'équipement ne répond pas comme prévu : vérifier HTTP ou HTTPS, et le port.",
 	RaisonEnvoiCourriel: "L'envoi du code par e-mail a échoué : prévenir l'administrateur.",
 }

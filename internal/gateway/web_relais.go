@@ -1,11 +1,11 @@
 package gateway
 
 // Traduction entre le navigateur et l'équipement, dans une console web. Le navigateur parle à
-// https://console.<bastion>/, l'équipement se croit joint directement :
+// https://cN.console.<bastion>/, l'équipement se croit joint directement :
 //
 //   - les cookies de l'équipement restent dans la passerelle (bocal), un bocal par console ouverte. Aucun
 //     cookie du navigateur n'est transmis : ni ceux du bastion, ni ceux qu'un autre équipement aurait
-//     laissés, car toutes les consoles partagent la même origine ;
+//     laissés, les consoles étant du même site et parfois à la même adresse (web_origine.go) ;
 //   - les adresses complètes de l'équipement (redirections, Origin, Referer) sont traduites dans les deux
 //     sens : sans cela, une connexion ferait quitter le bastion, ou serait refusée par l'équipement.
 

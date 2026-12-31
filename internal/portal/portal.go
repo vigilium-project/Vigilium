@@ -38,8 +38,9 @@ var ui embed.FS
 
 type Portal struct {
 	db          *sql.DB
-	host        string // nom DNS attendu du portail, sans port
-	consoleHost string // sous-domaine dédié servant UNIQUEMENT la console web (isolation d'origine)
+	host        string                                          // nom DNS attendu du portail, sans port
+	consoleHost string                                          // sous-domaine dédié aux consoles web (isolation d'origine) ; chaque équipement a « cN. » devant
+	resoudre    func(context.Context, string) ([]string, error) // DNS vu du serveur, remplaçable en test
 	gw          *http.Client
 	tr          *http.Transport
 	tpl         *template.Template
@@ -76,6 +77,7 @@ type Portal struct {
 
 	mu      sync.Mutex
 	flash   map[string]flash
+	noms    map[string]nomConnu // réponses DNS récentes (voir console_adresse.go)
 	chain   chainState
 	guarded []string // routes protégées, relues par les tests
 }
@@ -97,7 +99,7 @@ func New(d *sql.DB, host, socket string) (*Portal, error) {
 		return dl.DialContext(ctx, "unix", socket)
 	}}
 	h := strings.ToLower(host)
-	p := &Portal{db: d, host: h, consoleHost: "console." + h, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
+	p := &Portal{db: d, host: h, consoleHost: "console." + h, resoudre: resoudreSysteme, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
 	t, err := template.New("").Option("missingkey=error").Funcs(funcs).ParseFS(ui, "ui/*.html")
 	p.tpl = t
 	return p, err
@@ -274,7 +276,7 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		onConsole := strings.EqualFold(host, p.consoleHost)
+		onConsole := p.hoteConsole(host)
 		if !onConsole && !strings.EqualFold(host, p.host) {
 			http.Error(w, "nom de serveur inconnu", http.StatusMisdirectedRequest)
 			return

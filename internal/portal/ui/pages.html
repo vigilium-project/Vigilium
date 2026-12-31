@@ -75,6 +75,10 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <label class="t" for="re">Réseaux autorisés</label><input id="re" type="text" name="reseaux" value="{{$g.reseaux}}" maxlength="2000" placeholder="192.168.1.0/24" autocomplete="off" spellcheck="false"><small class="note">Un ou plusieurs réseaux, séparés par des virgules. /8 au plus large en IPv4, /32 en IPv6. Vide : aucune console web sans compte.</small>
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn">Enregistrer la plage</button></div></form>
+<div class="panel narrow"><h2>Adresses des consoles web</h2>
+{{if .D.Commune}}<p>Une seule adresse pour tous les équipements, <span class="mono">{{.D.Consoles}}</span> : ouvrir une console ferme la précédente dans le même navigateur.</p>
+<p class="note">Raison : {{.D.Commune}}. Pour ouvrir plusieurs consoles à la fois, il faut un enregistrement DNS <span class="mono">*.{{.D.Consoles}}</span> vers ce serveur et un certificat qui couvre ce nom. Le passage se fait ensuite tout seul, en une minute au plus.</p>
+{{else}}<p>Une adresse par équipement, <span class="mono">cN.{{.D.Consoles}}</span> : plusieurs consoles peuvent rester ouvertes à la fois, sans rien partager.</p>{{end}}</div>
 {{template "end"}}{{end}}
 
 {{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="{{.Action}}"><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>

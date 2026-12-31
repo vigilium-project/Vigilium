@@ -20,8 +20,16 @@ func (g *Gateway) envoieWeb(jeton, methode, chemin string, entetes ...string) *h
 	r := httptest.NewRequest(methode, chemin, nil)
 	r.Host = "console.bastion.test"
 	r.AddCookie(&http.Cookie{Name: WebCookie, Value: jeton})
+	r.Header.Set("Origin", "https://console.bastion.test")
 	for i := 0; i+1 < len(entetes); i += 2 {
-		r.Header.Add(entetes[i], entetes[i+1])
+		switch entetes[i] {
+		case "Host":
+			r.Host = entetes[i+1]
+		case "Cookie":
+			r.Header.Add("Cookie", entetes[i+1])
+		default:
+			r.Header.Set(entetes[i], entetes[i+1])
+		}
 	}
 	w := httptest.NewRecorder()
 	g.Handler().ServeHTTP(w, r)
@@ -113,7 +121,7 @@ func TestWebRequeteFidele(t *testing.T) {
 	if vu.Host != cible || vu.Header.Get("Origin") != "http://"+cible || vu.Header.Get("Referer") != "http://"+cible+"/login?a=1" {
 		t.Errorf("Host %q, Origin %q, Referer %q", vu.Host, vu.Header.Get("Origin"), vu.Header.Get("Referer"))
 	}
-	g.envoieWeb(jeton, "POST", "/web/x", "Origin", "https://console.bastion.test.pirate.test", "Referer", "https://console.bastion.test.pirate.test/")
+	g.envoieWeb(jeton, "GET", "/web/x", "Origin", "https://console.bastion.test.pirate.test", "Referer", "https://console.bastion.test.pirate.test/")
 	if o, f := vu.Header.Get("Origin"), vu.Header.Get("Referer"); o != "https://console.bastion.test.pirate.test" || f != "https://console.bastion.test.pirate.test/" {
 		t.Errorf("origine étrangère maquillée : %q %q", o, f)
 	}
