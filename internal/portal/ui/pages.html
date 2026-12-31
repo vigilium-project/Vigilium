@@ -280,6 +280,13 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 
 {{define "target"}}{{template "top" .}}{{$m := .D.M}}<form class="panel narrow" method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}>{{template "machinefields" $m}}<p class="t">Groupes</p>{{range .D.Groups}}<label class="chk"><input type="checkbox" name="group" value="{{.id}}" {{if in $m.groups .id}}checked{{end}}><span>{{.name}}</span></label>{{else}}<p class="note">Aucun groupe créé.</p>{{end}}
 {{if ge .P.targets 2}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete" formnovalidate>Supprimer la machine</button></div>{{end}}</fieldset></form>
+<form class="panel narrow" method="post" action="/targets/{{$m.id}}"><h2>Changer l'adresse</h2><input type="hidden" name="do" value="adresse"><fieldset {{if lt .P.targets 2}}disabled{{end}}>
+<p class="note">Seulement si l'adresse de la cible change. La passerelle recalcule les réseaux autorisés du compte et re-scelle son secret ; une rotation en attente ou un compte partagé bloque le changement. Motif et code TOTP exigés. Un nom DNS demande le réseau autorisé.</p>
+<label class="t" for="nhote">Nouvelle adresse</label><input id="nhote" type="text" name="newhost" maxlength="255" required>
+<label class="t" for="nreseau">Réseau autorisé (nom DNS seulement, ex. 10.0.10.0/24)</label><input id="nreseau" type="text" name="acc_nets" maxlength="200">
+<label class="t" for="nmotif">Motif</label><input id="nmotif" type="text" name="motif" maxlength="150" required>
+<label class="t" for="ncode">Code TOTP</label><input id="ncode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+{{if ge .P.targets 2}}<div class="actions"><button class="btn">Changer l'adresse</button></div>{{end}}</fieldset></form>
 {{$idRequis := or (eq $m.kind "ssh") (eq $m.auth "mslogon")}}{{if and (ne $m.kind "web") (not (and (eq $m.kind "vnc") (eq $m.auth "none")))}}<div class="panel narrow"><h2>Identifiants de la cible</h2><form method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}><input type="hidden" name="do" value="creds">
 {{if $idRequis}}<label class="t" for="cu">Identifiant{{if eq $m.kind "ssh"}} (requis){{else}} (requis en MS-Logon, ex. DOMAINE\compte){{end}}</label><input id="cu" type="text" name="acc_user" value="{{.D.Cred.username}}" maxlength="200" autocomplete="off" placeholder="DOMAINE\compte">{{end}}
 <label class="t" for="cs">Mot de passe{{if and (eq $m.kind "vnc") (eq $m.auth "vnc")}} (UltraVNC classique : mot de passe seul){{end}}</label><input id="cs" type="password" name="acc_secret" maxlength="63" autocomplete="new-password">

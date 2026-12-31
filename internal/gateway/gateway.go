@@ -105,6 +105,7 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /totp/verify", g.totpVerify)
 	m.HandleFunc("POST /account/secret", g.accountSecret)
 	m.HandleFunc("POST /account/rotate", g.accountRotate)
+	m.HandleFunc("POST /target/rehome", g.targetRehome)
 	m.HandleFunc("POST /maj/demander", g.majDemander)
 	m.HandleFunc("POST /email-code/send", g.emailCodeSend)
 	m.HandleFunc("POST /email-code/verify", g.emailCodeVerify)

@@ -1682,3 +1682,24 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 		}
 	})
 }
+
+// TestAdresseCibleSeulParPasserelle : l'adresse d'une cible ne change JAMAIS par le formulaire
+// principal (il ne passe pas par la passerelle, donc ni facteur frais ni réseaux du compte recalculés).
+// Seul le bloc « Changer l'adresse » (do=adresse) peut la modifier, et il passe par la passerelle.
+func TestAdresseCibleSeulParPasserelle(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull)
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=ssh&name=srv-adr&host=10.0.0.30&port=22&acc_user=adm"); w.Code != 303 {
+		t.Fatalf("création : %d %s", w.Code, w.Body)
+	}
+	var mid int64
+	s.d.QueryRow(`SELECT id FROM machines WHERE name='srv-adr'`).Scan(&mid)
+	path := fmt.Sprintf("/targets/%d", mid)
+
+	s.do(admin, "POST", path, "do=&name=srv-adr&host=10.0.0.99&port=22&kind=ssh")
+	var host string
+	s.d.QueryRow(`SELECT host FROM machines WHERE id=?`, mid).Scan(&host)
+	if host != "10.0.0.30" {
+		t.Fatalf("hôte modifié sans passerelle : %q", host)
+	}
+}
