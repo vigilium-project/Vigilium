@@ -182,6 +182,31 @@ parefeu() {
 	fi
 }
 
+# Ce qu'un attaquant essaierait d'abord sur le serveur lui-même. Vigilium ne le règle pas : il le signale.
+exposition() {
+	local v outil="sudo $ICI/durcir-serveur.sh" ouvertes=""
+	if command -v sshd >/dev/null; then
+		v="$(sshd -T 2>/dev/null | awk '$1 ~ /^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)$/ { print $1 "=" $2 }')" || v=""
+		if [ -z "$v" ]; then
+			noter info "SSH du serveur" "réglage illisible d'ici" "$outil --voir"
+		else
+			! grep -qx 'permitrootlogin=yes' <<<"$v" || ouvertes="root peut se connecter par mot de passe"
+			! grep -qxE '(password|kbdinteractive)authentication=yes' <<<"$v" || ouvertes="${ouvertes:-les mots de passe sont acceptés}"
+			if [ -n "$ouvertes" ] && grep -qxE '(password|kbdinteractive)authentication=yes' <<<"$v"; then
+				noter attention "SSH du serveur" "$ouvertes : un mot de passe se devine ou se vole, une clé non" "$outil"
+			else
+				noter ok "SSH du serveur" "connexion par clé seulement"
+			fi
+		fi
+	fi
+	if command -v unattended-upgrade >/dev/null &&
+		apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"[1-9][0-9]*"'; then
+		noter ok "Correctifs automatiques" "les correctifs de sécurité d'Ubuntu s'installent seuls"
+	else
+		noter info "Correctifs automatiques" "désactivés : les correctifs de sécurité d'Ubuntu attendent une intervention" "$outil"
+	fi
+}
+
 # resout NOM : 0 si le DNS connaît ce nom, 1 sinon, 2 si l'on ne peut pas le savoir. resolvectl parle à
 # systemd-resolved par une socket : il marche aussi sous bastion-verifs.service, qui n'a pas de réseau.
 resout() {
@@ -288,6 +313,7 @@ principal() {
 		sauvegarde
 		adresses
 		parefeu
+		exposition
 		versions
 	fi
 

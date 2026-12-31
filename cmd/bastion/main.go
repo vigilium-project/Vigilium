@@ -80,6 +80,7 @@ func main() {
 	var err error
 	switch cmd {
 	case "gateway":
+		protegerMemoire()
 		err = runGateway(ctx)
 	case "genkey":
 		fmt.Println(vault.NewKey())
@@ -92,6 +93,7 @@ func main() {
 	case "vault-verify":
 		err = coffreVerify(ctx, os.Args[2:], os.Stdin, os.Stdout)
 	case "portal":
+		protegerMemoire()
 		err = runPortal(ctx)
 	case "user-add", "user-reset", "user-unlock", "user-disable", "user-enable", "full-admin-grant", "full-admin-revoke":
 		err = console(ctx, cmd, os.Args[2:])

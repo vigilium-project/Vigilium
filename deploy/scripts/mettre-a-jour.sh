@@ -30,7 +30,7 @@ DATA="$RACINE/var/lib/bastion"
 SAUVEGARDES="$RACINE/var/backups/bastion"
 UNITS="$RACINE/etc/systemd/system"
 SIGNATAIRES="$RACINE/etc/bastion/signataires-autorises"
-SCRIPTS=(mettre-a-jour.sh lib-maj.sh maj-systeme.sh test-restauration.sh telecharger-version.sh installer-version.sh verifier-bastion.sh regler-heure.sh regler-dns.sh changer-nom.sh)
+SCRIPTS=(mettre-a-jour.sh lib-maj.sh maj-systeme.sh test-restauration.sh telecharger-version.sh installer-version.sh verifier-bastion.sh regler-heure.sh regler-dns.sh changer-nom.sh durcir-serveur.sh)
 DEPOT="$RACINE/var/lib/vigilium-maj/depot" # versions téléchargées par telecharger-version.sh
 LISTE=dependances # ce que demande la version installée, lu par verifier-bastion.sh
 
