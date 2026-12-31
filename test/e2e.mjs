@@ -130,7 +130,7 @@ ok('rôles donnés', /Rôles enregistrés/.test(await profile('carl', [], ['Audi
 ok('cumul interdit refusé', /cumul refusé/.test(await profile('carl', [], ['Auditeur', 'Utilisateur'])));
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Postes de test'); await f.locator('button').click(); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=name]').fill('PC-TEST-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(5900 + +NO));
   await f.locator('[name=auth]').selectOption('vnc');
   // Identifiants saisis sur la cible (modèle courant) : le mot de passe VNC crée et relie un compte.
@@ -265,7 +265,7 @@ writeFileSync(`${D}/hors-dossier.txt`, 'ne doit jamais sortir');
 symlinkSync(`${D}/hors-dossier.txt`, `${D}/partage/lien.txt`);
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Serveurs'); await f.locator('button').click(); await flash(chef); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('ssh');
   await f.locator('[name=name]').fill('SRV-TEST-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(process.env.PORT_SSH || '2222');
   await f.locator('[name=acc_user]').fill('essai'); await f.locator('[name=acc_secret]').fill(readFileSync(`${W}/vncpass`, 'utf8').trim());
@@ -388,7 +388,7 @@ const equipement = http.createServer((q, r) => {
 await new Promise(r => equipement.listen(0, '127.0.0.1', r));
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Consoles'); await f.locator('button').click(); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
   await f.locator('[name=name]').fill('CONSOLE-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(equipement.address().port));
   await f.locator('button').click(); }
@@ -458,7 +458,7 @@ const recu2 = [];
 const voisin = http.createServer((q, r) => { recu2.push(`${q.method} ${q.url}`); r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><link rel="icon" href="data:,"><h1>Voisin prêt</h1>'); });
 await new Promise(r => voisin.listen(0, '127.0.0.1', r));
 await go(chef, '/targets');
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
   await f.locator('[name=name]').fill('VOISIN-02'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(voisin.address().port));
   await f.locator('button').click(); }

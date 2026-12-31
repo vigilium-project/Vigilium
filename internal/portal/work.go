@@ -513,21 +513,3 @@ ORDER BY id LIMIT ?3`, prefixe, apres, pageReleve+1)
 	}
 	return c.render("releve", "sessions", fmt.Sprintf("Console web n° %d", id), "Relevé tiré du journal. L'écran n'est pas filmé.", map[string]any{"S": s, "Rows": l, "Suite": suite})
 }
-
-func (p *Portal) auditPage(c *req) error {
-	q := c.r.URL.Query()
-	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
-	if before <= 0 {
-		before = 1 << 62
-	}
-	text := q.Get("q")
-	l, err := c.rows(`SELECT id,ts,actor,ip,event,detail FROM audit WHERE id<?1 AND (?2='' OR instr(lower(actor||' '||ip||' '||event||' '||detail),lower(?2))>0) ORDER BY id DESC LIMIT 100`, before, text)
-	if err != nil {
-		return err
-	}
-	next := ""
-	if len(l) == 100 {
-		next = "/audit?" + url.Values{"q": {text}, "before": {fmt.Sprint(l[99]["id"])}}.Encode()
-	}
-	return c.render("audit", "audit", "Journal d'audit", "Chaque ligne est liée à la précédente : une modification se voit.", map[string]any{"Rows": l, "Q": text, "Next": next, "Chain": p.state()})
-}

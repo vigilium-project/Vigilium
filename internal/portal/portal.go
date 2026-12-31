@@ -212,6 +212,7 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /replay", "recordings", 1, p.replayPage)
 	on("GET /releve", "recordings", 1, p.releve)
 	on("GET /audit", "audit", 1, p.auditPage)
+	on("POST /audit/export", "audit", 1, p.auditExport) // lecture : POST parce que l'export s'inscrit au journal
 	on("GET /users", "users", 1, p.usersPage)
 	on("POST /users", "users", 2, p.usersPost)
 	on("GET /users/{id}", "users", 1, p.userPage)

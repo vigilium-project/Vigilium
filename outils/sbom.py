@@ -68,6 +68,8 @@ FIGES = [
             "1a398934c1e2c50ed23e60db340c68225abd4365ec50f540bbda488732858b87",
         "icones/folder.svg":
             "85ff4bc870d82e990c65398ab276fdeb6d781cfcae6c41795b5908978daaf034",
+        "icones/funnel.svg":
+            "d9de01a1b224d37c4e3bd94ebe5bfde2274b334254cffe117f3f4b8c6097b19a",
         "icones/globe.svg":
             "2e19a5d8d448f3c2d925bc5a5125ecf4b3c9fb9bd163127ff5467fe3adff8908",
         "icones/image.svg":
@@ -92,6 +94,8 @@ FIGES = [
             "6ba4db3be546f86e990df6923953d18ea05843f21f0027606f2d9d4d4cb19f42",
         "icones/monitor.svg":
             "7a602cd07baa2675eb0e03aaf22010a5ea5ad3deb37112918d293969c8f0b7bb",
+        "icones/network.svg":
+            "4f0a848cf2a8eb105cf2a0895a0f686b43dd9772f744951e8d9b7f91948b3f53",
         "icones/play.svg":
             "34c9d4f00fd8705a006a463dd15ae12cae605f53fe5d936c60b19ab6b597706c",
         "icones/plus.svg":
@@ -116,10 +120,16 @@ FIGES = [
             "8ea284deab78a213760a75e1784234c73918d125fdbdd1a7adc34300b723dd4f",
         "icones/terminal.svg":
             "7e4cdf5b2ff33aa5f25f8bb94dd3637f83a1f8ecb4a27c2dd8820b576ff3b59d",
+        "icones/trash-2.svg":
+            "dc4fbee4594b53cd7a603316dded04b28fb9f21e6ccbd20b0435ce6187bc789f",
         "icones/triangle-alert.svg":
             "9c9496ac40012d3cfbcf29ae64520202e1ec180ea8d7ea22a7f922c17cb735a8",
         "icones/upload.svg":
             "7155e30507f45228740ab64186d7a2a5cc2ec9d67a1cd8e655cd2db5711e5840",
+        "icones/user-plus.svg":
+            "54e067505cb9ea2b5dc15449b76a499d90f7119fd4ff8ee1915d35aa09a9634c",
+        "icones/user.svg":
+            "dcbeefd506099cfbe398f43c7873a582ef4daba18e804b5064034b85b54b00be",
         "icones/users.svg":
             "ef7ed0599dffc6ade1fd6cc427d5cbce70e31975d65db2bf711b50796be25c75",
         "icones/x.svg":

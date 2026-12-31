@@ -97,7 +97,7 @@ for (const [groupe, c] of [
   ['Serveurs Linux', { kind: 'ssh', name: 'srv-fichiers-01', host: '10.20.0.21', port: '22', ...compte }],
   ['Serveurs Linux', { kind: 'ssh', name: 'srv-supervision', host: '10.20.0.22', port: '22', ...compte }],
   ['Cartes d’administration', { kind: 'web', name: 'srv-virtu-01', host: '10.20.0.31', port: '443', scheme: 'https' }]]) {
-  await aller(chef, '/targets'); await formulaire(chef, 'Nouvelle cible', c);
+  await aller(chef, '/targets'); await formulaire(chef, 'Nouvel équipement', c);
   await aller(chef, '/targets'); await chef.locator('tr', { hasText: c.name }).locator('a').click();
   await chef.getByRole('checkbox', { name: groupe, exact: true }).check(); await chef.locator('main form button').first().click(); await chef.locator('.flash:visible').waitFor();
 }
