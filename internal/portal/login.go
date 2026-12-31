@@ -260,6 +260,9 @@ func (p *Portal) mfaEmailSend(c *req) error {
 		return nil
 	}
 	code, out, err := c.call("/email-code/send", map[string]any{"User": c.s.UserID})
+	if b := bad(""); errors.As(err, &b) {
+		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": string(b), "Sent": false, "Totp": kind == "both"})
+	}
 	if err != nil {
 		return err
 	}

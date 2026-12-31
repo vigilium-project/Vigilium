@@ -75,6 +75,10 @@ func TOTPContext(uid int64) string { return fmt.Sprintf("totp|%d", uid) }
 // champ, autre base), le secret devient illisible. Il n'existe qu'un seul mot de passe SMTP.
 func SMTPContext() string { return "smtp|mot-de-passe" }
 
+// PlageContext lie la plage des équipements à un contexte fixe : aucun autre secret du coffre ne peut
+// en tenir lieu, et elle ne peut tenir lieu d'aucun autre.
+func PlageContext() string { return "plage|equipements" }
+
 // Recorder écrit un flux chiffré par blocs numérotés : [longueur][bloc]. Le dernier bloc est
 // marqué, ce qui permet de détecter un fichier tronqué.
 type Recorder struct {

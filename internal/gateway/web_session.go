@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -174,8 +175,8 @@ func (g *Gateway) finirWeb(ctx context.Context, id int64, raison string) {
 }
 
 // suivreWeb refait les vérifications tant qu'une requête dure, et appelle couper dès que la console ne
-// vaut plus. vu porte l'instant du dernier envoi de l'utilisateur vers la cible.
-func (g *Gateway) suivreWeb(ctx context.Context, p *plan, vu *atomic.Int64, couper func()) {
+// vaut plus, ou que l'adresse jointe sort des réseaux autorisés (plage réduite entre-temps).
+func (g *Gateway) suivreWeb(ctx context.Context, p *plan, act *activiteWeb, couper func()) {
 	t := time.NewTicker(g.periode())
 	defer t.Stop()
 	var note int64
@@ -186,13 +187,16 @@ func (g *Gateway) suivreWeb(ctx context.Context, p *plan, vu *atomic.Int64, coup
 			return
 		case <-t.C:
 		}
-		if n := vu.Load(); n > note {
+		if n := act.vu.Load(); n > note {
 			note = n
 			if _, err := g.DB.ExecContext(ctx, `UPDATE web_tokens SET last_seen=max(last_seen,?) WHERE hash=?`, n, p.web.hash); err != nil {
 				slog.Warn("activité de console web", "id", p.web.session, "err", err)
 			}
 		}
-		_, err := g.webControle(ctx, p.web.hash)
+		q, err := g.webControle(ctx, p.web.hash)
+		if err == nil {
+			err = g.adresseEncorePermise(ctx, q, act)
+		}
 		var fin finWeb
 		switch {
 		case err == nil:
@@ -211,6 +215,20 @@ func (g *Gateway) suivreWeb(ctx context.Context, p *plan, vu *atomic.Int64, coup
 		g.finirWeb(ctx, p.web.session, string(fin))
 		return
 	}
+}
+
+// adresseEncorePermise refait le contrôle anti-SSRF sur l'adresse jointe par une requête en cours.
+func (g *Gateway) adresseEncorePermise(ctx context.Context, p *plan, act *activiteWeb) error {
+	ip := act.adresse.Load()
+	if ip == nil {
+		return nil // pas encore connectée : dialPort fera le contrôle
+	}
+	err := g.reseauxWeb(ctx, p, p.grant.AccountID)
+	var raison Raison
+	if errors.As(err, &raison) || (err == nil && !g.allowedEx(*ip, p, true)) {
+		return finWeb("adresse de l'équipement hors de la plage autorisée")
+	}
+	return err
 }
 
 // SurveillerWeb clôt les consoles qui ne valent plus, même si le navigateur ne demande plus rien.
@@ -268,8 +286,17 @@ func (g *Gateway) periode() time.Duration {
 
 // activiteWeb suit ce qui passe sur la connexion d'une requête vers la cible.
 type activiteWeb struct {
-	vu           atomic.Int64 // instant du dernier envoi vers la cible
-	recu, envoye atomic.Int64 // octets
+	vu           atomic.Int64               // instant du dernier envoi vers la cible
+	recu, envoye atomic.Int64               // octets
+	adresse      atomic.Pointer[netip.Addr] // adresse de l'équipement réellement jointe
+}
+
+// suivre note l'adresse jointe.
+func (a *activiteWeb) suivre(c net.Conn) {
+	if t, ok := c.RemoteAddr().(*net.TCPAddr); ok {
+		ip := t.AddrPort().Addr().Unmap()
+		a.adresse.Store(&ip)
+	}
 }
 
 // connActive note chaque envoi vers la cible. Sur une connexion longue, c'est la seule trace de ce que

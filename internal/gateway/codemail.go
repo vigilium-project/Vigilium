@@ -209,7 +209,7 @@ func (g *Gateway) codeEnvoyer(w http.ResponseWriter, r *http.Request, user int64
 	sujet, corps, event := messageCode(purpose, code)
 	if err := g.envoyeur(cfg).Envoyer(ctx, email, sujet, corps); err != nil {
 		slog.Error("envoi du code e-mail", "err", err)
-		reply(w, 502, map[string]string{"error": "envoi du code impossible ; prévenez l'administrateur"})
+		repondreRaison(w, 502, RaisonEnvoiCourriel)
 		return
 	}
 	if err := audit.Log(ctx, g.DB, name, clientIP(r), event, ""); err != nil {

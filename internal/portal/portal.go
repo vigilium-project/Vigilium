@@ -221,6 +221,8 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /maj", access.Full, access.View, p.majDemander)
 	on("GET /smtp", access.Full, access.View, p.smtpPage)
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
+	on("GET /parametres", access.Full, access.View, p.parametresPage)
+	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {
@@ -472,6 +474,10 @@ func (c *req) frais() (map[string]any, error) {
 // JSON : appelé en fetch depuis la page de l'action (script /static/frais.js).
 func (p *Portal) mfaEmailSensible(c *req) error {
 	code, out, err := c.call("/email-code/send-sensible", map[string]any{})
+	if b := bad(""); errors.As(err, &b) { // page appelée en fetch : le message part en JSON
+		reply(c.w, http.StatusBadGateway, map[string]string{"error": string(b)})
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -834,6 +840,12 @@ func (c *req) callDelai(path string, in any, delai time.Duration) (int, map[stri
 		return 0, nil, err
 	}
 	if res.StatusCode >= 500 {
+		// Une raison connue est affichée avec le texte de la liste, jamais avec celui reçu. Le reste est
+		// technique : message générique, détail au journal du service.
+		code, _ := out["raison"].(string)
+		if texte := gateway.Raison(code).Texte(); texte != "" {
+			return 0, nil, bad(texte)
+		}
 		return 0, nil, fmt.Errorf("passerelle : %v", out["error"])
 	}
 	return res.StatusCode, out, nil
