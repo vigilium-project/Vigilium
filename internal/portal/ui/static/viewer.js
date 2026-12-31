@@ -91,6 +91,7 @@ $('quality')?.addEventListener('change', applyQuality);
 $('size').addEventListener('change', applySize);
 window.addEventListener('resize', applySize);
 $('cad')?.addEventListener('click', () => rfb?.sendCtrlAltDel());
+$('refresh')?.addEventListener('click', () => rfb?.refresh());
 $('full').addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 $('end').addEventListener('click', () => { byUser = true; rfb?.disconnect(); });
 // Un seul panneau en superposition à la fois pour l'écran ; chaque bouton d'ouverture indique son état.

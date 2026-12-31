@@ -171,6 +171,18 @@ func TestFilterViewOnly(t *testing.T) {
 	}
 }
 
+// TestFilterDemandeComplete : une demande d'image COMPLÈTE (non incrémentale, type 3 à 0) et les
+// mises à jour continues (type 150) passent même en lecture seule : sans elles, le poste ne renvoie pas
+// les carreaux manquants (image en mosaïque). Elles ne modifient rien sur le poste.
+func TestFilterDemandeComplete(t *testing.T) {
+	complete := []byte{3, 0, 0, 0, 0, 0, 0x05, 0x00, 0x04, 0x00}
+	continues := []byte{150, 1, 0, 0, 0, 0, 0x05, 0x00, 0x04, 0x00}
+	out, err := run(0, complete, continues)
+	if err != nil || !bytes.Equal(out, append(append([]byte{}, complete...), continues...)) {
+		t.Fatalf("demande complète bloquée en lecture seule: %v %v", out, err)
+	}
+}
+
 func TestFilterCtrlAltDel(t *testing.T) {
 	seq := [][]byte{key(1, 0xFFE3), key(1, 0xFFE9), key(1, 0xFFFF)}
 	out, _ := run(access.Input, seq...)

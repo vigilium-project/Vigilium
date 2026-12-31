@@ -40,6 +40,7 @@ async function code(user) {
 const sansProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)));
 const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
 const errors = [];
+let trames = []; // demandes RFB envoyées par la dernière session VNC ouverte
 async function person(name, pw, first) {
   const c = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.ECHELLE || 1), colorScheme: process.env.THEME || 'light' });
   const p = await c.newPage();
@@ -168,6 +169,8 @@ async function open(grantName) {
   const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: grantName }).locator('a').click()]);
   v.on('pageerror', e => errors.push(`vnc: ${e}`));
   v.on('console', m => { if (m.type() === 'error') errors.push(`vnc: ${m.text()}`); });
+  trames = [];
+  v.on('websocket', ws => ws.on('framesent', f => { if (Buffer.isBuffer(f.payload)) trames.push(f.payload); })); // demandes RFB du navigateur
   await v.waitForSelector('#form');
   if (await v.locator('#code').count()) await v.fill('#code', await code('alice'));
   // Le champ motif n'apparaît que si l'autorisation l'exige (sinon connexion directe).
@@ -178,6 +181,10 @@ async function open(grantName) {
 }
 const v = await open('Contrôle');
 ok('VNC affiché', await v.locator('#screen canvas').isVisible());
+// Rafraîchir demande une image complète : une demande RFB « type 3, non incrémentale » part du navigateur.
+const avantRafraichir = trames.length;
+await v.click('#refresh'); await sleep(400);
+ok('Rafraîchir demande une image complète', trames.slice(avantRafraichir).some(b => b[0] === 3 && b[1] === 0));
 await sleep(1500);
 await v.screenshot({ path: `${SHOTS}/vnc.png` });
 

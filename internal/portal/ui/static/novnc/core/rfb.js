@@ -423,6 +423,12 @@ export default class RFB extends EventTargetMixin {
 
     // ===== PUBLIC METHODS =====
 
+    // bastion : demande une image complète du poste (bouton « Rafraîchir »).
+    refresh() {
+        if (this._rfbConnectionState !== 'connected') { return; }
+        RFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
+    }
+
     disconnect() {
         this._updateConnectionState('disconnecting');
         this._sock.off('error');
@@ -3104,6 +3110,11 @@ export default class RFB extends EventTargetMixin {
         this._updateScale();
 
         this._updateContinuousUpdates();
+        // bastion : après un changement de taille ou d'écran, demande une image COMPLÈTE (non incrémentale)
+        // pour que des carreaux non renvoyés ne restent pas manquants.
+        if (this._rfbConnectionState === 'connected') {
+            RFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
+        }
 
         // Keep this size until browser client size changes
         this._saveExpectedClientSize();
