@@ -29,7 +29,7 @@ Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par u
 
 | Type | Essayé automatiquement | Non essayé automatiquement |
 | --- | --- | --- |
-| VNC | TigerVNC, mot de passe VNC | Un vrai poste UltraVNC : MS-Logon, discussion et transfert de fichiers ne sont joués que contre un poste simulé |
+| VNC | TigerVNC, mot de passe VNC | Un vrai poste UltraVNC : MS-Logon, discussion et transfert de fichiers ne sont joués que contre un poste simulé ; le transfert l'est aussi contre x11vnc |
 | SSH | Tests du code, avec un serveur SSH de test | Serveurs et équipements réseau réels |
 | Web | Serveur web de test, avec connexion par cookie et redirection | Cartes d'administration, commutateurs, pare-feu |
 

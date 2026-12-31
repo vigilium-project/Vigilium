@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"net"
@@ -26,6 +25,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/db"
+	"github.com/vigilium-project/vigilium/internal/rfb/rfbtest"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -389,84 +389,15 @@ func TestRolesAndHours(t *testing.T) {
 	}
 }
 
-// ftEntete écrit l'en-tête de 12 octets d'un message de transfert UltraVNC (type 7), côté serveur
-// simulé. Reproduit à la main le cadrage vérifié dans la source, sans dépendre du paquet rfb.
-func ftEntete(contentType byte, size, length uint32) []byte {
-	h := make([]byte, 12)
-	h[0] = 7
-	h[1] = contentType
-	binary.BigEndian.PutUint32(h[4:8], size)
-	binary.BigEndian.PutUint32(h[8:12], length)
-	return h
-}
-
-// servirEnvoi joue le rôle du poste pour un envoi (upload) : il lit l'offre, accorde, puis lit les
-// blocs jusqu'à la fin et renvoie les octets reconstruits sur recu. Toute erreur de lecture arrête.
-func servirEnvoi(c net.Conn, recu chan<- []byte) {
-	full := func(n int) ([]byte, bool) {
-		b := make([]byte, n)
-		_, err := io.ReadFull(c, b)
-		return b, err == nil
-	}
-	h, ok := full(12)
-	if !ok {
-		return
-	}
-	nom, ok := full(int(binary.BigEndian.Uint32(h[8:12])))
-	if !ok {
-		return
-	}
-	if _, ok := full(4); !ok { // taille haute (sizeH), hors du champ length
-		return
-	}
-	// accord : contentType 9, size 0 (fichier neuf), nom de destination en charge
-	c.Write(append(ftEntete(9, 0, uint32(len(nom))), nom...))
-	var buf []byte
-	for {
-		mh, ok := full(12)
-		if !ok {
-			return
-		}
-		switch mh[1] {
-		case 6: // fin de transfert
-			recu <- buf
-			return
-		case 5: // bloc
-			d, ok := full(int(binary.BigEndian.Uint32(mh[8:12])))
-			if !ok {
-				return
-			}
-			buf = append(buf, d...)
-		default:
-			return
-		}
-	}
-}
-
-// cibleFichier démarre un poste simulé qui fait la poignée VNC (sans mot de passe) puis se comporte
-// en serveur de transfert UltraVNC pour un envoi. Renvoie son port et le canal des octets reçus.
-func (e *env) cibleFichier() (int, chan []byte) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+// cibleFichier démarre un poste UltraVNC simulé (rfbtest). Renvoie son port et le dossier réel qui y tient lieu de
+// « Documents publics ».
+func (e *env) cibleFichier() (int, string) {
+	racine := e.t.TempDir()
+	d := filepath.Join(racine, "Users", "Public", "Documents")
+	if err := os.MkdirAll(d, 0o755); err != nil {
 		e.t.Fatal(err)
 	}
-	e.t.Cleanup(func() { l.Close() })
-	recu := make(chan []byte, 1)
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer c.Close()
-				if poigneeUltra(c) {
-					servirEnvoi(c, recu)
-				}
-			}()
-		}
-	}()
-	return l.Addr().(*net.TCPAddr).Port, recu
+	return e.cibleFTServie(func(c net.Conn) { rfbtest.Poste{Racine: racine}.Servir(c) }), d
 }
 
 // posterFichier relaie un envoi comme le ferait le portail : POST /fichier/envoi avec le cookie de
@@ -491,7 +422,7 @@ func (e *env) posterFichier(ticket, nom string, corps []byte) (int, string) {
 
 func TestFichierEnvoi(t *testing.T) {
 	e := setup(t)
-	port, recu := e.cibleFichier()
+	port, poste := e.cibleFichier()
 	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
 	e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
 	e.g.FichierDir = t.TempDir()
@@ -509,13 +440,8 @@ func TestFichierEnvoi(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("code %d : %s", code, corps)
 		}
-		select {
-		case got := <-recu:
-			if !bytes.Equal(got, contenu) {
-				t.Fatalf("le poste a reçu %d octets, attendu %d", len(got), len(contenu))
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("le poste n'a rien reçu")
+		if got, err := os.ReadFile(filepath.Join(poste, "rapport.txt")); err != nil || !bytes.Equal(got, contenu) {
+			t.Fatalf("le poste a reçu %d octets, attendu %d (%v)", len(got), len(contenu), err)
 		}
 		if !strings.Contains(corps, hex.EncodeToString(som[:])) {
 			t.Errorf("SHA-256 absent de la réponse : %s", corps)
@@ -526,6 +452,17 @@ func TestFichierEnvoi(t *testing.T) {
 			t.Errorf("journal session.fichier = %d, attendu 1", n)
 		}
 		// le fichier déposé est effacé après l'envoi
+		e.depotVide()
+	})
+
+	t.Run("fichier déjà présent : refusé, jamais remplacé", func(t *testing.T) {
+		code, corps := e.posterFichier(e.ticket(1, nil), "Rapport.TXT", []byte("autre"))
+		if code != http.StatusConflict || !strings.Contains(corps, "déjà ce nom") {
+			t.Errorf("code %d : %s", code, corps)
+		}
+		if got, _ := os.ReadFile(filepath.Join(poste, "rapport.txt")); !bytes.Equal(got, contenu) {
+			t.Error("fichier du poste modifié")
+		}
 		e.depotVide()
 	})
 
@@ -543,6 +480,16 @@ func TestFichierEnvoi(t *testing.T) {
 		if code != 400 {
 			t.Errorf("nom dangereux : code %d, attendu 400", code)
 		}
+	})
+
+	t.Run("transfert désactivé sur le poste : dit", func(t *testing.T) {
+		port := e.cibleFTServie(func(c net.Conn) { rfbtest.Poste{Interdit: true}.Servir(c) })
+		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
+		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", contenu)
+		if code != http.StatusBadGateway || !strings.Contains(corps, "réglage d'UltraVNC") {
+			t.Errorf("code %d : %s", code, corps)
+		}
+		e.depotVide()
 	})
 }
 
@@ -598,37 +545,6 @@ func TestFichierRefusDistinct(t *testing.T) {
 		}
 		e.depotVide()
 	})
-}
-
-// servirReception joue le rôle du poste pour un téléchargement : il lit la demande, envoie l'en-tête
-// (nom + sizeH), puis le contenu en un bloc brut, puis la fin de transfert.
-func servirReception(c net.Conn, contenu []byte) {
-	b := make([]byte, 12)
-	if _, err := io.ReadFull(c, b); err != nil { // demande (contentType 3)
-		return
-	}
-	nl := binary.BigEndian.Uint32(b[8:12])
-	if _, err := io.ReadFull(c, make([]byte, nl)); err != nil { // nom demandé
-		return
-	}
-	nom := []byte("export.bin")
-	c.Write(append(ftEntete(4, uint32(len(contenu)), uint32(len(nom))), nom...)) // FileHeader
-	c.Write([]byte{0, 0, 0, 0})                                                  // sizeH = 0
-	c.Write(append(ftEntete(5, 0, uint32(len(contenu))), contenu...))            // FilePacket brut
-	c.Write(ftEntete(6, 0, 0))                                                   // EndOfFile
-}
-
-// servirReceptionRefus simule un poste qui n'a pas le fichier : en-tête d'erreur (size et sizeH à
-// 0xFFFFFFFF), comme UltraVNC pour un fichier introuvable ou verrouillé.
-func servirReceptionRefus(c net.Conn) {
-	b := make([]byte, 12)
-	if _, err := io.ReadFull(c, b); err != nil {
-		return
-	}
-	nl := binary.BigEndian.Uint32(b[8:12])
-	io.ReadFull(c, make([]byte, nl))
-	c.Write(ftEntete(4, 0xFFFFFFFF, 0)) // FileHeader, size = erreur
-	c.Write([]byte{0xFF, 0xFF, 0xFF, 0xFF})
 }
 
 // cibleFTServie démarre un poste simulé : poignée VNC sans mot de passe puis le serveur de transfert
@@ -700,7 +616,10 @@ func TestFichierReception(t *testing.T) {
 	}
 
 	t.Run("téléchargement autorisé, octets et SHA exacts", func(t *testing.T) {
-		port := e.cibleFTServie(func(c net.Conn) { servirReception(c, contenu) })
+		port, poste := e.cibleFichier()
+		if err := os.WriteFile(filepath.Join(poste, "export.bin"), contenu, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
 		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
 		code, corps, hdr := e.getFichier(e.ticket(1, nil), "export.bin")
@@ -722,7 +641,7 @@ func TestFichierReception(t *testing.T) {
 	})
 
 	t.Run("fichier introuvable sur le poste, 404", func(t *testing.T) {
-		port := e.cibleFTServie(servirReceptionRefus)
+		port, _ := e.cibleFichier()
 		e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
 		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
 		code, _, _ := e.getFichier(e.ticket(1, nil), "absent.bin")

@@ -520,7 +520,14 @@ func InNetworks(list string, ip netip.Addr) bool {
 	return false
 }
 
-const fichierTimeout = 5 * time.Minute // délai d'un transfert complet (dépôt -> poste ou poste -> dépôt)
+const (
+	fichierTimeout    = 5 * time.Minute  // délai d'un transfert complet (dépôt -> poste ou poste -> dépôt)
+	permissionTimeout = 15 * time.Second // réponse du poste à la demande de transfert
+	// dossierPoste est le seul dossier du poste où l'on dépose et d'où l'on récupère un fichier : « Documents
+	// publics », présent sur tout Windows. Un poste UltraVNC exige un chemin complet.
+	dossierPoste = `C:\Users\Public\Documents`
+	maxEntrees   = 10000 // entrées lues dans un dossier du poste
+)
 
 // PreparerFichiers construit la zone de dépôt du transfert de fichiers (dossier 0700). Sans dossier
 // configuré, ou avec un plafond par fichier nul ou négatif, le transfert reste désactivé : depot
@@ -540,35 +547,41 @@ func (g *Gateway) PreparerFichiers() error {
 // connexionFT ouvre une connexion dédiée au poste, authentifiée exactement comme la session, pour
 // un transfert de fichiers (modèle courtier). Elle ne demande JAMAIS de mise à jour d'image : le
 // transfert n'a donc aucun effet sur le flux noVNC en direct. Le secret du coffre est effacé dès
-// l'authentification faite. La connexion rendue porte déjà un délai couvrant tout le transfert.
-func (g *Gateway) connexionFT(ctx context.Context, p *plan) (net.Conn, bool, error) {
+// l'authentification faite. La connexion rendue porte déjà un délai couvrant tout le transfert. Un poste
+// qui n'est pas UltraVNC rend errHorsUltra : le transfert est une extension d'UltraVNC.
+func (g *Gateway) connexionFT(ctx context.Context, p *plan) (net.Conn, *rfb.Transfert, error) {
 	up, err := g.dial(ctx, p)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	up.SetDeadline(time.Now().Add(consentTimeout))
 	_, _, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
 		Password: string(p.secret), Info: p.sess.Display + " (transfert via le bastion)"})
 	clear(p.secret)
+	if err == nil && !ultra {
+		err = errHorsUltra
+	}
 	if err != nil {
 		up.Close()
-		return nil, false, err
+		return nil, nil, err
+	}
+	up.SetDeadline(time.Now().Add(permissionTimeout))
+	t, err := rfb.OuvrirTransfert(up)
+	if err != nil {
+		up.Close()
+		var delai net.Error
+		if errors.As(err, &delai) && delai.Timeout() {
+			err = rfb.Refused{Msg: "le poste n'a pas répondu à la demande de transfert : vérifier que le transfert de fichiers est activé dans UltraVNC"}
+		} else if errors.Is(err, rfb.ErrTransfertInterdit) {
+			err = rfb.Refused{Msg: err.Error()}
+		}
+		return nil, nil, err
 	}
 	up.SetDeadline(time.Now().Add(fichierTimeout))
-	return up, ultra, nil
+	return up, t, nil
 }
 
-// refuserHorsUltra refuse le transfert si le poste n'est pas UltraVNC : le transfert de fichiers est
-// une extension UltraVNC, l'essayer sur un VNC simple ne mène à rien (la connexion est fermée par
-// l'appelant). Renvoie true si le transfert a été refusé.
-func (g *Gateway) refuserHorsUltra(ctx context.Context, w http.ResponseWriter, ultra bool, name, ip, mName string) bool {
-	if ultra {
-		return false
-	}
-	audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", mName+" : le poste ne gère pas le transfert de fichiers (hors UltraVNC)")
-	http.Error(w, "le poste ne gère pas le transfert de fichiers", http.StatusBadGateway)
-	return true
-}
+var errHorsUltra = rfb.Refused{Msg: "le poste ne gère pas le transfert de fichiers (hors UltraVNC)"}
 
 // refusFichier dit pourquoi un transfert ne peut pas avoir lieu, une condition à la fois : zone de
 // transfert désactivée côté serveur (BASTION_FT_CAP à 0), droit d'envoi ou de réception absent de
@@ -614,7 +627,13 @@ func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
-	st, err := g.depot.recevoir(r.URL.Query().Get("nom"), http.MaxBytesReader(w, r.Body, g.FichierCap+1))
+	nom, err := nomPoste(r.URL.Query().Get("nom"))
+	if err != nil {
+		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
+		http.Error(w, "nom refusé : "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	st, err := g.depot.recevoir(nom, http.MaxBytesReader(w, r.Body, g.FichierCap+1))
 	if err != nil {
 		code, msg := http.StatusBadRequest, "fichier refusé : "+err.Error()
 		if errors.Is(err, errFichierTropGrand) {
@@ -628,7 +647,7 @@ func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
 	}
 	defer g.depot.supprimer(st)
 
-	conn, ultra, err := g.connexionFT(ctx, p)
+	conn, tr, err := g.connexionFT(ctx, p)
 	if err != nil {
 		msg := "connexion au poste impossible"
 		if e := (rfb.Refused{}); errors.As(err, &e) {
@@ -641,9 +660,6 @@ func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	if g.refuserHorsUltra(ctx, w, ultra, name, ip, p.mName) {
-		return
-	}
 
 	f, err := os.Open(st.chemin)
 	if err != nil {
@@ -653,20 +669,60 @@ func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	if err := rfb.EnvoyerFichier(conn, st.nom, uint64(st.taille), f); err != nil {
-		msg := "le poste a refusé le fichier"
-		if !errors.Is(err, rfb.ErrTransfertRefuse) {
+	if err := g.pousser(tr, st, f); err != nil {
+		code, msg := http.StatusBadGateway, "transfert interrompu"
+		switch {
+		case errors.Is(err, errDejaPresent):
+			code, msg = http.StatusConflict, err.Error()
+		case errors.Is(err, rfb.ErrTransfertRefuse), errors.Is(err, rfb.ErrDossierIllisible), errors.Is(err, errNonRetrouve):
+			msg = err.Error()
+		default:
 			slog.Warn("transfert", "machine", p.mName, "err", err)
-			msg = "transfert interrompu"
 		}
 		audit.Log(ctx, g.DB, name, ip, "session.fichier_echec", fmt.Sprintf("%s : %s (%s)", p.mName, st.nom, msg))
-		http.Error(w, msg, http.StatusBadGateway)
+		http.Error(w, msg, code)
 		return
 	}
 	audit.Log(ctx, g.DB, name, ip, "session.fichier",
-		fmt.Sprintf("vers %s : %s (%d o, SHA-256 %s)", p.mName, st.nom, st.taille, st.sha))
+		fmt.Sprintf("vers %s : %s (%d o, SHA-256 %s)", p.mName, dossierPoste+`\`+st.nom, st.taille, st.sha))
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"nom": st.nom, "taille": st.taille, "sha": st.sha})
+}
+
+var (
+	errDejaPresent = errors.New("un fichier porte déjà ce nom dans " + dossierPoste + " sur le poste : il n'est pas remplacé")
+	errNonRetrouve = errors.New("le poste n'a pas gardé le fichier en entier")
+)
+
+// pousser envoie le fichier dans dossierPoste. Un fichier déjà présent n'est jamais remplacé, et le résultat
+// est relu : le protocole n'a pas d'accusé de réception, un envoi sans erreur ne prouve rien.
+func (g *Gateway) pousser(tr *rfb.Transfert, st *fichierStocke, f io.Reader) error {
+	l, err := tr.Lister(dossierPoste, maxEntrees)
+	if err != nil {
+		return err
+	}
+	if _, ok := trouver(l, st.nom); ok {
+		return errDejaPresent
+	}
+	if err := tr.Envoyer(dossierPoste+`\`+st.nom, uint64(st.taille), time.Now(), f); err != nil {
+		return err
+	}
+	if l, err = tr.Lister(dossierPoste, maxEntrees); err != nil {
+		return err
+	}
+	if e, ok := trouver(l, st.nom); !ok || e.Taille != st.taille {
+		return errNonRetrouve
+	}
+	return nil
+}
+
+func trouver(l []rfb.Entree, nom string) (rfb.Entree, bool) {
+	for _, e := range l {
+		if strings.EqualFold(e.Nom, nom) { // Windows ne distingue pas la casse
+			return e, true
+		}
+	}
+	return rfb.Entree{}, false
 }
 
 // fichierReception télécharge un fichier DEPUIS le poste et le renvoie au navigateur (HTTPS, relayé
@@ -698,13 +754,14 @@ func (g *Gateway) fichierReception(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nom := r.URL.Query().Get("nom")
-	if _, err := nomSur(nom); err != nil {
+	nom, err = nomPoste(nom)
+	if err != nil {
 		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
 		http.Error(w, "nom refusé : "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	conn, ultra, err := g.connexionFT(ctx, p)
+	conn, tr, err := g.connexionFT(ctx, p)
 	if err != nil {
 		msg := "connexion au poste impossible"
 		if e := (rfb.Refused{}); errors.As(err, &e) {
@@ -717,17 +774,20 @@ func (g *Gateway) fichierReception(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	if g.refuserHorsUltra(ctx, w, ultra, name, ip, p.mName) {
-		return
-	}
 
 	st, err := g.depot.recevoirDepuis(nom, func(dst io.Writer, borne int64) (int64, error) {
-		return rfb.RecevoirFichier(conn, nom, dst, borne)
+		return tr.Recevoir(dossierPoste+`\`+nom, dst, borne)
 	})
 	if err != nil {
 		if errors.Is(err, rfb.ErrTransfertRefuse) {
 			audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", fmt.Sprintf("%s : %s refusé ou introuvable", p.mName, nom))
-			http.Error(w, "le poste a refusé le fichier (introuvable ou verrouillé)", http.StatusNotFound)
+			http.Error(w, "le poste a refusé le fichier : introuvable dans "+dossierPoste+", ou verrouillé", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, rfb.ErrPlafond) {
+			msg := "fichier trop grand (plafond " + strconv.FormatInt(g.FichierCap>>20, 10) + " Mio)"
+			audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", fmt.Sprintf("%s : %s, %s", p.mName, nom, msg))
+			http.Error(w, msg, http.StatusRequestEntityTooLarge)
 			return
 		}
 		slog.Warn("transfert", "machine", p.mName, "err", err)
@@ -738,7 +798,7 @@ func (g *Gateway) fichierReception(w http.ResponseWriter, r *http.Request) {
 	defer g.depot.supprimer(st)
 
 	audit.Log(ctx, g.DB, name, ip, "session.fichier",
-		fmt.Sprintf("depuis %s : %s (%d o, SHA-256 %s)", p.mName, st.nom, st.taille, st.sha))
+		fmt.Sprintf("depuis %s : %s (%d o, SHA-256 %s)", p.mName, dossierPoste+`\`+st.nom, st.taille, st.sha))
 
 	f, err := os.Open(st.chemin)
 	if err != nil {

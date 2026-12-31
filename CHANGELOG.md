@@ -43,8 +43,9 @@ Consoles web, installation et sessions VNC. La base passe à la version 18, qui 
 
 - Console web en HTTPS coupée par « EOF » avec les équipements qui ferment la connexion ou imposent HTTP/2.
 - « Erreur interne » à l'ouverture d'une console : le message donne la vraie cause.
-- Transfert de fichiers VNC toujours refusé par les réglages d'origine, et limité à 64 Kio. Un refus dit maintenant ce qui
-  manque.
+- Transfert de fichiers VNC toujours refusé par les réglages d'origine, limité à 64 Kio, et mal compris par le poste. Les
+  fichiers passent par `C:\Users\Public\Documents`, l'arrivée est vérifiée, un fichier déjà présent n'est pas remplacé et
+  un refus dit ce qui manque.
 - Session expirée : les écrans VNC et SSH ramènent à la page de connexion.
 - Une cible SSH ou VNC changée d'adresse restait liée à l'ancienne.
 - Page **Mise à jour** : une commande à copier était suivie d'une virgule.

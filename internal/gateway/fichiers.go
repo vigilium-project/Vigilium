@@ -48,6 +48,25 @@ func nomSur(nom string) (string, error) {
 	return n, nil
 }
 
+// nomPoste ajoute à nomSur ce que Windows interdit : « : » désignerait un flux caché d'un autre fichier, et
+// un point ou une espace en fin de nom disparaît sur le poste, donc le contrôle porterait sur un autre nom.
+func nomPoste(nom string) (string, error) {
+	n, err := nomSur(nom)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(n, `<>:"|?*`) || strings.HasSuffix(n, ".") {
+		return "", errors.New("nom de fichier interdit sous Windows")
+	}
+	base, _, _ := strings.Cut(strings.ToUpper(n), ".")
+	switch base = strings.TrimRight(base, " "); {
+	case base == "CON", base == "PRN", base == "AUX", base == "NUL",
+		len(base) == 4 && (base[:3] == "COM" || base[:3] == "LPT") && base[3] >= '0' && base[3] <= '9':
+		return "", errors.New("nom de fichier réservé par Windows")
+	}
+	return n, nil
+}
+
 // fichierStocke décrit un fichier déposé dans la zone de transfert. `nom` est le nom d'origine
 // assaini (transmis au poste), `chemin` le fichier réel sur le bastion (nom temporaire unique,
 // jamais un nom choisi par l'utilisateur), `taille` les octets exacts et `sha` leur SHA-256.

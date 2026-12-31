@@ -78,6 +78,7 @@ web, le message est « Accès en lecture seule » et le journal porte `session.w
 | --- | --- |
 | Carreaux manquants ou anciens | *Rafraîchir*, dans la barre, redemande une image complète |
 | Transfert de fichiers refusé | Le message dit ce qui manque : le droit dans l'autorisation, la case *Poste UltraVNC* de la cible, ou `BASTION_FT_CAP` à 0 |
+| Transfert : « le poste n'a pas répondu » ou « le poste interdit » | Transfert de fichiers désactivé dans UltraVNC sur le poste | L'activer dans les réglages du serveur UltraVNC |
 
 ## Le journal est annoncé modifié
 

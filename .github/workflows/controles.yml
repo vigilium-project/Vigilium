@@ -44,6 +44,10 @@ jobs:
           go mod tidy -diff
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+      - name: Serveur VNC écrit par d'autres, pour le transfert de fichiers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq x11vnc xvfb
       - run: go test -race ./...
 
   scripts:
