@@ -35,11 +35,12 @@ async function code(user) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
-// Le portail renvoie vers https://console.<nom>, sur le port 443 : ici, ramené au port d'essai.
+// Le portail renvoie vers https://cN.console.<nom>, sur le port 443 : ici, ramené au port d'essai.
 // Tout est local : le navigateur ne passe pas par le mandataire (proxy) du poste, s'il y en a un.
 const sansProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)));
-const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
+const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP *.console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
 const errors = [];
+let trames = []; // demandes RFB envoyées par la dernière session VNC ouverte
 async function person(name, pw, first) {
   const c = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.ECHELLE || 1), colorScheme: process.env.THEME || 'light' });
   const p = await c.newPage();
@@ -168,6 +169,8 @@ async function open(grantName) {
   const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: grantName }).locator('a').click()]);
   v.on('pageerror', e => errors.push(`vnc: ${e}`));
   v.on('console', m => { if (m.type() === 'error') errors.push(`vnc: ${m.text()}`); });
+  trames = [];
+  v.on('websocket', ws => ws.on('framesent', f => { if (Buffer.isBuffer(f.payload)) trames.push(f.payload); })); // demandes RFB du navigateur
   await v.waitForSelector('#form');
   if (await v.locator('#code').count()) await v.fill('#code', await code('alice'));
   // Le champ motif n'apparaît que si l'autorisation l'exige (sinon connexion directe).
@@ -178,12 +181,18 @@ async function open(grantName) {
 }
 const v = await open('Contrôle');
 ok('VNC affiché', await v.locator('#screen canvas').isVisible());
+// Rafraîchir demande une image complète : une demande RFB « type 3, non incrémentale » part du navigateur.
+const avantRafraichir = trames.length;
+await v.click('#refresh'); await sleep(400);
+ok('Rafraîchir demande une image complète', trames.slice(avantRafraichir).some(b => b[0] === 3 && b[1] === 0));
 await sleep(1500);
 await v.screenshot({ path: `${SHOTS}/vnc.png` });
 
 // Netteté : chaque point reçu est comparé à l'écran réel du poste.
 // Le pointeur est posé dans un coin de l'écran distant, quelle que soit l'échelle : laissé au
 // milieu, il figurerait dans l'image de référence et fausserait la comparaison.
+// L'affichage par défaut ajuste l'écran à la fenêtre : la correspondance point à point se mesure en pixels réels.
+await v.selectOption('#size', 'real'); await sleep(400);
 const cadre = await v.locator('#screen canvas').boundingBox();
 const bas = Math.min(cadre.y + cadre.height, await v.evaluate(() => innerHeight));
 await v.mouse.move(cadre.x + 5, bas - 5);
@@ -271,13 +280,79 @@ ok('console web : mauvais TOTP refusé, formulaire conservé', /TOTP refusé/.te
 await web.screenshot({ path: `${SHOTS}/console-web.png` });
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', await code('alice'));
 await web.click('main form button');
-await web.waitForURL(`https://console.${HOTE}/`, { timeout: 10000 }).catch(() => {});
+const adresse = new RegExp(`^https://c\\d+\\.console\\.${HOTE.replaceAll('.', '\\.')}/$`);
+await web.waitForURL(adresse, { timeout: 10000 }).catch(() => {});
+ok('console web : adresse propre à l\'équipement', adresse.test(web.url()), web.url());
+ok('console web bloquée tant qu\'aucune plage n\'est définie', /Aucune plage d'adresses/.test(await web.textContent('body')) && recu.length === 0, await web.textContent('body'));
+
+// ---- Plage des équipements : code exigé, effet immédiat
+await go(chef, '/parametres');
+ok('plage vide signalée à l\'administrateur', /Aucune plage définie/.test(await chef.textContent('main')) && /Une adresse par équipement/.test(await chef.textContent('main')));
+await chef.screenshot({ path: `${SHOTS}/parametres.png`, fullPage: true });
+await chef.fill('[name=reseaux]', '127.0.0.1/32'); await chef.fill('[name=code]', '000000'); await chef.click('#plage .actions button');
+ok('plage refusée sans code valable', /non enregistrée/.test(await flash(chef)) && /Aucune plage définie/.test(await chef.textContent('main')));
+await chef.fill('[name=reseaux]', '0.0.0.0/0'); await chef.fill('[name=code]', '000000'); await chef.click('#plage .actions button');
+ok('plage totale refusée', /trop large/.test(await flash(chef)));
+await chef.fill('[name=reseaux]', '127.0.0.1/32'); await chef.fill('[name=code]', await code('chef')); await chef.click('#plage .actions button');
+ok('plage enregistrée avec un code', /enregistrée : 127\.0\.0\.1\/32/.test(await flash(chef)) && /définie sur cette page/.test(await chef.textContent('main')));
+
+// ---- Fond de la page de connexion : code exigé, image servie avant la connexion, remise par défaut
+execFileSync('convert', ['-size', '2400x1500', 'gradient:#0b2f3a-#4fb3bf', `${W}/fond.png`]);
+const reglerFond = async (fichier, c, bouton) => {
+  await go(chef, '/fond');
+  if (fichier) await chef.setInputFiles('[name=fichier]', fichier);
+  await chef.fill('[name=motif]', 'Essai du fond'); await chef.fill('[name=code]', c);
+  await chef.getByRole('button', { name: bouton }).click();
+  return flash(chef);
+};
+const visiteur = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })).newPage();
+visiteur.on('console', m => { if (m.type() === 'error') errors.push(`connexion: ${m.text()}`); });
+ok('fond refusé sans code valable', /pas été changé/.test(await reglerFond(`${W}/fond.png`, '000000', 'Enregistrer le fond')));
+await go(visiteur, '/login');
+ok('page de connexion inchangée après un refus', await visiteur.locator('img.fond').count() === 0);
+ok('fond enregistré avec un code', /enregistré/.test(await reglerFond(`${W}/fond.png`, await code('chef'), 'Enregistrer le fond')));
+await go(visiteur, '/login');
+ok('fond affiché avant la connexion, réduit et réencodé', await visiteur.locator('img.fond').evaluate(i => i.complete && i.naturalWidth === 1920));
+ok('formulaire de connexion utilisable par-dessus le fond', await visiteur.locator('main button, form button').first().click({ trial: true, timeout: 3000 }).then(() => true, () => false));
+await visiteur.screenshot({ path: `${SHOTS}/connexion-fond.png` });
+await go(chef, '/fond'); await chef.screenshot({ path: `${SHOTS}/fond.png`, fullPage: true });
+ok('fond remis par défaut, sans image à fournir', /remis par défaut/.test(await reglerFond(null, await code('chef'), 'Remettre le fond par défaut')));
+await go(visiteur, '/login');
+ok('page de connexion d\'origine retrouvée', await visiteur.locator('img.fond').count() === 0);
+await visiteur.context().close();
+await web.reload();
 ok('console web ouverte après motif et TOTP', await web.getByText('Équipement prêt').waitFor({ timeout: 5000 }).then(() => true, () => false), web.url());
 ok('console web : aucun cookie du bastion envoyé à l\'équipement', recu.length > 0 && recu.every(l => l.endsWith(' ')), recu.join(' | '));
 await web.evaluate(() => localStorage.setItem('reste', 'x'));
 await web.click('button');
-ok('console web : lien absolu, connexion par cookie et renvoi restent dans la console', await web.getByText('Connecté', { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false) && web.url() === `https://console.${HOTE}/accueil`, `${web.url()} ${recu.join(' | ')}`);
+ok('console web : lien absolu, connexion par cookie et renvoi restent dans la console', await web.getByText('Connecté', { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false) && new URL(web.url()).pathname === '/accueil' && adresse.test(new URL('/', web.url()).href), `${web.url()} ${recu.join(' | ')}`);
 ok('console web : cookie de session de l\'équipement gardé par le bastion', !(await web.context().cookies()).some(c => c.name === 'SESSION'));
+
+// ---- Deux consoles ouvertes en même temps, sans rien partager
+const recu2 = [];
+const voisin = http.createServer((q, r) => { recu2.push(`${q.method} ${q.url}`); r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><link rel="icon" href="data:,"><h1>Voisin prêt</h1>'); });
+await new Promise(r => voisin.listen(0, '127.0.0.1', r));
+await go(chef, '/targets');
+{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+  await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
+  await f.locator('[name=name]').fill('VOISIN-02'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(voisin.address().port));
+  await f.locator('button').click(); }
+await chef.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click();
+await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
+await go(alice, '/access');
+const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click()]);
+await webB.fill('[name=reason]', 'Comparaison'); await webB.fill('[name=code]', await code('alice')); await webB.click('main form button');
+ok('seconde console ouverte à une autre adresse', await webB.getByText('Voisin prêt').waitFor({ timeout: 10000 }).then(() => true, () => false) && new URL(webB.url()).host !== new URL(web.url()).host, webB.url());
+await web.reload();
+ok('la première console reste ouverte et garde ses données', /Connecté/.test(await web.textContent('body')) && await web.evaluate(() => localStorage.getItem('reste')) === 'x'
+  && await webB.evaluate(() => localStorage.length) === 0, await web.textContent('body'));
+const avantB = recu2.length;
+await web.evaluate(async u => { for (const methode of ['GET', 'POST']) await fetch(u + methode, { method: methode, mode: 'no-cors', credentials: 'include' }).catch(() => {}); }, new URL('/piege-', webB.url()).href);
+ok('une console ne peut rien demander à une autre', recu2.length === avantB, recu2.join(' | '));
+await webB.reload();
+ok('la seconde console marche toujours', /Voisin prêt/.test(await webB.textContent('body')), await webB.textContent('body'));
+await webB.close(); voisin.close();
+
 await go(chef, '/sessions');
 const ligne = chef.locator('tr', { hasText: 'CONSOLE-01' });
 ok('console web visible dans les sessions, avec son motif', /Console web/.test(await ligne.textContent()) && /Panne ventilateur/.test(await ligne.textContent()));
@@ -337,8 +412,9 @@ ok('relecture complète', /fin de l'enregistrement/.test(await rp.textContent('#
 await go(carl, '/audit');
 await carl.screenshot({ path: `${SHOTS}/journal.png`, fullPage: true });
 const log = await carl.textContent('main');
-for (const e of ['session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'connexion.administrateur_complet', 'autorisation.modifiee'])
+for (const e of ['session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'connexion.administrateur_complet', 'autorisation.modifiee', 'plage.modifiee'])
   ok(`journal : ${e}`, log.includes(e));
+ok('journal : requête d\'une console vers une autre arrêtée par la passerelle', log.includes('Requête partie d\'une autre page'));
 ok('journal intact', /journal intact/.test(cli('audit-verify')));
 
 for (const pg of ['grants', 'grants/1', 'users', 'targets', 'roles', 'timeframes/2'])
@@ -352,6 +428,12 @@ ok('compte désactivé : accès coupé aussitôt', await status(alice, '/access'
 cli('full-admin-revoke', 'chef');
 ok('administrateur complet retiré par la console', await status(chef, '/users') === 303);
 ok('aucune erreur dans les navigateurs', errors.length === 0, errors.join('\n'));
+// Session expirée (compte désactivé plus haut) : « Se connecter » sur la page VNC ramène à la connexion
+// au lieu de rester sur le message. Placé après le contrôle des erreurs : le 401 attendu est journalisé.
+await ro.fill('#code', await code('alice'));
+await ro.click('#start button');
+const ramene = await ro.waitForURL(/\/login/, { timeout: 10000 }).then(() => true, () => false);
+ok('session expirée : Se connecter ramène à la connexion', ramene, ro.url());
 await browser.close();
 console.log(`${count - failed} / ${count} contrôles réussis`);
 process.exit(failed ? 1 : 0);

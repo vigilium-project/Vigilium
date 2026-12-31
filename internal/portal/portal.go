@@ -29,6 +29,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/fido"
+	"github.com/vigilium-project/vigilium/internal/fond"
 	"github.com/vigilium-project/vigilium/internal/gateway"
 	"github.com/vigilium-project/vigilium/internal/ldapauth"
 )
@@ -38,8 +39,9 @@ var ui embed.FS
 
 type Portal struct {
 	db          *sql.DB
-	host        string // nom DNS attendu du portail, sans port
-	consoleHost string // sous-domaine dédié servant UNIQUEMENT la console web (isolation d'origine)
+	host        string                                          // nom DNS attendu du portail, sans port
+	consoleHost string                                          // sous-domaine dédié aux consoles web (isolation d'origine) ; chaque équipement a « cN. » devant
+	resoudre    func(context.Context, string) ([]string, error) // DNS vu du serveur, remplaçable en test
 	gw          *http.Client
 	tr          *http.Transport
 	tpl         *template.Template
@@ -76,6 +78,7 @@ type Portal struct {
 
 	mu      sync.Mutex
 	flash   map[string]flash
+	noms    map[string]nomConnu // réponses DNS récentes (voir console_adresse.go)
 	chain   chainState
 	guarded []string // routes protégées, relues par les tests
 }
@@ -97,7 +100,7 @@ func New(d *sql.DB, host, socket string) (*Portal, error) {
 		return dl.DialContext(ctx, "unix", socket)
 	}}
 	h := strings.ToLower(host)
-	p := &Portal{db: d, host: h, consoleHost: "console." + h, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
+	p := &Portal{db: d, host: h, consoleHost: "console." + h, resoudre: resoudreSysteme, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
 	t, err := template.New("").Option("missingkey=error").Funcs(funcs).ParseFS(ui, "ui/*.html")
 	p.tpl = t
 	return p, err
@@ -138,6 +141,7 @@ func (p *Portal) Handler() http.Handler {
 	})
 	// Sans session complète
 	m.HandleFunc("GET /login", p.loginPage)
+	m.HandleFunc("GET /fond-connexion", p.fondImage) // fond de la page de connexion : public, lecture seule
 	m.HandleFunc("POST /login", p.login)
 	m.HandleFunc("GET /totp", p.stage(auth.StageMFA, p.totpPage))
 	m.HandleFunc("POST /totp", p.stage(auth.StageMFA, p.totp))
@@ -219,8 +223,12 @@ func (p *Portal) Handler() http.Handler {
 	// Réservées à l'administrateur complet.
 	on("GET /maj", access.Full, access.View, p.maj)
 	on("POST /maj", access.Full, access.View, p.majDemander)
+	on("GET /fond", access.Full, access.View, p.fondPage)
+	on("POST /fond", access.Full, access.Edit, p.fondPost)
 	on("GET /smtp", access.Full, access.View, p.smtpPage)
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
+	on("GET /parametres", access.Full, access.View, p.parametresPage)
+	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {
@@ -272,7 +280,7 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		onConsole := strings.EqualFold(host, p.consoleHost)
+		onConsole := p.hoteConsole(host)
 		if !onConsole && !strings.EqualFold(host, p.host) {
 			http.Error(w, "nom de serveur inconnu", http.StatusMisdirectedRequest)
 			return
@@ -302,10 +310,29 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if r.URL.Path == "/fond" && r.Method == http.MethodPost {
+			// Image du fond : plafond propre à cette route, lu seulement après contrôle de la session et
+			// du droit complet.
+			r.Body = http.MaxBytesReader(w, r.Body, fond.MaxFichier+64<<10)
+		} else if r.URL.Path == "/fichier/envoi" && r.Method == http.MethodPost {
+			// Route de transfert seule : le fichier est relayé au fil de l'eau, jamais chargé en mémoire ni
+			// écrit ici. La passerelle, seule à connaître BASTION_FT_CAP, contrôle la session, le ticket et
+			// le droit, puis coupe la lecture au plafond. Le délai de lecture du serveur, trop court pour
+			// un envoi long, est relevé.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(fichierDelai))
+		} else {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			if r.URL.Path == "/fichier/reception" && r.Method == http.MethodGet {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fichierDelai))
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
+
+// fichierDelai borne la durée d'un transfert de fichier côté portail (lecture d'un envoi, écriture
+// d'un téléchargement). Il rejoint le délai de la passerelle (cinq minutes).
+const fichierDelai = 5 * time.Minute
 
 func clientIP(r *http.Request) string {
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -472,6 +499,10 @@ func (c *req) frais() (map[string]any, error) {
 // JSON : appelé en fetch depuis la page de l'action (script /static/frais.js).
 func (p *Portal) mfaEmailSensible(c *req) error {
 	code, out, err := c.call("/email-code/send-sensible", map[string]any{})
+	if b := bad(""); errors.As(err, &b) { // page appelée en fetch : le message part en JSON
+		reply(c.w, http.StatusBadGateway, map[string]string{"error": string(b)})
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -504,10 +535,14 @@ func (p *Portal) smtpPage(c *req) error {
 // smtpPost relaie les réglages SMTP à la passerelle, qui seule les écrit (mot de passe scellé par le
 // coffre) et exige un facteur frais (action sensible). Le portail ne manipule jamais le mot de passe scellé.
 func (p *Portal) smtpPost(c *req) error {
+	port := c.num("port")
+	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
+		return bad("Port invalide.")
+	}
 	in := map[string]any{
 		"Enabled":     c.on("enabled"),
 		"Host":        c.f("host"),
-		"Port":        int(c.num("port")),
+		"Port":        int(port),
 		"Security":    c.f("security"),
 		"Sender":      c.f("sender"),
 		"Username":    c.f("username"),
@@ -834,6 +869,12 @@ func (c *req) callDelai(path string, in any, delai time.Duration) (int, map[stri
 		return 0, nil, err
 	}
 	if res.StatusCode >= 500 {
+		// Une raison connue est affichée avec le texte de la liste, jamais avec celui reçu. Le reste est
+		// technique : message générique, détail au journal du service.
+		code, _ := out["raison"].(string)
+		if texte := gateway.Raison(code).Texte(); texte != "" {
+			return 0, nil, bad(texte)
+		}
 		return 0, nil, fmt.Errorf("passerelle : %v", out["error"])
 	}
 	return res.StatusCode, out, nil
@@ -852,8 +893,8 @@ var featureNames = []feature{
 	{access.Clipboard, "Presse-papiers", "Dans les deux sens", true},
 	{access.Screen, "Choisir l'écran", "Postes UltraVNC à plusieurs écrans", true},
 	{access.Chat, "Chat", "Discuter avec l'utilisateur du poste (UltraVNC) ; tracé au journal", true},
-	{access.FileSend, "Envoyer des fichiers vers le poste", "UltraVNC ; à activer par BASTION_FT_CAP côté passerelle", true},
-	{access.FileRecv, "Récupérer des fichiers du poste", "UltraVNC ; à activer par BASTION_FT_CAP côté passerelle", true},
+	{access.FileSend, "Envoyer des fichiers vers le poste", "UltraVNC ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
+	{access.FileRecv, "Récupérer des fichiers du poste", "UltraVNC ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
 	{access.BlockInput, "Bloquer le clavier de l'utilisateur", "Gèle le clavier et la souris locaux du poste (UltraVNC)", true},
 }
 

@@ -86,7 +86,7 @@ R="$BASTION_RACINE_ESSAI"
 echo "$*" >>"$R/../systemctl.log"
 case "$1" in
 --version) echo "systemd $(cat "$R/../systemd" 2>/dev/null || echo 255) (essai)" ;;
-is-enabled) case "$3" in bastion-version-*) [ -e "$R/../recherche" ] ;; esac ;;
+is-enabled) case "$3" in bastion-version-*) [ -e "$R/../recherche" ] ;; nftables) [ ! -e "$R/../sans-nft" ] ;; esac ;;
 is-failed) if [ "$3" = nftables ]; then [ -e "$R/../nft-rate" ]; else [ -e "$R/../recherche-ratee" ]; fi ;;
 start)
 	touch "$R/../actif-$2"
@@ -104,9 +104,26 @@ start)
 	;;
 stop) rm -f "$R/../actif-$2" "$R/../actif-$3" ;;
 is-active) case "$3" in *.timer) ;; *) [ -e "$R/../actif-$3" ] ;; esac ;;
-show) echo "BASTION_LISTEN=$(cat "$R/../ecoute" 2>/dev/null || echo :443) BASTION_HOST=bastion.exemple.lan" ;;
+show)
+	hote="$(sed -n 's/^Environment=BASTION_HOST=//p' "$R/etc/systemd/system/bastion-portal.service.d/installation.conf" 2>/dev/null)"
+	hote="$(cat "$R/../hote-impose" 2>/dev/null || echo "${hote:-bastion.exemple.lan}")"
+	echo "BASTION_LISTEN=$(cat "$R/../ecoute" 2>/dev/null || echo :443) BASTION_HOST=$hote"
+	;;
+restart) [ "$2" != "$(cat "$R/../refuse-redemarrage" 2>/dev/null)" ] ;;
 esac
 S
+# Le DNS vu du serveur : les noms listés dans dns-connus, avec l'adresse que rend « ip route get ».
+cat >"$tmp/bin/getent" <<'S'
+#!/bin/sh
+grep -qxF "$2" "$BASTION_RACINE_ESSAI/../dns-connus" 2>/dev/null || exit 2
+echo "192.0.2.5      STREAM $2"
+S
+cat >"$tmp/bin/resolvectl" <<'S'
+#!/bin/sh
+for n; do :; done
+grep -qxF "$n" "$BASTION_RACINE_ESSAI/../dns-connus" 2>/dev/null
+S
+printf '#!/bin/sh\necho "192.0.2.1 via 192.0.2.254 dev eth0 src 192.0.2.5 uid 0"\n' >"$tmp/bin/ip"
 cat >"$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 R="$BASTION_RACINE_ESSAI"
@@ -133,7 +150,7 @@ case "$url" in
 	;;
 esac
 attendu="$(cat "$R/../joignable" 2>/dev/null || echo 443:127.0.0.1)"
-case "$*" in *"bastion.exemple.lan:$attendu "*) ;; *) exit 1 ;; esac
+case "$*" in *"$(cat "$R/../nom-servi" 2>/dev/null || echo bastion.exemple.lan):$attendu "*) ;; *) exit 1 ;; esac
 [ "$("$R/opt/bastion/bastion" version)" != "$(cat "$R/../panne" 2>/dev/null)" ]
 S
 cat >"$tmp/bin/timedatectl" <<'S'
@@ -544,6 +561,13 @@ verifie "sauvegarde qui n'avance plus : à corriger" point "Sauvegarde" defaut "
 rm "$R/var/backups/vigilium-quotidien/bastion-2026-01-01.db"
 verifie "aucune sauvegarde : à surveiller" point "Sauvegarde" attention "aucune sauvegarde"
 verifie "recherche désactivée : simple information" point "Recherche sur GitHub" info "à la main"
+touch "$tmp/sans-nft"
+verifie "aucun pare-feu nftables : simple information" point "Pare-feu" info "n'en pose pas"
+touch "$tmp/actif-systemd-resolved"
+verifie "nom absent du DNS : à surveiller" point "Nom du bastion" attention "*.console.bastion.exemple.lan"
+printf '%s\n' bastion.exemple.lan console.bastion.exemple.lan c1.console.bastion.exemple.lan >"$tmp/dns-connus"
+verifie "nom présent dans le DNS" point "Nom du bastion" ok "sont dans le DNS"
+verifie "certificat sans les noms des consoles : à surveiller" point "Noms du certificat" attention changer-nom.sh
 touch "$tmp/recherche"
 verifie "recherche active" point "Recherche sur GitHub" ok "une fois par jour"
 touch "$tmp/recherche-ratee"
@@ -567,7 +591,10 @@ cat >"$tmp/bin/chronyc" <<'S'
 F="$BASTION_RACINE_ESSAI/../temps-repond"
 case "$*" in
 waitsync*) [ -e "$F" ] ;;
-*sources) while read -r s; do echo "^,*,$s,2,6,17,1"; done <"$F" ;;
+*sources)
+	[ ! -e "$F" ] || while read -r s; do echo "^,*,$s,2,6,17,1"; done <"$F"
+	[ ! -e "$F-mal" ] || while read -r s; do echo "^,?,$s,0,6,17,1"; done <"$F-mal"
+	;;
 esac
 S
 chmod +x "$tmp/bin/chronyc"
@@ -579,6 +606,14 @@ for s in '' '-x' 'a b' $'a\nallow' 'a;id' '../a'; do
 done
 verifie "serveur refusé : rien n'est écrit" [ "$(ls "$C")" = ubuntu-ntp-pools.sources ]
 refuse "chrony, serveur muet : échec" regler ntp.exemple.lan
+verifie "cause : nom non résolu" dit "DNS : aucun de ces noms"
+echo ntp.exemple.lan >>"$tmp/dns-connus"
+refuse "nom résolu, serveur muet : échec" regler ntp.exemple.lan
+verifie "cause : UDP 123" dit "UDP 123 : aucune réponse"
+echo ntp.exemple.lan >"$tmp/temps-repond-mal"
+refuse "serveur lui-même pas à l'heure : échec" regler ntp.exemple.lan
+verifie "cause : réponses non retenues" dit "chrony ne les retient pas"
+rm "$tmp/temps-repond-mal"
 verifie "serveur muet : réglage d'Ubuntu remis" [ "$(ls "$C")" = ubuntu-ntp-pools.sources ]
 echo autre.exemple.lan >"$tmp/temps-repond"
 refuse "horloge réglée par un autre serveur que celui demandé : échec" regler ntp1.exemple.lan
@@ -604,6 +639,39 @@ verifie "changement raté : le serveur précédent est remis" grep -q ntp1 "$C/v
 refuse "serveurs publics injoignables : échec" regler --public
 verifie "serveurs publics injoignables : les serveurs choisis restent seuls" [ "$(ls "$C")" = $'ubuntu-ntp-pools.sources.origine\nvigilium.sources' ]
 verifie "serveurs publics injoignables : les clés NTS reviennent" [ -e "$R/var/lib/chrony/192.0.2.1.nts" ]
+echo 2.ntp.ubuntu.com >>"$tmp/dns-connus"
+cat >"$tmp/bin/timeout" <<'S'
+#!/bin/bash
+# « timeout N bash -c ... SERVEUR 4460 » et « openssl s_client » ne sortent pas de la machine d'essai.
+R="$BASTION_RACINE_ESSAI/.."
+case "$*" in
+*' 4460') [ -e "$R/nts-ouvert" ] ;;
+*s_client*) cat "$R/nts-ouvert" ;;
+*) shift && exec "$@" ;;
+esac
+S
+chmod +x "$tmp/bin/timeout"
+refuse "serveurs publics, TCP 4460 fermé : échec" regler --public
+verifie "cause : TCP 4460" dit "NTS : la sortie TCP 4460"
+echo "Verification error: certificate is not yet valid" >"$tmp/nts-ouvert"
+refuse "serveurs publics, date fausse : échec" regler --public
+verifie "cause : écart de date" dit "écart de date"
+echo "Verification: OK" >"$tmp/nts-ouvert"
+refuse "serveurs publics, UDP 123 fermé : échec" regler --public
+verifie "cause : UDP 123, une fois NTS négocié" dit "UDP 123 : aucune réponse"
+rm "$tmp/bin/timeout"
+echo fr.pool.ntp.org >>"$tmp/dns-connus"
+echo fr.pool.ntp.org >"$tmp/temps-repond"
+verifie "repli sur le pays : réglé" regler --pays FR
+verifie "repli sur le pays : ses serveurs seuls, ceux d'Ubuntu mis de côté" [ "$(cat "$C"/*.sources)" = "pool fr.pool.ntp.org iburst maxsources 4" ]
+verifie "repli sur le pays : dit que l'heure n'est pas authentifiée" dit "n'est PAS authentifiée"
+echo pool.ntp.org >"$tmp/temps-repond"
+verifie "pays sans serveur inscrit : liste mondiale" regler --pays ZZ
+for s in '' F FRA '../' ; do
+	refuse "pays refusé : « $s »" regler --pays "$s"
+	verifie "pays refusé : code 2" [ "$code" = 2 ]
+done
+regler ntp1.exemple.lan || true
 echo 2.ntp.ubuntu.com >"$tmp/temps-repond"
 verifie "serveurs publics, Ubuntu 26.04 : réglé" regler --public
 verifie "clés NTS gardées effacées : l'essai passe bien par TCP 4460" [ "$(ls "$R/var/lib/chrony")" = chrony.drift ]
@@ -621,5 +689,118 @@ refuse "timesyncd : pas de serveurs publics authentifiés" regler --public
 verifie "timesyncd : chrony proposé" dit "apt install chrony"
 verifie "timesyncd, serveur choisi : réglé" regler ntp.exemple.lan
 verifie "timesyncd : serveur écrit" grep -qx 'NTP=ntp.exemple.lan' "$R/etc/systemd/timesyncd.conf.d/vigilium.conf"
+
+# ------------------------------------------------------------------------------ serveur DNS interne
+
+F="$R/etc/systemd/resolved.conf.d/vigilium.conf"
+cat >"$tmp/dns.py" <<'S'
+# Un serveur DNS qui refuse tout : il suffit à prouver qu'il répond.
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True)
+while True:
+    q, a = s.recvfrom(512)
+    s.sendto(q[:2] + b"\x81\x05" + q[4:], a)
+S
+python3 "$tmp/dns.py" >"$tmp/dns-port" &
+dns_pid=$!
+trap 'kill "$dns_pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+until [ -s "$tmp/dns-port" ]; do /bin/sleep 0.1; done
+BASTION_PORT_DNS_ESSAI="$(cat "$tmp/dns-port")"
+export BASTION_PORT_DNS_ESSAI
+dns() {
+	code=0
+	"$R/opt/bastion/regler-dns.sh" "$@" >"$tmp/sortie" 2>&1 || code=$?
+	return "$code"
+}
+for s in 'exemple.lan' '192.0.2' '192.0.2.10;id' $'192.0.2.10\nDNSSEC=no' '--autre'; do
+	refuse "serveur DNS refusé : « ${s//$'\n'/ } »" dns "$s"
+	verifie "serveur DNS refusé : code 2" [ "$code" = 2 ]
+done
+refuse "domaine refusé" dns 127.0.0.1 $'exemple.lan\nDNS=192.0.2.66'
+verifie "domaine refusé : rien n'est écrit" [ ! -e "$F" ]
+echo archive.ubuntu.com >>"$tmp/dns-connus"
+verifie "serveur DNS interne, domaine en .local : réglé" dns 127.0.0.1 Entreprise.local
+verifie "le domaine .local est envoyé au DNS" [ "$(grep -v '^#' "$F")" = $'[Resolve]\nDNS=127.0.0.1\nDomains=entreprise.local' ]
+verifie "domaine inconnu de ce serveur : dit" dit "ne connaît pas le domaine entreprise.local"
+echo systemd-resolved >"$tmp/refuse-redemarrage"
+refuse "réglage refusé par systemd-resolved : échec" dns 127.0.0.1 exemple.lan
+rm "$tmp/refuse-redemarrage"
+verifie "échec : l'ancien réglage est remis" grep -qx 'Domains=entreprise.local' "$F"
+kill "$dns_pid"
+wait "$dns_pid" 2>/dev/null || true
+refuse "serveur DNS muet : échec" dns 127.0.0.1 exemple.lan
+verifie "serveur DNS muet : rien n'est changé" grep -qx 'Domains=entreprise.local' "$F"
+verifie "réglage retiré" dns --retirer
+verifie "réglage retiré : plus de fichier" [ ! -e "$F" ]
+
+# ------------------------------------------------------------------------------ nom du bastion
+
+T="$R/etc/bastion/tls"
+S="$R/etc/systemd/system/bastion-portal.service.d/installation.conf"
+nommer() { # REPONSE [NOM]
+	local reponse="$1"
+	shift
+	printf '%s\n' "$reponse" | BASTION_DELAI_ESSAI=1 "$R/opt/bastion/changer-nom.sh" "$@" >"$tmp/sortie" 2>&1
+}
+etat_nom() { cat "$T/cert.pem" "$T/key.pem" "$S" "$R/etc/bastion/installation.conf" | sha256sum; }
+certificat() { # NOMS : certificat auto-signé comme ceux d'avant la v0.10.0
+	rm -f "$T"/*.pem
+	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3 -subj "/CN=Vigilium" \
+		-addext "subjectAltName=$1" -keyout "$T/key.pem" -out "$T/cert.pem" 2>/dev/null
+}
+mkdir -p "${S%/*}"
+printf '[Service]\nEnvironment=BASTION_HOST=bastion.exemple.lan\nEnvironment=BASTION_AUTRE=garde\n' >"$S"
+printf 'NOM=bastion.exemple.lan\nDNS=\n' >"$R/etc/bastion/installation.conf"
+certificat DNS:bastion.exemple.lan,DNS:console.bastion.exemple.lan
+avant="$(etat_nom)"
+for s in 192.0.2.7 bastion 'a.b;id' $'a.lan\nX=1' '../a.lan'; do
+	refuse "nom refusé : « ${s//$'\n'/ } »" nommer OUI "$s"
+done
+refuse "sans confirmation : refusé" nommer NON bastion.exemple.lan
+verifie "refus : rien n'a changé" [ "$(etat_nom)" = "$avant" ]
+verifie "même nom : certificat refait" nommer OUI bastion.exemple.lan
+verifie "même nom : chaque équipement est couvert" certificat_couvre "$T/cert.pem" bastion.exemple.lan
+verifie "ancien certificat et sa clé gardés, réservés à root" [ "$(stat -c %a "$R"/etc/bastion/avant-nom-* "$R"/etc/bastion/avant-nom-*/tls/key.pem | tr '\n' ' ')" = "700 600 " ]
+avant="$(etat_nom)"
+verifie "même nom, certificat complet : rien à changer" nommer '' bastion.exemple.lan
+verifie "rien à changer : dit, rien de modifié" [ "$(dit "Rien à changer" && etat_nom)" = "$avant" ]
+/bin/sleep 1 # la copie de sécurité porte la date, à la seconde
+refuse "nouveau nom, portail muet : échec" nommer OUI nouveau.exemple.lan
+verifie "portail muet : ancien nom et ancien certificat remis" [ "$(etat_nom)" = "$avant" ]
+verifie "portail muet : le retour est dit" dit "sont remis : le portail répond"
+echo bastion.exemple.lan >"$tmp/hote-impose"
+/bin/sleep 1
+refuse "nom imposé par un autre réglage : échec" nommer OUI nouveau.exemple.lan
+verifie "nom imposé : tout est remis" [ "$(etat_nom)" = "$avant" ]
+rm "$tmp/hote-impose"
+echo nouveau.exemple.lan >"$tmp/nom-servi"
+/bin/sleep 1
+verifie "nouveau nom : réussi" nommer OUI nouveau.exemple.lan
+verifie "nouveau nom : prévient pour les clés FIDO2" dit FIDO2
+verifie "nouveau nom : enregistrements DNS à créer" dit '*.console.nouveau.exemple.lan'
+verifie "nouveau nom : ligne hosts pour un essai" dit '192.0.2.5 nouveau.exemple.lan console.nouveau.exemple.lan c1.console'
+verifie "nouveau nom : les autres réglages restent" grep -qx 'Environment=BASTION_AUTRE=garde' "$S"
+verifie "nouveau nom : réponses de l'installation à jour" grep -qx 'NOM=nouveau.exemple.lan' "$R/etc/bastion/installation.conf"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3 -subj "/CN=Autorité" -keyout "$tmp/ac.key" -out "$tmp/ac.pem" 2>/dev/null
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=nouveau" -keyout "$T/key.pem.neuf" -out "$tmp/demande" 2>/dev/null
+rm -f "$T/key.pem" "$T/cert.pem"
+mv "$T/key.pem.neuf" "$T/key.pem"
+openssl x509 -req -in "$tmp/demande" -CA "$tmp/ac.pem" -CAkey "$tmp/ac.key" -days 3 -out "$T/cert.pem" \
+	-extfile <(echo "subjectAltName=DNS:nouveau.exemple.lan,DNS:console.nouveau.exemple.lan") 2>/dev/null
+avant="$(etat_nom)"
+/bin/sleep 1
+refuse "certificat d'une autorité : OUI ne suffit pas" nommer OUI nouveau.exemple.lan
+verifie "certificat d'une autorité : gardé" [ "$(etat_nom)" = "$avant" ]
+verifie "certificat d'une autorité : remplacé si confirmé" nommer REMPLACER nouveau.exemple.lan
+
+# ------------------------------------------------------------------------------ pays et fuseau
+
+Z=/usr/share/zoneinfo
+verifie "pays par son code ou son nom" [ "$(for p in fr France Belgique 'United States'; do pays_connu "$p" "$Z"; done | tr '\n' ' ')" = "FR FR BE US " ]
+refuse "pays inconnu" pays_connu Atlantide "$Z"
+verifie "un seul fuseau pour la France" [ "$(fuseaux FR "$Z")" = Europe/Paris ]
+verifie "plusieurs fuseaux pour le Canada" [ "$(fuseaux CA "$Z" | wc -l)" -gt 3 ]
 
 printf '\n%d contrôles réussis\n' "$n"

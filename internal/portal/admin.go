@@ -45,10 +45,14 @@ func CreateUser(ctx context.Context, tx *sql.Tx, name, display, hash string) (in
 	return res.LastInsertId()
 }
 
-// ResetUser remet un compte à l'état initial : mot de passe provisoire et TOTP à refaire.
+// ResetUser remet un compte à l'état initial : mot de passe provisoire, TOTP à refaire, clés FIDO2
+// effacées (sinon l'ancien détenteur garderait un second facteur valide) et sessions ouvertes coupées.
 func ResetUser(ctx context.Context, tx *sql.Tx, id int64, hash string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET pw_hash=?,must_change=1,pw_expires=?,totp_ok=0,totp_enc=NULL WHERE id=?`,
 		hash, time.Now().Add(tempLife).Unix(), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM webauthn_creds WHERE user_id=?`, id); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM web_sessions WHERE user_id=?`, id)
@@ -608,9 +612,26 @@ func (c *req) target(extra map[string]any) error {
 }
 
 func (p *Portal) targetPost(c *req) error {
-	old, err := c.one(`SELECT name FROM machines WHERE id=?`, c.id())
+	old, err := c.one(`SELECT name,host,kind,(account_id IS NOT NULL) AS liee FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
+	}
+	if c.f("do") == "adresse" {
+		// Changement d'adresse : seule voie, la passerelle revérifie droits, motif, facteur frais et réseaux,
+		// puis écrit tout en une fois (adresse, réseaux du compte, secret re-scellé).
+		code, out, err := c.call("/target/rehome", map[string]any{"Machine": c.id(), "Host": c.f("newhost"), "Nets": c.f("acc_nets"),
+			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+		if err != nil {
+			return err
+		}
+		if code != 200 {
+			msg, _ := out["error"].(string)
+			if msg == "" {
+				msg = "Changement d'adresse refusé."
+			}
+			return bad(msg)
+		}
+		return c.done("Adresse de la cible changée : réseaux du compte recalculés, secret re-scellé.", c.r.URL.Path)
 	}
 	if c.f("do") == "delete" {
 		if err := c.change("cible.supprimee", old["name"].(string), c.sql(`DELETE FROM machines WHERE id=?`, c.id())); err != nil {
@@ -749,6 +770,12 @@ func (p *Portal) targetPost(c *req) error {
 	m, err := c.machine()
 	if err != nil {
 		return err
+	}
+	if m.host != old["host"].(string) && old["liee"].(int64) == 1 && (old["kind"].(string) != "web" || m.kind != "web") {
+		// Un compte est relié : ses réseaux et son secret suivent l'adresse, et la passerelle seule peut les
+		// changer. Une cible sans compte, ou une console web (dont la passerelle n'envoie aucun secret et
+		// vérifie l'adresse à chaque ouverture), se corrige ici.
+		return bad("Pour changer l'adresse, utilisez le bloc « Changer l'adresse » (motif et code de validation exigés).")
 	}
 	l := c.ids("group")
 	if err := c.change("cible.modifiee", fmt.Sprintf("%s (%s), %s:%d, groupes : %s", m.name, m.kind, m.host, m.port, c.names("mgroups", l...)), func(tx *sql.Tx) error {

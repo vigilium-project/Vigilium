@@ -9,12 +9,61 @@ l'administrateur doit faire.
 
 ## v0.10.0 (en préparation)
 
+Consoles web, installation et sessions VNC. La base passe à la version 18, qui ajoute deux tables.
+
+### Ajouté
+
+- Page **Paramètres** : la plage des équipements, qui limite les adresses atteintes par les consoles web, se règle dans le
+  portail. Seule la passerelle l'écrit, avec un nouveau code à chaque changement
+  ([réglage](CONFIGURATION.md#plage-des-équipements)).
+- Une adresse par équipement pour les consoles web (`c1.console.`, `c2.console.`...) : plusieurs consoles restent ouvertes à la
+  fois, sans rien partager. Sans DNS ou certificat pour ces noms, l'adresse commune continue de servir.
+- Fiche d'une cible SSH ou VNC : *Changer l'adresse*, avec motif et nouveau code. Le mot de passe enregistré est gardé.
+- Page **Fond de connexion** : image de la page de connexion au choix d'un administrateur complet, contrôlée et réencodée, avec
+  retour au fond par défaut.
+- VNC : bouton *Rafraîchir*, qui redemande une image complète. Elle est aussi demandée à chaque changement de taille ou d'écran.
+- Installation : serveur DNS et serveur de temps internes, pays et fuseau horaire. Nouveaux scripts `changer-nom.sh` (nom et
+  certificat) et `regler-dns.sh`, avec retour arrière.
+
 ### Modifié
 
+- **L'installation ne pose plus aucune règle de pare-feu**, et ne demande plus les réseaux. Filtrer le serveur revient à
+  l'administrateur ; `deploy/bastion.nft` reste livré comme modèle ([réseau et pare-feu](docs/architecture/network.md)).
+- Heure : à défaut de serveur interne ou de serveurs publics authentifiés, ceux du pays, sans authentification. Un échec dit sa
+  cause : DNS, port bloqué ou écart de date.
+- VNC : une seule barre d'outils, et des panneaux par-dessus l'écran au lieu de le pousser vers le bas.
+- `BASTION_FT_CAP` vaut 100 Mio par défaut, au lieu de 0. Le droit d'envoyer ou de recevoir un fichier reste à donner dans
+  chaque autorisation.
 - Documentation : nouvelles pages [clés et secrets](docs/security/key-management.md),
   [surveillance](docs/administration/monitoring.md), [compatibilité](docs/compatibility.md) et [tests](docs/testing.md). Flux
   internes et interdits ajoutés à la page réseau. Les limites connues sont dans le
   [modèle de sécurité](docs/architecture/security.md#6-limites-connues) ; `SECURITY.md` ne garde que le signalement.
+
+### Corrigé
+
+- Console web en HTTPS coupée par « EOF » avec les équipements qui ferment la connexion ou imposent HTTP/2.
+- « Erreur interne » à l'ouverture d'une console : le message donne la vraie cause.
+- Transfert de fichiers VNC toujours refusé par les réglages d'origine, limité à 64 Kio, et mal compris par le poste. Les
+  fichiers passent par `C:\Users\Public\Documents`, l'arrivée est vérifiée, un fichier déjà présent n'est pas remplacé et
+  un refus dit ce qui manque.
+- Session expirée : les écrans VNC et SSH ramènent à la page de connexion.
+- Une cible SSH ou VNC changée d'adresse restait liée à l'ancienne.
+- Page **Mise à jour** : une commande à copier était suivie d'une virgule.
+
+### Sécurité
+
+- Réinitialiser un compte efface aussi ses clés FIDO2.
+- L'adresse d'une cible reliée à un compte ne se modifie plus par sa fiche : la passerelle la contrôle, avec un nouveau code.
+- Nouvelle dépendance : `golang.org/x/image`, pour l'image de la page de connexion. Elle n'est utilisée que par le portail,
+  jamais par la passerelle.
+
+### Mise à niveau
+
+- Le pare-feu, le nom, le certificat et `BASTION_RESEAUX` déjà en place ne changent pas.
+- Après la mise à jour, refaire le certificat et créer l'enregistrement DNS `*.console.` pour ouvrir plusieurs consoles à la fois :
+  [deux étapes](docs/procedures/upgrade.md#depuis-une-version-davant-la-v0100).
+- Enregistrer la plage des équipements dans la page **Paramètres**.
+- Pour garder tout transfert de fichiers coupé, poser `BASTION_FT_CAP=0` sur la passerelle.
 
 ## v0.9.2 (2026-12-26)
 

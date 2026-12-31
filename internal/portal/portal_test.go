@@ -1,10 +1,12 @@
 package portal
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1422,7 +1424,7 @@ func TestConsoleOuverture(t *testing.T) {
 		t.Errorf("/web/_ouvrir sur l'hôte portail : code %d, attendu 404", w.Code)
 	}
 
-	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, redirige vers l'accueil de l'équipement.
+	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, mène à l'accueil de l'équipement.
 	open := func(t2 string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", prefixe+t2, nil)
 		r.AddCookie(&http.Cookie{Name: "RESTE", Value: "autre-equipement"})
@@ -1431,8 +1433,8 @@ func TestConsoleOuverture(t *testing.T) {
 		return rec
 	}
 	rec := open(tok)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
-		t.Fatalf("/web/_ouvrir : code %d loc %q", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusOK || rec.Header().Get("Refresh") != "0; url=/" {
+		t.Fatalf("/web/_ouvrir : code %d vers %q", rec.Code, rec.Header().Get("Refresh"))
 	}
 	var cookie *http.Cookie
 	for _, ck := range rec.Result().Cookies() {
@@ -1614,5 +1616,101 @@ func TestPageMaj(t *testing.T) {
 	}
 	if nav := s.do(acces, "GET", "/targets", "").Body.String(); strings.Contains(nav, "href=\"/maj\"") {
 		t.Error("le lien Mise à jour ne doit pas apparaître pour un administrateur non complet")
+	}
+}
+
+// TestFichierEnvoiPlafondPortail : la route /fichier/envoi relaie au-delà de 64 Kio sans plafond propre
+// (la passerelle, seule à connaître BASTION_FT_CAP, décide) et rend tel quel le refus de la passerelle.
+// Les autres routes restent à 64 Kio.
+func TestFichierEnvoiPlafondPortail(t *testing.T) {
+	s := setup(t)
+	full := s.user(1, 6, auth.StageFull)
+	recu, refus := -1, false
+	sock := filepath.Join(t.TempDir(), "gw.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refus {
+			http.Error(w, "fichier trop grand (plafond 1 Mio)", http.StatusRequestEntityTooLarge)
+			return
+		}
+		n, _ := io.Copy(io.Discard, r.Body)
+		recu = int(n)
+		w.WriteHeader(http.StatusOK)
+	})}
+	go gw.Serve(l)
+	defer gw.Close()
+	p, err := New(s.d, "bastion.test", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envoi := func(taille int) *httptest.ResponseRecorder {
+		recu = -1
+		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?ticket=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
+		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, r)
+		return w
+	}
+
+	t.Run("2 Mio passent le portail", func(t *testing.T) {
+		w := envoi(2 << 20)
+		if w.Code != 200 || recu != 2<<20 {
+			t.Errorf("code %d, octets reçus par la passerelle %d, attendu 200 et %d", w.Code, recu, 2<<20)
+		}
+	})
+	t.Run("le refus de la passerelle arrive au navigateur", func(t *testing.T) {
+		refus = true
+		defer func() { refus = false }()
+		w := envoi(2 << 20)
+		if w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "fichier trop grand") {
+			t.Errorf("code %d, corps %q ; attendu le 413 de la passerelle", w.Code, w.Body)
+		}
+	})
+	t.Run("la limite de 64 Kio reste sur les autres routes", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "https://bastion.test/login", bytes.NewReader(make([]byte, 200<<10)))
+		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, r)
+		if w.Code == 200 {
+			t.Errorf("corps de 200 Kio accepté hors transfert : code %d", w.Code)
+		}
+	})
+}
+
+// TestAdresseCibleSeulParPasserelle : l'adresse d'une cible ne change JAMAIS par le formulaire
+// principal (il ne passe pas par la passerelle, donc ni facteur frais ni réseaux du compte recalculés).
+// Seul le bloc « Changer l'adresse » (do=adresse) peut la modifier, et il passe par la passerelle.
+func TestAdresseCibleSeulParPasserelle(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull)
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=ssh&name=srv-adr&host=10.0.0.30&port=22&acc_user=adm"); w.Code != 303 {
+		t.Fatalf("création : %d %s", w.Code, w.Body)
+	}
+	var mid int64
+	s.d.QueryRow(`SELECT id FROM machines WHERE name='srv-adr'`).Scan(&mid)
+	path := fmt.Sprintf("/targets/%d", mid)
+
+	s.do(admin, "POST", path, "do=&name=srv-adr&host=10.0.0.99&port=22&kind=ssh")
+	var host string
+	s.d.QueryRow(`SELECT host FROM machines WHERE id=?`, mid).Scan(&host)
+	if host != "10.0.0.30" {
+		t.Fatalf("hôte modifié sans passerelle : %q", host)
+	}
+
+	// Une console web n'envoie aucun secret et son adresse est revérifiée à chaque ouverture : elle se
+	// corrige par le formulaire, faute de quoi elle ne pourrait plus l'être.
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(900,'web-adr','10.0.0.40',443,'none',0,'web','https')`)
+	s.do(admin, "POST", "/targets/900", "do=&name=web-adr&host=10.0.0.41&port=443&kind=web&scheme=https")
+	if n := s.nombre(`SELECT count(*) FROM machines WHERE id=900 AND host='10.0.0.41'`); n != 1 {
+		t.Error("adresse d'une console web impossible à corriger")
+	}
+	// Changer de type en même temps n'ouvre pas de détour vers une cible reliée à un compte.
+	s.exec(`UPDATE machines SET account_id=(SELECT account_id FROM machines WHERE id=?) WHERE id=900`, mid)
+	s.do(admin, "POST", "/targets/900", "do=&name=web-adr&host=10.0.0.42&port=22&kind=ssh")
+	if n := s.nombre(`SELECT count(*) FROM machines WHERE id=900 AND host='10.0.0.41'`); n != 1 {
+		t.Error("adresse changée en passant une cible reliée de web à SSH")
 	}
 }

@@ -14,6 +14,12 @@ tourne déjà, suivre [la mise à jour](docs/procedures/upgrade.md).
   d'installation : elle efface tout au redémarrage.
 - [ ] Un accès à Internet depuis ce serveur : HTTP et HTTPS (TCP 80 et 443), heure (UDP 123 et TCP 4460).
 - [ ] L'accès `root`, à l'écran du serveur ou en SSH.
+- [ ] Le nom que portera le bastion, par exemple `bastion.exemple.lan`, et de quoi créer trois enregistrements dans le DNS.
+- [ ] Facultatif : l'adresse du serveur DNS interne et celle du serveur de temps interne, souvent le contrôleur de domaine.
+
+> [!WARNING]
+> L'installation **ne pose aucun pare-feu**. Protéger ce serveur revient à son administrateur : voir
+> [Réseaux et pare-feu](#réseaux-et-pare-feu).
 
 **Comment copier un bloc.** Passer la souris sur le bloc : un bouton de copie apparaît en haut à droite. Coller tout
 le bloc dans le terminal du serveur, puis appuyer sur Entrée. Il n'y a **rien à remplacer** dans les blocs. Attendre le
@@ -91,28 +97,34 @@ avec celle obtenue par un autre moyen.
 bash /root/vigilium/derniere/deploy/scripts/installer.sh
 ```
 
-Le script pose quelques questions. **Entrée garde la valeur proposée** entre crochets : en cas de doute, tout garder.
+Le script pose ses questions au début, puis travaille seul jusqu'au nom du premier administrateur. **Entrée garde la
+valeur proposée** entre crochets.
 
 | Question | Quoi répondre |
 | --- | --- |
-| Nom ou adresse du bastion | Le nom donné au serveur dans le DNS, par exemple `bastion.exemple.lan`. Sans nom, garder l'adresse proposée : les consoles web et les clés FIDO2 seront indisponibles |
-| Réseau des personnes qui ouvriront le portail | Le réseau des ordinateurs des utilisateurs |
-| Réseau des postes qui administrent ce serveur en SSH | Le réseau, ou la seule adresse, des administrateurs |
-| Réseau des équipements à atteindre | Le réseau des postes, serveurs et consoles à administrer |
+| Nom du bastion | Le nom que les utilisateurs taperont dans leur navigateur, par exemple `bastion.exemple.lan`. Il peut être créé dans le DNS après l'installation. Une adresse IP est acceptée, mais les consoles web et les clés FIDO2 seront indisponibles |
+| Adresse du serveur DNS interne | Celle du serveur qui connaît le nom des équipements, ou rien |
+| Domaine interne que ce serveur connaît | Demandé seulement avec un serveur DNS. Garder la valeur proposée, tirée du nom du bastion. Indispensable pour un domaine en `.local` |
+| Nom ou adresse du serveur de temps interne | Celui de l'entreprise, ou rien pour les serveurs publics |
+| Pays | Son code ou son nom : il donne le fuseau horaire et, en dernier recours, les serveurs de temps publics du pays |
 | Identifiant | Le nom de connexion du premier administrateur |
-| Le serveur est toujours joignable ? | Le pare-feu vient d'être posé. Ouvrir une **deuxième** connexion SSH ; si elle marche, taper `OUI`. À l'écran du serveur, taper `OUI`. Sans réponse, il se retire au bout de 5 minutes |
 
-**Résultat attendu** : `VIGILIUM EST INSTALLÉ`, avec l'adresse du portail et le mot de passe provisoire. Laisser cette
-fenêtre ouverte pour l'étape 3.
+**Résultat attendu** : `VIGILIUM EST INSTALLÉ`, avec les enregistrements DNS à créer, les ports à ouvrir, l'adresse du portail et
+le mot de passe provisoire. Laisser cette fenêtre ouverte pour l'étape 3.
 
 Si le script s'arrête, il dit pourquoi. Corriger, puis relancer le même bloc : il reprend sans rien perdre.
 
 ## 3. Se connecter
 
 1. Installer sur un téléphone une application de codes TOTP (Google Authenticator, Aegis, FreeOTP...).
-2. Dans un navigateur, ouvrir l'adresse affichée. Le certificat créé par l'installation n'est pas connu du navigateur,
+2. Créer dans le DNS les trois enregistrements affichés : le nom du bastion, `console.` suivi de ce nom, et `*.console.` suivi
+   de ce nom. Chaque équipement ouvert en console web a sa propre adresse (`c1.console.`, `c2.console.`...). Pour un
+   simple essai depuis un PC Windows, coller plutôt la ligne `hosts` affichée.
+3. Dans un navigateur, ouvrir l'adresse affichée. Le certificat créé par l'installation n'est pas connu du navigateur,
    qui affiche un avertissement. Comparer son empreinte SHA-256 à celle affichée à la fin de l'étape 2, puis accepter.
-3. Saisir l'identifiant et le mot de passe provisoire, scanner le code avec le téléphone, puis choisir un mot de passe.
+4. Saisir l'identifiant et le mot de passe provisoire, scanner le code avec le téléphone, puis choisir un mot de passe.
+5. Page **Paramètres** : donner la plage réseau des équipements, par exemple `192.168.1.0/24`. **Tant qu'elle est vide, toutes
+   les consoles web sont refusées.**
 
 Ensuite : créer des [comptes nominatifs](docs/administration/users-and-roles.md) aux rôles séparés, puis une première cible
 ([guide d'utilisation](USAGE.md)). Réserver l'administrateur complet à l'installation et aux urgences.
@@ -152,16 +164,17 @@ Coller le bloc de la page [Sauvegarder](docs/procedures/backup.md#chaque-nuit).
 | `GitHub ne répond pas` | Vérifier la connexion : `curl -I https://github.com`. Sans réponse, voir le réseau ou le pare-feu de l'entreprise |
 | `is not valid yet` pendant `apt` | L'horloge du serveur retarde. Le bloc de l'étape 1 la corrige |
 | `SIGNATURE REFUSÉE`, `ARCHIVE ABÎMÉE` | **Ne pas installer.** Recoller le bloc une fois. Si l'erreur revient, le signaler ([SECURITY.md](SECURITY.md#signaler-une-faille)) |
-| Serveurs de temps muets | Faire ouvrir UDP 123 et TCP 4460, ou [indiquer d'autres serveurs](docs/administration/maintenance.md#choisir-dautres-serveurs). Sans heure juste, **personne ne peut se connecter** |
+| `aucune heure reçue` | La cause suit : `DNS`, `NTS` (TCP 4460 bloqué), `écart de date` ou `UDP 123`. La faire corriger, ou [indiquer d'autres serveurs](docs/administration/maintenance.md#choisir-dautres-serveurs). Sans heure juste, **personne ne peut se connecter** |
+| `ne répond pas aux questions DNS` | Adresse du serveur DNS interne fausse, ou UDP 53 bloqué. L'ancien réglage est gardé. Pour refaire l'essai : `/opt/bastion/regler-dns.sh` |
 | `Port 443 : déjà pris` | Un autre programme, souvent un serveur web, occupe le port. Vigilium demande un serveur à lui seul |
-| Le navigateur n'affiche rien | Le poste est-il dans le réseau donné à l'étape 2 ? Le nom existe-t-il dans le DNS ? [Dépannage](docs/procedures/troubleshooting.md) |
+| Le navigateur n'affiche rien | Le nom existe-t-il dans le DNS ? Le port TCP 443 est-il ouvert entre le poste et le serveur ? [Dépannage](docs/procedures/troubleshooting.md) |
 
 ## Ajuster ensuite
 
 ### Certificat reconnu par les navigateurs
 
 Déposer dans `/root` le certificat au format PEM, chaîne complète, sous le nom `certificat.pem`, et sa clé privée sous le nom
-`cle-privee.pem`. Il doit couvrir le nom du bastion **et** `console.` suivi de ce nom. Puis :
+`cle-privee.pem`. Il doit couvrir trois noms : celui du bastion, `console.` suivi de ce nom, et `*.console.` suivi de ce nom. Puis :
 
 ```bash
 (
@@ -176,28 +189,50 @@ echo "RÉUSSI : certificat installé."
 ) || echo "ARRÊT : certificat non installé. Le certificat et la clé vont-ils ensemble ?"
 ```
 
-### Réseaux et pare-feu
+### Nom du bastion
 
-Les réponses données sont dans `/etc/bastion/installation.conf`. Les modifier (`nano /etc/bastion/installation.conf`), puis
-reposer le pare-feu, avec le même retour automatique au bout de 5 minutes. Une règle ajoutée à la main est à remettre ensuite :
+Changer de nom, ou refaire le certificat auto-signé d'un serveur plus ancien pour qu'il couvre chaque console web :
 
 ```bash
-bash /root/vigilium/derniere/deploy/scripts/installer.sh --pare-feu
+/opt/bastion/changer-nom.sh
 ```
 
-Ports particuliers, annuaire, envoi d'e-mails : [réseau et pare-feu](docs/architecture/network.md). Tous les autres réglages :
-[CONFIGURATION.md](CONFIGURATION.md).
+Le script demande le nom, puis de confirmer. Il garde l'ancien certificat, et remet tout en place si le portail ne répond pas.
+Changer de nom rend inutilisables les clés FIDO2 déjà enregistrées : le code TOTP reste valable, et chacun enregistre sa
+clé de nouveau.
+
+### Réseaux et pare-feu
+
+Vigilium n'installe et ne modifie **aucune règle de pare-feu**. À ouvrir, sur ce serveur ou sur le pare-feu du réseau, et rien d'autre :
+
+| Sens | Flux |
+| --- | --- |
+| Vers le bastion | TCP 443 depuis les utilisateurs, TCP 22 depuis les administrateurs |
+| Du bastion vers le réseau | TCP et UDP 53 (DNS), UDP 123 et TCP 4460 (heure) |
+| Du bastion vers Internet | TCP 80 et 443 (correctifs Ubuntu, versions de Vigilium) |
+| Du bastion vers les équipements | TCP 5900 (VNC), 22 (SSH), 443 (consoles web), ou les ports réglés sur leurs fiches |
+
+Un modèle facultatif pour nftables est livré dans `/root/vigilium/derniere/deploy/bastion.nft`. Il est à adapter avant tout
+chargement : son en-tête donne les commandes, avec un retour automatique. Ports particuliers, annuaire, envoi
+d'e-mails : [réseau et pare-feu](docs/architecture/network.md). Tous les autres réglages : [CONFIGURATION.md](CONFIGURATION.md).
+
+### DNS et heure
+
+`/opt/bastion/regler-dns.sh` change le serveur DNS interne, `--retirer` revient à celui du réseau.
+`/opt/bastion/regler-heure.sh` change les [serveurs de temps](docs/administration/maintenance.md#heure-du-serveur). Les deux
+vérifient le nouveau réglage, et remettent l'ancien s'il ne fonctionne pas.
 
 ### Ce que le script a fait
 
 | Étape | Résultat |
 | --- | --- |
-| Paquets et heure | `chrony` réglé sur des [serveurs de temps publics authentifiés](docs/administration/maintenance.md#heure-du-serveur), serveur contrôlé par `verifier-bastion.sh --prerequis` |
+| DNS | Serveur interne, s'il est donné, dans `/etc/systemd/resolved.conf.d/vigilium.conf` |
+| Paquets et heure | Fuseau du pays. `chrony` réglé sur le serveur interne ; sinon sur des [serveurs publics authentifiés](docs/administration/maintenance.md#heure-du-serveur) ; sinon sur ceux du pays, sans authentification, ce que le script signale. Serveur contrôlé par `verifier-bastion.sh --prerequis` |
 | Programme | `/opt/bastion`, et des comptes système sans shell |
 | Secrets | Dans `/etc/bastion`, réservé à root : clé du coffre (`bastion genkey`), certificat, clé de signature des versions |
-| Services | `bastion-gateway` et `bastion-portal`, avec leurs réglages dans `/etc/systemd/system/bastion-*.service.d/installation.conf` |
+| Services | `bastion-gateway` et `bastion-portal`, avec le nom du bastion dans `/etc/systemd/system/bastion-portal.service.d/installation.conf` |
 | Administrateur | `bastion user-add`, puis `bastion full-admin-grant`. Ces commandes n'existent que sur le serveur : le portail ne peut jamais créer d'administrateur complet |
-| Pare-feu | `deploy/bastion.nft` adapté aux réseaux donnés, dans `/etc/nftables.conf` |
+| Pare-feu | Rien |
 
 Une clé du coffre ou un certificat déjà présents dans `/etc/bastion` sont gardés.
 
@@ -205,7 +240,7 @@ Une clé du coffre ou un certificat déjà présents dans `/etc/bastion` sont ga
 
 - [ ] Clé du coffre conservée hors du serveur, et relue pour vérifier la copie.
 - [ ] Certificat reconnu par les navigateurs, sans avertissement.
-- [ ] Pare-feu actif après un redémarrage du serveur.
+- [ ] Serveur filtré par un pare-feu, encore actif après un redémarrage.
 - [ ] Cibles accessibles **seulement** depuis le bastion.
 - [ ] [Sauvegarde](docs/procedures/backup.md) planifiée, et une [restauration](docs/procedures/restore.md) réussie.
 - [ ] [Journal envoyé](docs/administration/logs.md#envoyer-le-journal-vers-un-collecteur) vers un autre serveur.
@@ -233,6 +268,6 @@ rm -rf /etc/systemd/system/bastion-{gateway,portal}.service.d
 systemctl daemon-reload
 ```
 
-Restent en place les données (`/var/lib/bastion`), les secrets (`/etc/bastion`), l'application (`/opt/bastion`), le pare-feu
-(`/etc/nftables.conf`) et les sauvegardes (`/var/backups`). Supprimer les données ou les secrets est **définitif** : ne le faire
+Restent en place les données (`/var/lib/bastion`), les secrets (`/etc/bastion`), l'application (`/opt/bastion`), les réglages de
+l'heure et du DNS, et les sauvegardes (`/var/backups`). Supprimer les données ou les secrets est **définitif** : ne le faire
 qu'une fois certain de ne plus avoir besoin du journal ni des enregistrements.

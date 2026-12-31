@@ -16,6 +16,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -79,6 +80,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		texte := "accès refusé"
 		var fin finWeb
+		var raison Raison
 		switch {
 		case errors.As(err, &fin) && p.web.session != 0:
 			g.finirWeb(ctx, p.web.session, string(fin))
@@ -86,11 +88,13 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &fin) && p.sess != nil:
 			audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+string(fin))
 			texte = "Console refusée : " + string(fin) + "."
+		case errors.As(err, &raison) && p.sess != nil:
+			audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+raison.Texte())
+			texte = "Console refusée. " + raison.Texte()
 		case !errors.Is(err, access.ErrDenied):
 			slog.Error("autorisation web", "err", err)
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, texte, http.StatusForbidden)
+		direWeb(w, http.StatusForbidden, texte)
 		return
 	}
 	var port, enabled int
@@ -113,8 +117,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("n° %d, %s : %s %s refusé (lecture seule)", p.web.session, p.mName, r.Method, cheminWeb(r))); err != nil {
 			slog.Error("journal de console web", "id", p.web.session, "err", err)
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "Accès en lecture seule : seules les consultations (GET, HEAD) sont permises.", http.StatusForbidden)
+		direWeb(w, http.StatusForbidden, "Accès en lecture seule : seules les consultations (GET, HEAD) sont permises.")
 		return
 	}
 	if err := g.inscrireAction(ctx, p, ip, r); err != nil {
@@ -133,7 +136,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	var act activiteWeb
 	suivi := make(chan struct{})
-	go func() { defer close(suivi); g.suivreWeb(ctx, p, &act.vu, couper) }()
+	go func() { defer close(suivi); g.suivreWeb(ctx, p, &act, couper) }()
 	defer func() { couper(); <-suivi }()
 	// Le protocole de la cible vient de son type (scheme) : https (chiffré, certificat épinglé) ou
 	// http (en clair, à réserver à un réseau d'administration de confiance). Par prudence, tout scheme
@@ -144,10 +147,12 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	cible := adresseCible(scheme, p.host, port)
 	bocal := g.bocal(p.web.session)
+	transport, fermer := g.transportWeb(p, port, &act, r.Header.Get("Upgrade") != "")
+	defer fermer()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = scheme
-			pr.Out.URL.Host = cible // cosmétique : la connexion réelle passe par DialContext/DialTLSContext
+			pr.Out.URL.Host = cible // cosmétique : la connexion réelle passe par transportWeb
 			pr.Out.Host = cible
 			pr.Out.URL.Path = cheminWeb(pr.In)
 			pr.Out.URL.RawPath = strings.TrimPrefix(pr.In.URL.RawPath, "/web")
@@ -161,38 +166,23 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 			versCible(pr.Out.Header, "https://"+pr.In.Host, scheme+"://"+cible)
 		},
 		ModifyResponse: func(res *http.Response) error {
+			if res.StatusCode == http.StatusMisdirectedRequest {
+				return RaisonParNom
+			}
 			bocal.garder(res)
 			// Cet en-tête effacerait aussi les cookies du portail, qui est du même site.
 			res.Header.Del("Clear-Site-Data")
-			versConsole(res, r.Host)
-			return nil
+			// « no-referrer » ferait partir les formulaires de l'équipement avec « Origin: null », que
+			// memeConsole refuse. « same-origin » n'en dit pas plus aux autres sites.
+			if strings.EqualFold(strings.TrimSpace(res.Header.Get("Referrer-Policy")), "no-referrer") {
+				res.Header.Set("Referrer-Policy", "same-origin")
+			}
+			return versConsole(res, r.Host)
 		},
-		Transport: &http.Transport{
-			// HTTPS : la seule façon de joindre la cible est une connexion TLS épinglée anti-SSRF.
-			// HTTP : connexion en clair, toujours validée anti-SSRF (dialPort enforceNet=true). Le
-			// proxy choisit l'un ou l'autre selon le scheme de l'URL de sortie. On ignore network/addr
-			// fournis par le transport ; la cible vient du plan vérifié.
-			DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				c, err := g.webDial(ctx, p, port)
-				if err != nil {
-					return nil, err
-				}
-				return connActive{c, &act}, nil
-			},
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				c, err := g.dialPort(ctx, p, port, true)
-				if err != nil {
-					return nil, err
-				}
-				return connActive{c, &act}, nil
-			},
-			// Pas de mise en commun entre requêtes : chaque requête rouvre une connexion.
-			// Plus lent (un handshake par requête en HTTPS) mais simple et sûr ; optimisation possible plus tard.
-			DisableKeepAlives: true,
-		},
+		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("relais web", "machine", p.mName, "err", err)
-			http.Error(w, "console web injoignable", http.StatusBadGateway)
+			direWeb(w, http.StatusBadGateway, "Console web arrêtée. "+messageWeb(err))
 		},
 	}
 	sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
@@ -234,25 +224,24 @@ func (g *Gateway) webAutoriser(ctx context.Context, r *http.Request) (*plan, err
 	if err != nil {
 		return &plan{}, access.ErrDenied
 	}
+	cible, ok := jetonDeLHote(r.Host, jc.Value)
+	if !ok {
+		return &plan{}, access.ErrDenied
+	}
 	p, err := g.webControle(ctx, auth.Hash(jc.Value))
 	if err != nil {
 		return p, err
 	}
-	if p.grant.AccountID == 0 {
-		// Web sans compte cible : l'utilisateur s'authentifie lui-même sur la console de
-		// l'équipement. L'anti-SSRF reste exigé, mais s'appuie sur la plage réseau globale de
-		// la passerelle (BASTION_RESEAUX) faute de réseaux de compte. Vide = refus (fail-closed).
-		if p.networks = strings.TrimSpace(g.ReseauxGlobal); p.networks == "" {
-			return p, errors.New("accès web sans compte : aucune plage réseau globale configurée sur la passerelle")
-		}
-		return p, nil
+	if cible != 0 && cible != p.machine {
+		return p, RaisonAutreConsole
 	}
-	// Réseaux du compte pour l'anti-SSRF ; pas de secret (l'utilisateur s'authentifie dans la console).
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,networks FROM accounts WHERE id=?`, p.grant.AccountID).
-		Scan(&p.account, &p.networks); err != nil {
-		return p, errors.New("aucun compte cible sur cette autorisation")
+	if !memeConsole(r) {
+		return p, RaisonAutreSite
 	}
-	return p, nil
+	// Réseaux opposables (anti-SSRF) : ceux du compte de l'autorisation, ou à défaut la plage des
+	// équipements, relue à chaque requête. Pas de secret : l'utilisateur s'authentifie lui-même dans la
+	// console de l'équipement.
+	return p, g.reseauxWeb(ctx, p, p.grant.AccountID)
 }
 
 // webMagasin charge dans un magasin de confiance les empreintes épinglées de la machine. Un magasin
@@ -285,7 +274,8 @@ func (g *Gateway) webMagasin(ctx context.Context, machineID int64) (*confiance.M
 // appartenir aux réseaux du compte, p.networks, TOUJOURS exigés pour le web comme pour le SSH), puis
 // épinglée par empreinte via webproxy.ConfigTLS. Si aucune empreinte n'est épinglée, ConfigTLS rend
 // confiance.ErrVide (remonté tel quel) : la première confiance doit être faite avant tout accès.
-func (g *Gateway) webDial(ctx context.Context, p *plan, port int) (*tls.Conn, error) {
+// annonces liste les protocoles proposés (ALPN), sans effet sur la confiance.
+func (g *Gateway) webDial(ctx context.Context, p *plan, port int, annonces ...string) (*tls.Conn, error) {
 	mag, err := g.webMagasin(ctx, p.machine)
 	if err != nil {
 		return nil, err
@@ -294,11 +284,14 @@ func (g *Gateway) webDial(ctx context.Context, p *plan, port int) (*tls.Conn, er
 	if err != nil {
 		return nil, err // ErrVide si rien n'est épinglé : première confiance requise
 	}
+	cfg.NextProtos = annonces
 	raw, err := g.dialPort(ctx, p, port, true)
 	if err != nil {
 		return nil, err
 	}
 	tc := tls.Client(raw, cfg)
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 	if err := tc.HandshakeContext(ctx); err != nil {
 		raw.Close()
 		return nil, err
@@ -313,18 +306,22 @@ func (g *Gateway) webDial(ctx context.Context, p *plan, port int) (*tls.Conn, er
 // avant épinglage. Aucune donnée ne transite ; le handshake est volontairement refusé.
 func (g *Gateway) webInspecter(ctx context.Context, p *plan, port int) (confiance.Empreinte, time.Time, error) {
 	var zero confiance.Empreinte
+	// Sous le délai du portail (15 s), pour qu'il reçoive la raison au lieu d'abandonner avant.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
 	raw, err := g.dialPort(ctx, p, port, true)
 	if err != nil {
 		return zero, time.Time{}, err
 	}
 	defer raw.Close()
 	cfg, insp := webproxy.ConfigInspection(p.host)
+	cfg.NextProtos = []string{"h2", "http/1.1"} // sans annonce, certains équipements ferment la connexion
 	tc := tls.Client(raw, cfg)
 	err = tc.HandshakeContext(ctx) // renvoie webproxy.ErrInspection ; le certificat est capturé au passage
 	tc.Close()
 	if insp.Feuille == nil {
 		if err == nil || errors.Is(err, webproxy.ErrInspection) {
-			err = errors.New("la cible n'a présenté aucun certificat")
+			err = confiance.ErrSansCert
 		}
 		return zero, time.Time{}, err
 	}
@@ -371,21 +368,23 @@ func (g *Gateway) webEmpreinte(w http.ResponseWriter, r *http.Request) {
 		reply(w, 400, map[string]string{"error": "configurez d'abord le port de la console web"})
 		return
 	}
-	if in.Account == 0 {
-		// Inspection sans compte cible (console web ouverte sans compte) : anti-SSRF via la
-		// plage réseau globale de la passerelle, comme à l'accès. Vide = refus (échec fermé).
-		if p.networks = strings.TrimSpace(g.ReseauxGlobal); p.networks == "" {
-			reply(w, 400, map[string]string{"error": "aucune plage réseau globale configurée (BASTION_RESEAUX)"})
-			return
-		}
-	} else if err := g.DB.QueryRowContext(r.Context(), `SELECT networks FROM accounts WHERE id=?`, in.Account).Scan(&p.networks); err != nil {
+	// Mêmes réseaux opposables qu'à l'accès : ceux du compte choisi, ou la plage des équipements.
+	var raison Raison
+	switch err := g.reseauxWeb(r.Context(), p, in.Account); {
+	case errors.As(err, &raison):
+		repondreRaison(w, 409, raison)
+		return
+	case errors.Is(err, sql.ErrNoRows):
 		reply(w, 400, map[string]string{"error": "compte cible inconnu"})
+		return
+	case err != nil:
+		g.fail(w, err)
 		return
 	}
 	emp, exp, err := g.webInspecter(r.Context(), p, port)
 	if err != nil {
 		slog.Warn("inspection web", "machine", in.Machine, "err", err)
-		reply(w, 502, map[string]string{"error": "console injoignable ou sans certificat"})
+		repondreRaison(w, 502, raisonWeb(err))
 		return
 	}
 	audit.Log(r.Context(), g.DB, s.Name, clientIP(r), "cible.cert_inspecte", fmt.Sprintf("machine %d : %s", in.Machine, emp.String()))

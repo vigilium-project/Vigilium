@@ -4,12 +4,12 @@
 set -euo pipefail
 mkdir -p "${1:?dossier de travail}"; W=$(cd "$1" && pwd); HERE=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$W/data"; cd "$W"; HOTE=${HOTE:-localhost}
-export DISPLAY_NO=${DISPLAY_NO:-9} BASTION_DATA="$W/data" BASTION_SOCKET="$W/gw.sock" BASTION_KEY_FILE="$W/key" BASTION_DEV_LOOPBACK=1 BASTION_RESEAUX=127.0.0.1/32 \
+export DISPLAY_NO=${DISPLAY_NO:-9} BASTION_DATA="$W/data" BASTION_SOCKET="$W/gw.sock" BASTION_KEY_FILE="$W/key" BASTION_DEV_LOOPBACK=1 \
   BASTION_HOST=$HOTE BASTION_LISTEN=127.0.0.1:${PORT:-8443} BASTION_CERT="$W/crt.pem" BASTION_CERT_KEY="$W/key.pem"
 (cd "$HERE" && go build -o "$W/bastion" ./cmd/bastion)
 [ -f key ] || { ./bastion genkey > key; chmod 600 key; }
 [ -f crt.pem ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj "/CN=$HOTE" \
-  -addext "subjectAltName=DNS:$HOTE,DNS:console.$HOTE" -keyout key.pem -out crt.pem 2>/dev/null
+  -addext "subjectAltName=DNS:$HOTE,DNS:console.$HOTE,DNS:*.console.$HOTE" -keyout key.pem -out crt.pem 2>/dev/null
 openssl rand -hex 4 > vncpass; tigervncpasswd -f < vncpass > vncpasswd.bin; chmod 600 vncpass*
 trap 'kill $(jobs -p) 2>/dev/null || true; wait' EXIT
 Xvnc ":$DISPLAY_NO" -geometry 1600x900 -depth 24 -rfbport $((5900 + DISPLAY_NO)) -localhost -SecurityTypes VncAuth -PasswordFile vncpasswd.bin -AlwaysShared -BlacklistThreshold=100000 > xvnc.log 2>&1 &

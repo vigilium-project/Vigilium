@@ -54,7 +54,7 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 		l = append(l, serveur.Points...)
 	} else {
 		ajouter("attention", "Contrôle du serveur", "aucun résultat récent : heure, services, sauvegarde et dépendances ne sont pas vérifiés",
-			"Sur le serveur : sudo systemctl enable --now bastion-verifs.timer, puis sudo systemctl start bastion-verifs")
+			"Sur le serveur : sudo systemctl enable --now bastion-verifs.timer && sudo systemctl start bastion-verifs")
 	}
 
 	if code, _, err := c.call("/stockage", map[string]any{}); err != nil || code != 200 {
@@ -78,6 +78,17 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 			return nil, err
 		}
 		l = append(l, p.verifCertificat(web["n"] != int64(0)))
+		if web["n"] != int64(0) {
+			pourquoi, err := c.etatAdresses()
+			if err != nil {
+				return nil, err
+			}
+			if pourquoi == "" {
+				ajouter("ok", "Adresses des consoles web", "une par équipement", "")
+			} else {
+				ajouter("info", "Adresses des consoles web", "une seule pour tous les équipements, donc une console ouverte à la fois : "+pourquoi, "Détail : page Paramètres")
+			}
+		}
 	}
 
 	// Comptes dont le code e-mail est le SEUL 2e facteur : sans serveur d'envoi utilisable, ils ne
@@ -105,7 +116,7 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 
 	if m := p.majSysteme(); m == nil || time.Since(time.Unix(m.Calcule, 0)) > correctifsPerimes {
 		ajouter("attention", "Correctifs Ubuntu", "aucun décompte récent",
-			"Sur le serveur : sudo systemctl enable --now bastion-maj.timer, puis sudo systemctl start bastion-maj")
+			"Sur le serveur : sudo systemctl enable --now bastion-maj.timer && sudo systemctl start bastion-maj")
 	} else if m.Securite > 0 {
 		ajouter("attention", "Correctifs Ubuntu", fmt.Sprintf("%d de sécurité en attente", m.Securite), "Les installer : sudo apt update && sudo apt full-upgrade")
 	} else {

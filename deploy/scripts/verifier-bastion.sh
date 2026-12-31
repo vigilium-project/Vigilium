@@ -55,7 +55,7 @@ heure() {
 		fi
 	done
 	# Seul chrony sait comparer plusieurs serveurs et authentifier l'heure.
-	[ "$service" = chrony ] || reglage="sudo apt install chrony, puis $reglage"
+	[ "$service" = chrony ] || reglage="sudo apt install chrony && $reglage"
 	synchro="$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" || synchro=""
 	if [ -z "$synchro" ]; then
 		noter defaut "Heure du serveur" "état de l'horloge illisible : timedatectl ne répond pas" "sudo timedatectl"
@@ -177,7 +177,46 @@ parefeu() {
 	elif au_demarrage nftables; then
 		noter ok "Pare-feu" "nftables chargé au démarrage"
 	else
-		noter attention "Pare-feu" "nftables n'est pas chargé au démarrage" "Installer les règles : INSTALLATION.md, « Réseaux et pare-feu ». Sans objet si un autre pare-feu protège ce serveur"
+		noter info "Pare-feu" "Vigilium n'en pose pas, et nftables n'est pas chargé au démarrage de ce serveur" \
+			"Le filtrer ici ou sur le pare-feu du réseau : en entrée, TCP 443 et 22 seulement. Modèle : deploy/bastion.nft"
+	fi
+}
+
+# resout NOM : 0 si le DNS connaît ce nom, 1 sinon, 2 si l'on ne peut pas le savoir. resolvectl parle à
+# systemd-resolved par une socket : il marche aussi sous bastion-verifs.service, qui n'a pas de réseau.
+resout() {
+	command -v resolvectl >/dev/null && actif systemd-resolved || return 2
+	timeout 10 resolvectl query --legend=no -4 "$1" >/dev/null 2>&1 || return 1
+}
+
+# Le nom du bastion, celui des consoles et celui d'un équipement, dans le DNS et dans le certificat.
+adresses() {
+	local nom n code absents="" outil="sudo $ICI/changer-nom.sh"
+	# Absent après la première mise à jour vers la v0.10.0 : le script d'avant ne connaissait pas ce fichier.
+	[ -e "$ICI/changer-nom.sh" ] || outil="installer changer-nom.sh : upgrade.md, « Depuis une version d'avant la v0.10.0 »"
+	nom="$(reglage BASTION_HOST "")"
+	if [ -z "$nom" ] || ipv4 "$nom"; then
+		noter info "Nom du bastion" "installé avec une adresse IP : consoles web et clés FIDO2 indisponibles" "Donner un nom : $outil"
+		return
+	fi
+	for n in "$nom" "console.$nom" "c1.console.$nom"; do
+		code=0
+		resout "$n" || code=$?
+		[ "$code" != 2 ] || break
+		[ "$code" = 0 ] || absents+="${absents:+, }${n/#c1./*.}"
+	done
+	if [ "$code" = 2 ]; then
+		noter info "Nom du bastion" "$nom ; le DNS de ce serveur n'est pas tenu par systemd-resolved, noms non contrôlés"
+	elif [ -n "$absents" ]; then
+		noter attention "Nom du bastion" "absents du DNS, vus de ce serveur : $absents" "Créer ces enregistrements dans le DNS, de type A, vers l'adresse de ce serveur"
+	else
+		noter ok "Nom du bastion" "$nom, console.$nom et *.console.$nom sont dans le DNS"
+	fi
+	if certificat_couvre "$SECRETS/tls/cert.pem" "$nom"; then
+		noter ok "Noms du certificat" "le certificat couvre le portail et les consoles web"
+	else
+		noter attention "Noms du certificat" "il ne couvre pas à la fois $nom, console.$nom et *.console.$nom" \
+			"Certificat auto-signé : $outil, en gardant le même nom. Sinon, en demander un pour ces trois noms"
 	fi
 }
 
@@ -247,6 +286,7 @@ principal() {
 		disque "$DATA"
 		secrets
 		sauvegarde
+		adresses
 		parefeu
 		versions
 	fi

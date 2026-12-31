@@ -47,7 +47,7 @@ décide qui accède à quoi et quand, voit les sessions en cours et peut les cou
 | **Mises à jour sûres** | Versions signées, contrôlées par le serveur, avec sauvegarde et retour arrière automatique |
 
 Sur les postes UltraVNC s'ajoutent, droit par droit : choix de l'écran, chat, blocage du clavier local et
-transfert de fichiers. Le transfert de fichiers est désactivé par défaut.
+transfert de fichiers. Le transfert de fichiers se donne autorisation par autorisation.
 
 ## En images
 

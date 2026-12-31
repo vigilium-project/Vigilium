@@ -86,7 +86,7 @@ func TestConsoleConditions(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	s.h.ServeHTTP(rec, httptest.NewRequest("GET", lien, nil))
-	if rec.Code != 303 || len(rec.Result().Cookies()) != 1 || rec.Result().Cookies()[0].Name != gateway.WebCookie {
+	if rec.Code != 200 || rec.Header().Get("Refresh") != "0; url=/" || len(rec.Result().Cookies()) != 1 || rec.Result().Cookies()[0].Name != gateway.WebCookie {
 		t.Fatalf("passage : %d", rec.Code)
 	}
 	if n := s.nombre(`SELECT count(*) FROM web_tokens WHERE reason='panne' AND mfa=1`); n != 1 {

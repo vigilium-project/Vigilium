@@ -99,6 +99,7 @@ def servir(dossier):
 
     serveur = http.server.ThreadingHTTPServer((GITHUB, 443), GitHub)
     contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    contexte.minimum_version = ssl.TLSVersion.TLSv1_2
     contexte.load_cert_chain(dossier / "tls.crt", dossier / "tls.key")
     serveur.socket = contexte.wrap_socket(serveur.socket, server_side=True)
     serveur.serve_forever()
@@ -201,7 +202,7 @@ def affiche(vu, texte):
 
 
 def laisser_passer():
-    """La machine d'essai garde son propre accès au réseau (compte qui a lancé sudo), malgré le pare-feu."""
+    """La machine d'essai garde son propre accès au réseau (compte qui a lancé sudo), malgré l'ancien pare-feu."""
     if os.environ.get("SUDO_UID"):
         subprocess.run(["nft", "insert", "rule", "inet", "bastion", "sortie", "meta", "skuid",
                         os.environ["SUDO_UID"], "accept"], check=False)
@@ -211,9 +212,10 @@ def version():
     return sortie("/opt/bastion/bastion", "version").strip()
 
 
-def portail_repond():
-    r = subprocess.run(["curl", "-fsSk", "--noproxy", "*", "--resolve", "bastion.exemple.lan:443:127.0.0.1",
-                        "https://bastion.exemple.lan/login", "-o", "/dev/null"], check=False)
+def portail_repond(nom="bastion.exemple.lan", *options):
+    """Le certificat auto-signé est jugé, lui aussi : il doit valoir pour ce nom."""
+    r = subprocess.run(["curl", *(options or ["-f"]), "-sS", "--cacert", "/etc/bastion/tls/cert.pem", "--noproxy", "*",
+                        "--resolve", f"{nom}:443:127.0.0.1", f"https://{nom}/login", "-o", "/dev/null"], check=False)
     return r.returncode == 0
 
 
@@ -240,16 +242,29 @@ def jouer(dossier):
         vu = coller(telecharger)
         verifie("étape 1 : version authentique", affiche(vu, f"RÉUSSI : Vigilium {V1} est authentique"), vu)
 
-        questions = [("Taper OUI pour continuer", "OUI"), ("Nom ou adresse du bastion", "bastion.exemple.lan"),
-                     ("Réseau des", ""), ("Identifiant", "")]
-        vu = coller(installer, [("pas un réseau", "")] + questions)
-        laisser_passer()
+        # Un pare-feu déjà en place doit rester tel quel : l'installation n'en pose et n'en change aucun.
+        cmd("nft", "add table inet essai; add chain inet essai entree { type filter hook input priority 0; policy accept; }")
+        regles = sortie("nft", "list", "ruleset")
+        dns, ntp = os.environ.get("VIGILIUM_ESSAI_DNS", ""), os.environ.get("VIGILIUM_ESSAI_NTP", "")
+        questions = [("Taper OUI pour continuer", "OUI"), ("Nom du bastion", "bastion.exemple.lan"),
+                     ("Adresse du serveur DNS interne", dns), ("Domaine interne", ""),
+                     ("Nom ou adresse du serveur de temps", ntp), ("Pays", "France"), ("Identifiant", "")]
+        vu = coller(installer, questions)
         verifie("étape 2 : installé", "VIGILIUM EST INSTALLÉ" in vu, vu)
         verifie("étape 2 : mot de passe provisoire donné", re.search(r"provisoire [^\s]{12,}", vu), vu)
         verifie("le portail répond", portail_repond())
-        verifie("pare-feu actif au démarrage", sortie("systemctl", "is-enabled", "nftables").strip() == "enabled")
-        verifie("pare-feu en service", "policy drop" in sortie("nft", "list", "table", "inet", "bastion"))
-        verifie("retour automatique annulé", "vigilium-pare-feu" not in sortie("systemctl", "list-timers", "--all"))
+        verifie("certificat valable pour les consoles et pour chaque équipement",
+                portail_repond("console.bastion.exemple.lan", "-S") and portail_repond("c7.console.bastion.exemple.lan", "-S"))
+        verifie("aucune règle de pare-feu posée ni changée", sortie("nft", "list", "ruleset") == regles)
+        verifie("absence de filtrage : dite, avec les ports", "N'EST PAS FILTRÉ" in vu and "TCP 443 depuis les utilisateurs" in vu, vu)
+        verifie("enregistrements DNS : donnés", "*.console.bastion.exemple.lan" in vu, vu)
+        verifie("plage des équipements : à régler dans le portail", "page « Paramètres »" in vu and
+                "BASTION_RESEAUX" not in sortie("systemctl", "show", "-p", "Environment", "bastion-gateway"), vu)
+        verifie("fuseau du pays", sortie("timedatectl", "show", "-p", "Timezone", "--value").strip() == "Europe/Paris")
+        if dns:
+            verifie("DNS interne : réglé pour le domaine", f"Serveur DNS interne : {dns}, pour le domaine exemple.lan" in vu, vu)
+        if ntp:
+            verifie("serveur de temps interne : réglé", f"réglé sur {ntp}" in vu, vu)
         for f, droits in (("/etc/bastion", "700"), ("/etc/bastion/vault-key", "400"), ("/etc/bastion/tls/key.pem", "400")):
             verifie(f"{f} réservé à root", sortie("stat", "-c", "%a %U", f).strip() == f"{droits} root")
 
@@ -265,12 +280,12 @@ def jouer(dossier):
         vu = coller(derniere)
         verifie("rien de nouveau : dit", f"Vigilium est à jour : {V1}" in vu, vu)
 
-        # Un serveur d'avant l'installateur : ni clé de signature, ni sortie vers GitHub.
+        # Un serveur d'avant l'installateur : pas de clé de signature, et l'ancien pare-feu, sans sortie vers GitHub.
         publiee.write_text(V2)
         os.unlink("/etc/bastion/signataires-autorises")
-        regles = pathlib.Path("/etc/nftables.conf")
-        regles.write_text("".join(x for x in regles.read_text().splitlines(True) if "bastion-maj" not in x))
-        cmd("nft", "-f", str(regles))
+        ancien = (DEPOT / "deploy/bastion.nft").read_text().replace("192.168.1.0/24", "0.0.0.0/0")
+        pathlib.Path("/etc/nftables.conf").write_text("flush ruleset\n" + ancien)
+        cmd("nft", "-f", "/etc/nftables.conf")
         laisser_passer()
         verifie("serveur non préparé : refus clair", "recherche impossible" in coller(derniere))
         vu = coller(bloc(MISE_A_JOUR, "1. Préparer le serveur (une seule fois)"))
@@ -297,10 +312,12 @@ def jouer(dossier):
         verifie("mise à jour depuis le portail retirée",
                 "BASTION_MAJ_WEB" not in sortie("systemctl", "show", "-p", "Environment", "bastion-gateway") and portail_repond())
 
-        # Personne ne confirme : le pare-feu d'avant revient.
-        avant = sortie("nft", "list", "ruleset")
-        vu = coller(bloc(INSTALLATION, "Réseaux et pare-feu"), [("Taper OUI", "")])
-        verifie("pare-feu non confirmé : état précédent remis", "Pare-feu retiré" in vu and sortie("nft", "list", "ruleset") == avant, vu)
+        empreinte = pathlib.Path("/etc/bastion/tls/cert.pem").read_text()
+        vu = coller(bloc(INSTALLATION, "Nom du bastion"), [("Nom du bastion", "vigie.exemple.lan"), ("Taper OUI pour continuer", "OUI")])
+        verifie("nouveau nom : le portail y répond", affiche(vu, "RÉUSSI : ouvrir https://vigie.exemple.lan") and
+                portail_repond("vigie.exemple.lan"), vu)
+        verifie("nouveau nom : ancien certificat gardé",
+                any(f.read_text() == empreinte for f in pathlib.Path("/etc/bastion").glob("avant-nom-*/tls/cert.pem")))
 
         coller(bloc(INSTALLATION, "Désinstaller"))
         verifie("désinstallé : plus aucun service", "bastion-" not in sortie("systemctl", "list-units", "--plain", "--no-legend", "bastion-*"))

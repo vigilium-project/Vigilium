@@ -8,7 +8,7 @@ package portal
 //     navigateur vers le sous-domaine dédié de la console.
 //   - /web/_ouvrir est servi sur l'HÔTE CONSOLE (sous-domaine dédié). Il consomme le passage (DELETE
 //     RETURNING, une seule fois), crée le jeton de session web réutilisable (web_tokens) et pose son
-//     cookie SUR CETTE ORIGINE (host-only), puis redirige vers la page d'accueil de l'équipement.
+//     cookie SUR CETTE ORIGINE (host-only), puis mène à la page d'accueil de l'équipement.
 //
 // Pourquoi deux étapes : le cookie de session web doit être posé sur l'origine de la console, pas sur
 // celle du portail. Le portail ne peut pas poser un cookie pour une autre origine. Le passage, très
@@ -19,8 +19,10 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/vigilium-project/vigilium/internal/access"
@@ -100,6 +102,9 @@ func (p *Portal) consolePost(c *req) error {
 // consolePermise vérifie le droit, la plage horaire et le type de la cible. La passerelle refait ces
 // contrôles à chaque requête : ceux-ci servent à dire clairement ce qui bloque.
 func (c *req) consolePermise(r row) (*access.Grant, error) {
+	if net.ParseIP(strings.Trim(c.p.host, "[]")) != nil {
+		return nil, bad("Les consoles web demandent que le bastion ait un nom, et il est installé avec une adresse IP. Sur le serveur : sudo bash /opt/bastion/changer-nom.sh")
+	}
 	g, err := access.Check(c.ctx(), c.p.db, c.s.UserID, r["grant_id"].(int64), r["machine_id"].(int64), time.Now())
 	switch {
 	case errors.Is(err, access.ErrHours):
@@ -121,7 +126,8 @@ func (c *req) passage(r row, reason string, mfa bool) (string, error) {
 		auth.Hash(t), c.s.Hash, r["machine_id"], r["grant_id"], time.Now().Add(handoffLife).Unix(), reason, mfa); err != nil {
 		return "", err
 	}
-	u := url.URL{Scheme: "https", Host: c.p.consoleHost, Path: cheminOuverture, RawQuery: url.Values{"t": {t}}.Encode()}
+	hote, _ := c.p.adresseConsole(c.ctx(), r["machine_id"].(int64))
+	u := url.URL{Scheme: "https", Host: hote, Path: cheminOuverture, RawQuery: url.Values{"t": {t}}.Encode()}
 	return u.String(), nil
 }
 
@@ -134,6 +140,10 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 	refus := func(code int, text string) { http.Error(w, text, code) }
 	if r.Method != http.MethodGet {
 		refus(http.StatusMethodNotAllowed, "méthode refusée")
+		return
+	}
+	if d := r.Header.Get("Sec-Fetch-Dest"); d != "" && d != "document" {
+		refus(http.StatusForbidden, "une console s'ouvre dans son propre onglet")
 		return
 	}
 	t := r.URL.Query().Get("t")
@@ -162,6 +172,12 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 		refus(http.StatusForbidden, "lien d'ouverture expiré")
 		return
 	}
+	// L'adresse d'un équipement ne sert qu'à lui. La passerelle le revérifie à chaque requête.
+	cible, ok := gateway.HoteConsole(r.Host)
+	if !ok || (cible != 0 && cible != machine) {
+		refus(http.StatusForbidden, "cette adresse est celle d'un autre équipement")
+		return
+	}
 	// La session web vit au plus aussi longtemps que la durée maximale de l'autorisation. La
 	// passerelle revérifie de toute façon tout à chaque requête (liveness, droit, plage horaire).
 	var maxMin int64
@@ -171,7 +187,7 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	tok := auth.Token()
+	tok := gateway.PrefixeJeton(cible) + auth.Token()
 	if _, err := p.db.ExecContext(r.Context(),
 		`INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill,reason,mfa) VALUES(?,?,?,?,?,?,0,?,?)`,
 		auth.Hash(tok), webHash, machine, grant, now.Unix(), now.Add(time.Duration(maxMin)*time.Minute).Unix(), reason, mfa); err != nil {
@@ -179,9 +195,10 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 		refus(http.StatusInternalServerError, "erreur interne")
 		return
 	}
-	// Toutes les consoles partagent cette origine : ce qu'un équipement a laissé dans le navigateur
-	// (cookies lisibles, stockage local, cache) est effacé avant d'en ouvrir un autre. « cookies » n'est
-	// pas demandé : il viserait tout le site, portail compris.
+	// Ce que la console précédente a laissé à cette adresse dans le navigateur (cookies lisibles, stockage
+	// local, cache) est effacé : sur l'adresse commune, il viendrait d'un autre équipement. Une console
+	// ouverte à une autre adresse garde tout. « cookies » n'est pas demandé : il viserait tout le site,
+	// portail et autres consoles compris.
 	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 	w.Header().Set("Cache-Control", "no-store")
 	for _, c := range r.Cookies() {
@@ -199,5 +216,5 @@ func (p *Portal) ouvrirConsole(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	pageOuverture(w)
 }

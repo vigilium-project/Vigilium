@@ -77,8 +77,10 @@ Limites : 50 sessions VNC et SSH à la fois, 5 par personne.
 | Enregistrement | Écran | Terminal | **Relevé des requêtes, pas l'écran** ([limite connue](docs/architecture/security.md#6-limites-connues)) |
 | Trace au journal | Ouverture et fermeture | Ouverture et fermeture | Ouverture, fermeture et chaque requête : méthode, chemin, code. Les actions sont inscrites avant de partir vers la cible |
 
-La console web est servie sur un sous-domaine à part, `console.<nom du bastion>`. Le code d'un équipement,
-parfois ancien ou vulnérable, s'exécute ainsi dans le navigateur sous une autre origine que le portail.
+Chaque console web est servie à une adresse à part, `cN.console.<nom du bastion>`, où N est le numéro de la cible. Le code
+d'un équipement, parfois ancien ou vulnérable, s'exécute ainsi dans le navigateur sous une autre origine que le portail et
+que les autres équipements. Si le DNS ou le certificat ne couvre pas ces adresses, toutes les consoles partagent
+`console.<nom du bastion>`.
 
 ## Authentification
 
@@ -114,7 +116,7 @@ au titre d'une seule. Détail : [utilisateurs et rôles](docs/administration/use
 
 ## Base de données
 
-SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (17 aujourd'hui). La
+SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (18 aujourd'hui). La
 migration est automatique au démarrage et ne fait qu'ajouter. Il n'y a pas de migration inverse : revenir en
 arrière, c'est restaurer une sauvegarde.
 
@@ -136,6 +138,7 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | `internal/audit` | Journal chaîné |
 | `internal/rfb`, `internal/ssh` | Protocoles VNC et SSH vers les cibles |
 | `internal/webproxy`, `internal/confiance` | Console web : TLS épinglé, empreintes de confiance |
+| `internal/fond` | Image de la page de connexion : contrôle, réduction et réencodage, dans le portail |
 | `internal/db` | Schéma et migrations |
 | `internal/sdnotify` | Dialogue avec systemd, chien de garde |
 | `deploy` | Unités systemd, pare-feu, scripts d'exploitation |
@@ -147,6 +150,7 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | Composant | Usage | Licence |
 | --- | --- | --- |
 | [Go](https://go.dev) et [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Langage, TLS, SSH, chiffrement | BSD-3-Clause |
+| [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | Image de la page de connexion : lecture du WebP, réduction | BSD-3-Clause |
 | [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) | Base de données, sans bibliothèque système | BSD-3-Clause |
 | [coder/websocket](https://github.com/coder/websocket) | Flux des sessions | ISC |
 | [go-ldap/ldap](https://github.com/go-ldap/ldap) | Annuaires | MIT |

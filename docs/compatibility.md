@@ -29,7 +29,7 @@ Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par u
 
 | Type | Essayé automatiquement | Non essayé automatiquement |
 | --- | --- | --- |
-| VNC | TigerVNC, mot de passe VNC | Un vrai poste UltraVNC : MS-Logon, discussion et transfert de fichiers ne sont joués que contre un poste simulé |
+| VNC | TigerVNC, mot de passe VNC | Un vrai poste UltraVNC : MS-Logon, discussion et transfert de fichiers ne sont joués que contre un poste simulé ; le transfert l'est aussi contre x11vnc |
 | SSH | Tests du code, avec un serveur SSH de test | Serveurs et équipements réseau réels |
 | Web | Serveur web de test, avec connexion par cookie et redirection | Cartes d'administration, commutateurs, pare-feu |
 
@@ -42,7 +42,7 @@ Les clients VNC et SSH d'un poste ne servent pas : la session s'ouvre dans le na
 | RDP | Non pris en charge |
 | SSH avec une clé au lieu d'un mot de passe | Non pris en charge |
 | Équipement web dont la page crée elle-même son cookie de connexion | La connexion ne tient pas |
-| Console web quand le bastion n'a qu'une adresse IP | Impossible : il faut un nom et `console.<nom>` |
+| Console web quand le bastion n'a qu'une adresse IP | Impossible : il faut un nom, `console.<nom>` et, pour en ouvrir plusieurs à la fois, `*.console.<nom>` |
 | Règles de pare-feu en IPv6 | À ajouter soi-même |
 
 Détail et précautions : [limites connues](architecture/security.md#6-limites-connues).

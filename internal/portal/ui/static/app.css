@@ -59,6 +59,7 @@ p.t{font-weight:500;margin:12px 0 5px}
 .panel ul{padding-left:18px}
 label.t{display:block;font-weight:500;margin:12px 0 5px}
 label.t:first-child{margin-top:0}
+label>span.t{display:block;font-weight:500;margin:12px 0 5px}
 input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;border:1px solid #9fb0b7;border-radius:8px;padding:9px 12px;background:#fff;color:var(--ink);font:inherit}
 input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,input[type=search]:focus,select:focus,textarea:focus{border-color:var(--acc)}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--acc);margin:2px 0 0}
@@ -99,8 +100,8 @@ fieldset{border:0;padding:0}
 .gate img.qr{display:block;margin:14px auto;width:200px;height:200px;image-rendering:pixelated}
 .gate .flash{margin:14px 0 0}
 .filter{display:flex;gap:10px;margin-bottom:16px;max-width:560px}
-.vnc{display:flex;flex-direction:column;height:100vh;background:#0d1f26}
-.bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:10px;padding:9px 14px;flex-wrap:wrap}
+.vnc{display:flex;flex-direction:column;height:100vh;background:#0d1f26;position:relative;overflow:hidden}
+.bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:8px;padding:5px 10px;flex-wrap:wrap}
 .bar b{font-weight:600;font-size:16px}
 .bar .sp{margin-left:auto}
 .bar select{width:auto;padding:4px 8px;font-size:13px}
@@ -110,7 +111,11 @@ fieldset{border:0;padding:0}
 .bar .grow{flex:1 1 0}
 #screen{flex:1;min-height:0;overflow:auto}
 #start{margin:auto;width:460px;max-width:calc(100% - 32px)}
-#clip{position:absolute;right:14px;top:58px;width:340px;z-index:5;box-shadow:0 10px 30px #0006}
+/* Panneaux de session (chat, fichiers, presse-papiers) : par-dessus l'écran, hors du flux, pour que
+   l'écran garde toute la hauteur. */
+.vnc .ov{position:absolute;top:46px;right:10px;width:340px;max-width:calc(100% - 20px);max-height:calc(100% - 56px);overflow:auto;margin:0;z-index:5;box-shadow:0 10px 30px #0006}
+.ovtete{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ovtete h2{margin:0;font-size:15px}
 [hidden]{display:none!important}
 @media(max-width:820px){.app{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:18px 16px 40px}header{flex-wrap:wrap}}
 
@@ -138,3 +143,8 @@ input[type=text],input[type=password],input[type=number],input[type=search],sele
 .gate{background:radial-gradient(1100px 560px at 50% -12%,#17292f,var(--bg) 60%)}
 .chk.off{color:#7d9199}
 }
+/* Fond de la page de connexion : image pleine page derrière un voile ; le panneau reste opaque, donc lisible. */
+.fond{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.voile{position:fixed;inset:0;background:rgba(255,255,255,.35);z-index:0}
+@media(prefers-color-scheme:dark){.voile{background:rgba(0,0,0,.5)}}
+.gate.avecfond{background:none;position:relative;z-index:1}

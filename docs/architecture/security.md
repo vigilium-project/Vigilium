@@ -10,7 +10,7 @@ Ce que Vigilium protège, contre qui, les règles que toute évolution du code d
 | Mot de passe d'un utilisateur volé | Second facteur toujours exigé, essais freinés | Vol de la session d'un poste déjà compromis |
 | Portail compromis | Il n'a pas la clé du coffre ; la passerelle revérifie chaque accès | Agir au nom des utilisateurs connectés, écrire dans la base partagée |
 | Vol de la base ou d'une sauvegarde | Secrets chiffrés, clé conservée à part | Lecture des noms, des adresses, des droits et du journal |
-| Équipement malveillant ou remplacé | Empreinte épinglée en SSH et HTTPS, console web sous une autre origine | En VNC et HTTP, l'identité de la cible n'est pas vérifiée |
+| Équipement malveillant ou remplacé | Empreinte épinglée en SSH et HTTPS, chaque console web sous sa propre origine | En VNC et HTTP, l'identité de la cible n'est pas vérifiée |
 | Utilisateur légitime qui abuse | Droits limités, session enregistrée, journal, coupure | Ce que ses droits lui permettent, mais tracé |
 | Administrateur qui s'accorde un accès | Cumuls refusés, personne ne modifie ses rôles | L'administrateur complet y échappe ; ses connexions sont signalées |
 | Version piégée | Signature faite hors de GitHub, vérifiée avant extraction | Signature d'un code mal relu |
@@ -24,13 +24,18 @@ pull request.
 1. **Séparation du portail et de la passerelle.** Le portail ne charge jamais la clé du coffre et ne se
    connecte jamais à une cible. Leur seul lien est la socket Unix.
 2. **Adresses des cibles contrôlées.** Tout accès à une cible passe par `dialPort` et `InNetworks`. Les réseaux
-   viennent du compte de la cible ; pour un accès web sans compte, de `BASTION_RESEAUX`, dont l'absence vaut
-   refus. La boucle locale et les adresses non « global unicast » restent bloquées dans tous les cas.
+   viennent du compte de la cible ; pour un accès web sans compte, de la plage des équipements. Seule la passerelle
+   l'écrit, après contrôle du droit complet et d'un facteur frais, et elle la scelle avec la clé du coffre : une valeur
+   écrite autrement est refusée. Tant qu'elle n'a jamais été réglée, `BASTION_RESEAUX` vaut. Une plage vide vaut refus.
+   L'adresse d'une cible SSH ou VNC reliée à un compte ne change que par la passerelle, qui scelle de nouveau le mot de
+   passe pour la nouvelle adresse. La boucle locale et les adresses non « global unicast » restent bloquées dans tous
+   les cas.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
    d'hôte SSH : refus d'un équipement modifié. En HTTPS, un équipement inconnu est refusé tant qu'un administrateur n'a
    pas épinglé son certificat. En SSH, la première clé vue est épinglée ([limite connue](#6-limites-connues)). La
    vérification TLS ou SSH n'est jamais désactivée.
-4. **Origine séparée pour les consoles web.** Elles sont servies sur `console.<hôte>`. Le portail refuse
+4. **Origine séparée pour les consoles web.** Chaque équipement a la sienne, `cN.console.<hôte>`, et le passage qui ouvre
+   une console ne vaut que pour cette adresse. Sans DNS ou certificat pour ces noms, toutes partagent `console.<hôte>`. Le portail refuse
    `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles : tout chemin y part
    vers l'équipement, sauf `/web/_ouvrir`, qui ouvre la console avec un passage à usage unique. Aucun cookie du
    navigateur n'est transmis à un équipement. Les siens sont gardés par la passerelle, à part pour chaque console.
@@ -86,6 +91,9 @@ Les secrets de la base sont chiffrés ou hachés. La clé qui les ouvre n'est re
 cible n'est jamais réaffiché ni envoyé au navigateur. Emplacement, protection, sauvegarde, rotation et révocation de chaque
 clé : [gestion des clés et des secrets](../security/key-management.md).
 
+L'image de la page de connexion, seul fichier que le portail garde, est contrôlée, réduite et réencodée par le portail, jamais
+par la passerelle : un décodeur d'images n'a pas à tourner à côté de la clé du coffre. PNG, JPEG et WebP seulement.
+
 ## 5. Durcissement des services
 
 Comptes sans shell, système de fichiers en lecture seule, aucun privilège acquis, appels système filtrés,
@@ -105,7 +113,8 @@ Faits établis à la lecture du code, à prendre en compte avant de déployer.
 | **Consoles web** : l'écran n'est pas filmé, même en déblocage exceptionnel. Le journal garde un relevé des requêtes | On sait quelles pages et quelles actions ont été demandées, pas ce qui a été vu ou saisi | Se fier aussi au journal de l'équipement ; compte nominatif sur chaque équipement |
 | **Consoles web** : une page qui se rafraîchit seule compte comme une activité | La coupure après inactivité peut ne pas jouer | Durée maximale courte |
 | **Consoles web en lecture seule** : le tri se fait sur la méthode HTTP (GET et HEAD passent, le reste est refusé) | Une consultation GET qui modifie l'équipement reste possible sur un matériel qui s'y prête | Réserver la lecture seule à des équipements dont les GET ne changent rien ; sinon accorder « Clavier et souris » et s'en remettre au journal |
-| **Consoles web ouvertes en même temps** : toutes partagent l'adresse `console.<nom du bastion>` | Deux consoles ouvertes dans le même navigateur ne sont pas isolées l'une de l'autre. Le portail, lui, reste isolé | Une console à la fois ; fermer l'onglet d'un équipement avant d'en ouvrir un autre |
+| **Consoles web sans adresse propre** : tant que le DNS et le certificat ne couvrent pas `*.console.<nom du bastion>`, toutes partagent `console.<nom du bastion>` | Ouvrir une console ferme la précédente dans le même navigateur, et elles ne sont pas isolées l'une de l'autre. Le portail, lui, reste isolé | [Créer le nom et le certificat](network.md#noms-dns). La page **Paramètres** dit ce qui manque |
+| **Plage des équipements** : son sceau ne porte pas de date | Qui peut écrire dans la base peut remettre une plage déjà enregistrée, ou l'effacer et revenir à `BASTION_RESEAUX`, mais pas en inventer une plus large | Laisser `BASTION_RESEAUX` vide une fois la plage enregistrée ; envoyer le journal vers un autre serveur |
 | **Consoles web** : seuls les cookies posés par le serveur de l'équipement lui sont rendus | Un équipement dont la page crée elle-même son cookie de connexion ne garde pas la connexion | Administrer cet équipement autrement |
 | **VNC** : l'image et les frappes ne sont pas chiffrées entre le bastion et le poste, et l'identité du poste n'est pas vérifiée | Lecture ou usurpation possible par qui contrôle ce réseau | Réseau d'administration isolé |
 | **Web en HTTP** : même situation | Mot de passe de l'équipement lisible sur ce réseau | Préférer HTTPS |

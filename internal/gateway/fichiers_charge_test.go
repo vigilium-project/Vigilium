@@ -2,9 +2,10 @@ package gateway
 
 import (
 	"bytes"
-	"net"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -54,9 +55,11 @@ func TestFichierEndurance(t *testing.T) {
 	const tours = 200
 	e := setup(t)
 
-	portEnvoi, recu := e.cibleFichier()
+	port, poste := e.cibleFichier()
 	contenuRecep := bytes.Repeat([]byte("recep-"), 200) // ~1,2 Ko, un seul bloc
-	portRecep := e.cibleFTServie(func(c net.Conn) { servirReception(c, contenuRecep) })
+	if err := os.WriteFile(filepath.Join(poste, "export.bin"), contenuRecep, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend|access.FileRecv)
 	e.g.FichierDir = t.TempDir()
@@ -72,20 +75,15 @@ func TestFichierEndurance(t *testing.T) {
 	g0 := runtime.NumGoroutine()
 
 	// ---- Phase 1 : envois (dépôt -> poste).
-	e.exec(`UPDATE machines SET port=? WHERE id=1`, portEnvoi)
+	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
 	contenu := bytes.Repeat([]byte("end-"), 256) // ~1 Ko, plusieurs blocs côté envoi
 	for i := range tours {
-		code, corps := e.posterFichier(e.ticket(1, nil), "f.txt", contenu)
+		code, corps := e.posterFichier(e.ticket(1, nil), fmt.Sprintf("f%d.txt", i), contenu)
 		if code != 200 {
 			t.Fatalf("envoi %d : code %d : %s", i, code, corps)
 		}
-		select {
-		case got := <-recu:
-			if !bytes.Equal(got, contenu) {
-				t.Fatalf("envoi %d : le poste a reçu %d octets, attendu %d", i, len(got), len(contenu))
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("envoi %d : le poste n'a rien reçu", i)
+		if got, err := os.ReadFile(filepath.Join(poste, fmt.Sprintf("f%d.txt", i))); err != nil || !bytes.Equal(got, contenu) {
+			t.Fatalf("envoi %d : le poste a reçu %d octets, attendu %d (%v)", i, len(got), len(contenu), err)
 		}
 		if !depotVide(e.g.FichierDir) {
 			t.Fatalf("envoi %d : le dépôt ne s'est pas vidé", i)
@@ -93,7 +91,6 @@ func TestFichierEndurance(t *testing.T) {
 	}
 
 	// ---- Phase 2 : réceptions (poste -> dépôt -> navigateur).
-	e.exec(`UPDATE machines SET port=? WHERE id=1`, portRecep)
 	for i := range tours {
 		code, corps, _ := e.getFichier(e.ticket(1, nil), "export.bin")
 		if code != 200 {
@@ -130,7 +127,7 @@ func TestFichierEndurance(t *testing.T) {
 func TestFichierChargeParallele(t *testing.T) {
 	const n = 20
 	e := setup(t)
-	port, recu := e.cibleFichier()
+	port, poste := e.cibleFichier()
 	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
 	e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
 	e.g.FichierDir = t.TempDir()
@@ -149,23 +146,6 @@ func TestFichierChargeParallele(t *testing.T) {
 		tickets[i] = e.ticket(1, nil)
 	}
 
-	// Draineur : le canal recu du poste simulé est de capacité 1 ; sans consommateur concurrent, les
-	// postes se bloqueraient sur l'envoi et feraient fuir des goroutines. Il collecte n tailles reçues.
-	recues := make([]int, 0, n)
-	var drain sync.WaitGroup
-	drain.Add(1)
-	go func() {
-		defer drain.Done()
-		for range n {
-			select {
-			case got := <-recu:
-				recues = append(recues, len(got))
-			case <-time.After(15 * time.Second):
-				return
-			}
-		}
-	}()
-
 	codes := make([]int, n)
 	corps := make([]string, n)
 	var wg sync.WaitGroup
@@ -173,11 +153,10 @@ func TestFichierChargeParallele(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			codes[i], corps[i] = e.posterFichier(tickets[i], "p.txt", contenu)
+			codes[i], corps[i] = e.posterFichier(tickets[i], fmt.Sprintf("p%d.txt", i), contenu)
 		}(i)
 	}
 	wg.Wait()
-	drain.Wait()
 
 	ok := 0
 	for i, c := range codes {
@@ -190,12 +169,9 @@ func TestFichierChargeParallele(t *testing.T) {
 	if ok != n {
 		t.Fatalf("%d/%d envois parallèles en 200 : %v", ok, n, codes)
 	}
-	if len(recues) != n {
-		t.Fatalf("%d fichiers reçus par les postes, attendu %d", len(recues), n)
-	}
-	for _, l := range recues {
-		if l != len(contenu) {
-			t.Errorf("un poste a reçu %d octets, attendu %d", l, len(contenu))
+	for i := range n {
+		if got, err := os.ReadFile(filepath.Join(poste, fmt.Sprintf("p%d.txt", i))); err != nil || !bytes.Equal(got, contenu) {
+			t.Errorf("fichier %d : %d octets reçus, attendu %d (%v)", i, len(got), len(contenu), err)
 		}
 	}
 

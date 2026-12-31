@@ -2,7 +2,7 @@
 # Démarre un environnement neuf, joue le parcours, arrête ce qui a été démarré.
 set -u
 cd "$(dirname "$0")" || exit
-export HOTE=bastion.test # un vrai nom : pour un navigateur, console.localhost n'est pas du même site que localhost
+export HOTE=bastion.localhost # pour un navigateur, portail et consoles sont du même site, comme en vrai (« localhost » seul ne l'est pas) ; aucun DNS à régler
 W=$(mktemp -d "${TMPDIR:-/tmp}/bastion-essai.XXXXXX"); echo "dossier : $W"
 ./env.sh "$W" > "$W/env.log" 2>&1 & E=$!
 for _ in $(seq 120); do [ -f "$W/ready" ] && break; sleep 0.5; done

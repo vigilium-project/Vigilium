@@ -127,3 +127,16 @@ func compterFichiers(t *testing.T, dir string) int {
 	}
 	return len(e)
 }
+
+func TestNomPoste(t *testing.T) {
+	for _, n := range []string{"a.txt:flux", "a?.txt", "fin.", "con", "NUL.txt", "com1.log", "../a", ""} {
+		if _, err := nomPoste(n); err == nil {
+			t.Errorf("%q accepté", n)
+		}
+	}
+	for _, n := range []string{"rapport, final.txt", "été.pdf", "console.txt", "com10.log", ".profil"} {
+		if _, err := nomPoste(n); err != nil {
+			t.Errorf("%q refusé : %v", n, err)
+		}
+	}
+}

@@ -12,12 +12,16 @@ import (
 	"time"
 )
 
+var jour = time.Date(2026, 12, 31, 9, 5, 0, 0, time.UTC)
+
 func TestFichierConstruction(t *testing.T) {
 	// Offre d'envoi : en-tête 12 o (type 7, ct 8, param 0, size=taille basse, length=len(nom))
 	// + nom + sizeH (taille haute, 4 o hors length). Taille > 4 Go pour vérifier bas/haut.
 	var taille uint64 = 0x0000000100000005 // haut = 1, bas = 5
-	got := ftOffer("f.txt", taille)
-	want := []byte{7, 8, 0, 0, 0, 0, 0, 5, 0, 0, 0, 5, 'f', '.', 't', 'x', 't', 0, 0, 0, 1}
+	// + « ,date » pour que le poste ne coupe pas le nom à sa propre virgule.
+	got := ftOffer([]byte(`C:\a,b.txt`), taille, jour)
+	want := append([]byte{7, 8, 0, 0, 0, 0, 0, 5, 0, 0, 0, 27}, `C:\a,b.txt,12/31/2026 09:05`...)
+	want = append(want, 0, 0, 0, 1)
 	if !bytes.Equal(got, want) {
 		t.Fatalf("offre : %v", got)
 	}
@@ -30,12 +34,12 @@ func TestFichierConstruction(t *testing.T) {
 		t.Fatalf("fin : %v", got)
 	}
 	// Demande de téléchargement : ct 3, size 0 (non compressé), length = len(nom), nom.
-	if got := ftRequestMsg("a"); !bytes.Equal(got, []byte{7, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a'}) {
+	if got := ftRequestMsg([]byte("a")); !bytes.Equal(got, []byte{7, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a'}) {
 		t.Fatalf("demande : %v", got)
 	}
 }
 
-// --- Faux serveur de réception (rôle serveur UltraVNC), pour tester EnvoyerFichier ---
+// --- Faux serveur de réception (rôle serveur UltraVNC), pour tester Envoyer ---
 
 // lireOffreServeur lit une offre d'envoi (en-tête + nom + sizeH) et renvoie le nom et la taille.
 func lireOffreServeur(r io.Reader) (string, uint64, error) {
@@ -111,7 +115,7 @@ func paire(t *testing.T) (cli, srv net.Conn) {
 	return
 }
 
-func TestEnvoyerFichier(t *testing.T) {
+func TestEnvoyer(t *testing.T) {
 	data := []byte("bonjour, ceci est un fichier de test destiné au poste distant")
 
 	// Cas où le poste accepte : on vérifie les octets reçus. prelude envoie éventuellement
@@ -128,7 +132,7 @@ func TestEnvoyerFichier(t *testing.T) {
 				r.err = err
 				return
 			}
-			if nom != "f.txt" || taille != uint64(len(data)) {
+			if nom != "f.txt,12/31/2026 09:05" || taille != uint64(len(data)) {
 				r.err = fmt.Errorf("offre : nom=%q taille=%d", nom, taille)
 				return
 			}
@@ -144,8 +148,8 @@ func TestEnvoyerFichier(t *testing.T) {
 			}
 			r.recu, r.err = lireBlocsServeur(srv)
 		}()
-		if err := EnvoyerFichier(cli, "f.txt", uint64(len(data)), bytes.NewReader(data)); err != nil {
-			t.Fatalf("EnvoyerFichier : %v", err)
+		if err := (&Transfert{rw: cli}).Envoyer("f.txt", uint64(len(data)), jour, bytes.NewReader(data)); err != nil {
+			t.Fatalf("Envoyer : %v", err)
 		}
 		r := <-ch
 		if r.err != nil {
@@ -188,7 +192,7 @@ func TestEnvoyerFichier(t *testing.T) {
 			}
 			repondre(srv)
 		}()
-		err := EnvoyerFichier(cli, "f.txt", uint64(len(data)), bytes.NewReader(data))
+		err := (&Transfert{rw: cli}).Envoyer("f.txt", uint64(len(data)), jour, bytes.NewReader(data))
 		if !errors.Is(err, ErrTransfertRefuse) {
 			t.Fatalf("attendu ErrTransfertRefuse, obtenu %v", err)
 		}
@@ -209,7 +213,7 @@ func TestEnvoyerFichier(t *testing.T) {
 	})
 }
 
-// --- Faux serveur d'émission (rôle serveur), pour tester RecevoirFichier ---
+// --- Faux serveur d'émission (rôle serveur), pour tester Recevoir ---
 
 // lireRequeteServeur lit une demande de téléchargement et renvoie le nom demandé.
 func lireRequeteServeur(r io.Reader) (string, error) {
@@ -239,6 +243,16 @@ func envoyerEnTeteFichier(w io.Writer, nomDistant string, taille, sizeH uint32) 
 	return binary.Write(w, binary.BigEndian, sizeH)
 }
 
+// feuVert attend l'accord du client, sans lequel un vrai poste n'envoie rien.
+func feuVert(t *testing.T, r io.Reader) bool {
+	var e [12]byte
+	if _, err := io.ReadFull(r, e[:]); err != nil || e[1] != ftFileHeader || binary.BigEndian.Uint32(e[4:]) == ftAcceptErreur {
+		t.Errorf("feu vert attendu, reçu %v (%v)", e, err)
+		return false
+	}
+	return true
+}
+
 // envoyerBlocBrut envoie un FilePacket non compressé (size=0).
 func envoyerBlocBrut(w io.Writer, data []byte) error {
 	_, err := w.Write(ftFilePacketMsg(data))
@@ -263,7 +277,7 @@ func envoyerBlocZlib(w io.Writer, data []byte) error {
 	return err
 }
 
-func TestRecevoirFichier(t *testing.T) {
+func TestRecevoir(t *testing.T) {
 	data := []byte("contenu du fichier distant, récupéré depuis le poste via le bastion")
 
 	lancer := func(t *testing.T, max int64, serveur func(srv net.Conn)) ([]byte, int64, error) {
@@ -276,19 +290,22 @@ func TestRecevoirFichier(t *testing.T) {
 			serveur(srv)
 		}()
 		var buf bytes.Buffer
-		n, err := RecevoirFichier(cli, "poste.txt", &buf, max)
+		n, err := (&Transfert{rw: cli}).Recevoir("poste.txt", &buf, max)
 		return buf.Bytes(), n, err
 	}
 
 	t.Run("blocs bruts", func(t *testing.T) {
 		recu, n, err := lancer(t, 1<<20, func(srv net.Conn) {
 			envoyerEnTeteFichier(srv, "C:\\poste.txt", uint32(len(data)), 0)
+			if !feuVert(t, srv) {
+				return
+			}
 			envoyerBlocBrut(srv, data[:10])
 			envoyerBlocBrut(srv, data[10:])
 			srv.Write(ftEndOfFileMsg())
 		})
 		if err != nil {
-			t.Fatalf("RecevoirFichier : %v", err)
+			t.Fatalf("Recevoir : %v", err)
 		}
 		if n != int64(len(data)) || !bytes.Equal(recu, data) {
 			t.Errorf("n=%d recu=%q", n, recu)
@@ -298,11 +315,14 @@ func TestRecevoirFichier(t *testing.T) {
 	t.Run("bloc compressé zlib", func(t *testing.T) {
 		recu, _, err := lancer(t, 1<<20, func(srv net.Conn) {
 			envoyerEnTeteFichier(srv, "poste.txt", uint32(len(data)), 0)
+			if !feuVert(t, srv) {
+				return
+			}
 			envoyerBlocZlib(srv, data)
 			srv.Write(ftEndOfFileMsg())
 		})
 		if err != nil {
-			t.Fatalf("RecevoirFichier : %v", err)
+			t.Fatalf("Recevoir : %v", err)
 		}
 		if !bytes.Equal(recu, data) {
 			t.Errorf("recu=%q", recu)
@@ -318,29 +338,42 @@ func TestRecevoirFichier(t *testing.T) {
 		}
 	})
 
-	t.Run("au-delà du plafond", func(t *testing.T) {
+	t.Run("taille annoncée au-delà du plafond : rien n'est demandé", func(t *testing.T) {
 		_, _, err := lancer(t, 10, func(srv net.Conn) {
 			envoyerEnTeteFichier(srv, "poste.txt", uint32(len(data)), 0)
+			io.ReadFull(srv, make([]byte, 12)) // renoncement du client
+		})
+		if !errors.Is(err, ErrPlafond) {
+			t.Fatalf("attendu ErrPlafond, obtenu %v", err)
+		}
+	})
+
+	t.Run("taille annoncée mensongère : coupé au plafond", func(t *testing.T) {
+		_, _, err := lancer(t, 10, func(srv net.Conn) {
+			envoyerEnTeteFichier(srv, "poste.txt", 5, 0)
+			if !feuVert(t, srv) {
+				return
+			}
 			envoyerBlocBrut(srv, data) // plus de 10 octets
 			srv.Write(ftEndOfFileMsg())
 		})
-		if err == nil {
-			t.Fatal("attendu une erreur de dépassement de plafond")
+		if !errors.Is(err, ErrPlafond) {
+			t.Fatalf("attendu ErrPlafond, obtenu %v", err)
 		}
 	})
 }
 
 // fauxServeur sert des octets fixés en lecture (les réponses simulées du poste) et jette ce qu'on
-// lui écrit (la requête). Il sert à fuzzer RecevoirFichier sans vraie connexion.
+// lui écrit (la requête). Il sert à fuzzer Recevoir sans vraie connexion.
 type fauxServeur struct{ r *bytes.Reader }
 
 func (f *fauxServeur) Read(p []byte) (int, error)  { return f.r.Read(p) }
 func (f *fauxServeur) Write(p []byte) (int, error) { return len(p), nil }
 
-// FuzzRecevoirFichier soumet des réponses de poste arbitraires à RecevoirFichier et vérifie les
+// FuzzRecevoir soumet des réponses de poste arbitraires à Recevoir et vérifie les
 // invariants de sûreté : jamais de panique, jamais plus de `max` octets écrits, pas de boucle (la
 // fonction retourne toujours), quelle que soit la malformation (en-têtes, flags, longueurs, zlib).
-func FuzzRecevoirFichier(f *testing.F) {
+func FuzzRecevoir(f *testing.F) {
 	seed := func(build func(*bytes.Buffer)) {
 		var b bytes.Buffer
 		build(&b)
@@ -372,7 +405,7 @@ func FuzzRecevoirFichier(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		const max = int64(1 << 16)
 		var out bytes.Buffer
-		n, err := RecevoirFichier(&fauxServeur{bytes.NewReader(data)}, "f", &out, max)
+		n, err := (&Transfert{rw: &fauxServeur{bytes.NewReader(data)}}).Recevoir("f", &out, max)
 		if int64(out.Len()) > max {
 			t.Fatalf("écrit %d octets, plafond %d", out.Len(), max)
 		}

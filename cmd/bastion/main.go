@@ -48,6 +48,12 @@ func envMiB(k string, defMiB uint64) uint64 {
 	return defMiB << 20
 }
 
+// capFichier est le plafond d'un fichier transféré, en octets (BASTION_FT_CAP, en Mio). Le défaut
+// est 100 Mio : une valeur de 0 coupe le transfert, et une valeur déjà posée est respectée.
+func capFichier() int64 {
+	return int64(envMiB("BASTION_FT_CAP", 100))
+}
+
 // envInt lit un entier dans une variable d'environnement.
 func envInt(k string, def int) int {
 	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
@@ -179,10 +185,10 @@ func runGateway(ctx context.Context) error {
 			slog.Warn("BASTION_RESEAUX contient une plage /0 : anti-SSRF web sans compte quasi illimité, à éviter", "plage", s)
 		}
 	}
-	// Transfert de fichiers (modèle courtier) : désactivé par défaut (plafond 0). Il faut
-	// BASTION_FT_CAP > 0 pour l'activer, et le droit FileSend/FileRecv reste requis par autorisation.
+	// Transfert de fichiers (modèle courtier) : plafond par défaut de 100 Mio (voir capFichier). 0 coupe
+	// le transfert ; le droit FileSend/FileRecv reste requis par autorisation.
 	g.FichierDir = env("BASTION_FT_DIR", filepath.Join(dataDir(), "transfert"))
-	g.FichierCap = int64(envMiB("BASTION_FT_CAP", 0))
+	g.FichierCap = capFichier()
 	g.FichierQuota = int64(envMiB("BASTION_FT_QUOTA", 2048))
 	if err := g.PreparerFichiers(); err != nil {
 		return err

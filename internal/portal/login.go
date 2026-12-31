@@ -36,11 +36,13 @@ func (p *Portal) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, map[string]string{auth.StageFull: "/", auth.StageMFA: "/totp", auth.StageChange: "/first-password"}[c.s.Stage], http.StatusSeeOther)
 		return
 	}
-	p.write(w, 200, "login", map[string]any{"Err": ""})
+	p.write(w, 200, "login", map[string]any{"Err": "", "Fond": p.fondPresent()})
 }
 
 func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
-	refuse := func(code int, text string) { p.write(w, code, "login", map[string]any{"Err": text}) }
+	refuse := func(code int, text string) {
+		p.write(w, code, "login", map[string]any{"Err": text, "Fond": p.fondPresent()})
+	}
 	oops := func(err error) {
 		slog.Error("connexion", "err", err)
 		refuse(http.StatusInternalServerError, "Erreur interne, réessayez.")
@@ -260,6 +262,9 @@ func (p *Portal) mfaEmailSend(c *req) error {
 		return nil
 	}
 	code, out, err := c.call("/email-code/send", map[string]any{"User": c.s.UserID})
+	if b := bad(""); errors.As(err, &b) {
+		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": string(b), "Sent": false, "Totp": kind == "both"})
+	}
 	if err != nil {
 		return err
 	}
