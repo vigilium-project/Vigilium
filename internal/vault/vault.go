@@ -71,9 +71,17 @@ func AccountContext(id int64, username, networks string) string {
 
 func TOTPContext(uid int64) string { return fmt.Sprintf("totp|%d", uid) }
 
-// SMTPContext lie le mot de passe du serveur SMTP à un contexte fixe : recopié ailleurs (autre
-// champ, autre base), le secret devient illisible. Il n'existe qu'un seul mot de passe SMTP.
-func SMTPContext() string { return "smtp|mot-de-passe" }
+// SMTPContext lie le mot de passe SMTP au serveur et à l'identifiant pour lesquels il a été saisi : un portail
+// compromis ne peut pas le faire envoyer à un autre serveur en changeant les réglages dans la base.
+func SMTPContext(hote string, port int, securite, utilisateur string) string {
+	return fmt.Sprintf("smtp|%q|%d|%q|%q", hote, port, securite, utilisateur)
+}
+
+// SMTPContextAncien est celui d'avant la v0.14.0, relu une seule fois pour relier le mot de passe à son serveur.
+func SMTPContextAncien() string { return "smtp|mot-de-passe" }
+
+// ReperesContext est celui du fichier des repères de la passerelle.
+func ReperesContext() string { return "reperes|passerelle" }
 
 // PlageContext lie la plage des équipements à un contexte fixe : aucun autre secret du coffre ne peut
 // en tenir lieu, et elle ne peut tenir lieu d'aucun autre.

@@ -59,10 +59,17 @@ func ControlerCoffre(ctx context.Context, d *sql.DB, v *vault.Vault) ([]SecretsR
 				err = l.Scan(&id, &boite)
 				return id, vault.TOTPContext(id), boite, nil, err
 			}),
-		relire("mot de passe du serveur d'e-mail", `SELECT id,password_enc FROM smtp WHERE length(password_enc)>0`,
+		relire("mot de passe du serveur d'e-mail", `SELECT id,host,port,security,username,password_enc FROM smtp WHERE length(password_enc)>0`,
 			func(l *sql.Rows) (id int64, contexte string, boite []byte, attendu *string, err error) {
-				err = l.Scan(&id, &boite)
-				return id, vault.SMTPContext(), boite, nil, err
+				var hote, securite, login string
+				var port int
+				if err = l.Scan(&id, &hote, &port, &securite, &login, &boite); err != nil {
+					return id, "", nil, nil, err
+				}
+				if _, e := v.Open(vault.SMTPContextAncien(), boite); e == nil { // sauvegarde d'avant la v0.14.0
+					return id, vault.SMTPContextAncien(), boite, nil, nil
+				}
+				return id, vault.SMTPContext(hote, port, securite, login), boite, nil, nil
 			}),
 		relire("plage des équipements", `SELECT id,reseaux,sceau FROM plage_equipements WHERE length(sceau)>0`,
 			func(l *sql.Rows) (id int64, contexte string, boite []byte, attendu *string, err error) {

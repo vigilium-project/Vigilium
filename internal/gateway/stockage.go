@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,7 +68,7 @@ func (g *Gateway) relever(ctx context.Context) (*releveStockage, error) {
 	l := &releveStockage{quand: time.Now(), sessions: []int64{}}
 	presents := make(map[string]bool, len(entrees))
 	for _, e := range entrees {
-		if e.IsDir() {
+		if e.IsDir() || strings.HasPrefix(e.Name(), fichierReperes) {
 			continue
 		}
 		if info, err := e.Info(); err == nil {

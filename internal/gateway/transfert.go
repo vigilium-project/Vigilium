@@ -350,6 +350,8 @@ func (g *Gateway) connecterDistant(v *vivante) (distant, net.Conn, error) {
 		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
 			return nil, nil, err
 		}
+	} else if err := g.reseauxSansCompte(v.ctx, &p); err != nil {
+		return nil, nil, err
 	}
 	if p.kind == chemin.SSH {
 		return g.connecterSFTP(v, &p, dossier)

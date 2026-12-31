@@ -77,6 +77,11 @@ type Gateway struct {
 
 	resoudre func(ctx context.Context, reseau, nom string) ([]netip.Addr, error) // résolution DNS, remplacée en test ; nil = celle du système
 
+	codeMu     sync.Mutex   // une pose de code e-mail à la fois (voir codeEnvoyer)
+	repMu      sync.RWMutex // protège rep (voir reperes.go)
+	rep        reperes
+	repFichier string
+
 	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
@@ -212,16 +217,22 @@ func (g *Gateway) fail(w http.ResponseWriter, err error) {
 // ---- TOTP : le secret ne quitte la passerelle qu'une fois, à l'inscription.
 
 func (g *Gateway) totpBegin(w http.ResponseWriter, r *http.Request) {
-	var in struct{ User int64 }
+	var in struct {
+		User int64
+		Code string
+	}
 	if !body(w, r, &in) {
 		return
 	}
 	// Anti-escalade exigée CÔTÉ PASSERELLE (invariant) : l'inscription d'un TOTP n'est ouverte qu'à un
 	// compte dont les facteurs incluent le TOTP ('totp' ou 'both'). Un compte en e-mail seul ne peut pas
 	// s'ajouter un TOTP de lui-même : l'administrateur seul décide des facteurs d'un compte.
-	var name string
-	if err := g.DB.QueryRowContext(r.Context(), `SELECT name FROM users WHERE id=? AND totp_ok=0 AND disabled=0 AND mfa_kind IN('totp','both')`, in.User).Scan(&name); err != nil {
+	var name, kind string
+	if err := g.DB.QueryRowContext(r.Context(), `SELECT name,mfa_kind FROM users WHERE id=? AND totp_ok=0 AND disabled=0 AND mfa_kind IN('totp','both')`, in.User).Scan(&name, &kind); err != nil {
 		reply(w, 409, map[string]string{"error": "TOTP déjà configuré ou non prévu pour ce compte"})
+		return
+	}
+	if kind == "both" && !g.codeAvantTOTP(w, r, in.User, in.Code) {
 		return
 	}
 	k, err := totp.Generate(totp.GenerateOpts{Issuer: "Bastion", AccountName: name, SecretSize: 20})
@@ -402,7 +413,8 @@ type plan struct {
 	machineAccount    int64
 	max               time.Duration
 	web               jetonWeb // console web seulement
-	sansCompte        bool     // networks vient de la plage des équipements, pas d'un compte
+	sansCompte        bool     // aucun compte cible
+	plage             *string  // plage des équipements, opposée en plus des réseaux du compte ; nil : non opposée
 }
 
 // compteCible donne l'id du compte à utiliser pour cette session : celui relié à la cible
@@ -468,6 +480,8 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
 			return p, err
 		}
+	} else if p.kind == "vnc" {
+		return p, g.reseauxSansCompte(ctx, p)
 	}
 	return p, nil
 }
@@ -521,9 +535,9 @@ func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bo
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if !g.allowedEx(ip, p, enforceNet) {
-			if e, ok := err.(refusCible); ok && e.raison == RaisonInterdite && g.allowedEx(ip, p, false) {
-				if e.raison = RaisonHorsCompte; p.sansCompte {
-					e.raison = RaisonHorsPlage
+			if e, ok := err.(refusCible); ok && e.raison == RaisonInterdite && g.allowedEx(ip, &plan{}, false) {
+				if e.raison = RaisonHorsCompte; p.sansCompte || p.plage != nil && !InNetworks(*p.plage, ip) {
+					e.raison, e.Msg = RaisonHorsPlage, "adresse interdite : hors de la plage des équipements réglée dans les Paramètres"
 				}
 				err = e
 			}
@@ -550,6 +564,9 @@ func (g *Gateway) allowedEx(ip netip.Addr, p *plan, enforceNet bool) bool {
 			return false
 		}
 	} else if !ip.IsGlobalUnicast() {
+		return false
+	}
+	if p.plage != nil && !InNetworks(*p.plage, ip) {
 		return false
 	}
 	if !enforceNet {
@@ -684,10 +701,15 @@ func (g *Gateway) PurgerEnregistrements(ctx context.Context) {
 
 // effacerEnregistrement retire le fichier puis sa mention. Les deux vont ensemble : un relevé fait entre
 // les deux annoncerait un enregistrement manquant.
-func (g *Gateway) effacerEnregistrement(ctx context.Context, id int64, fichier string) error {
+func (g *Gateway) effacerEnregistrement(ctx context.Context, id int64, fichier string, seuil time.Time) error {
 	g.recMu.Lock()
 	defer g.recMu.Unlock()
-	if err := os.Remove(filepath.Join(g.RecDir, filepath.Base(fichier))); err != nil && !os.IsNotExist(err) {
+	chemin := filepath.Join(g.RecDir, filepath.Base(fichier))
+	// La date de fin vient de la base, que le portail écrit aussi : le fichier doit être vieux lui-même.
+	if i, err := os.Lstat(chemin); err == nil && i.ModTime().After(seuil) {
+		return errors.New("le fichier est plus récent que la durée de conservation : gardé")
+	}
+	if err := os.Remove(chemin); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	_, err := g.DB.ExecContext(ctx, `UPDATE vnc_sessions SET recording='' WHERE id=?`, id)
@@ -698,9 +720,9 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	if g.KeepDays <= 0 {
 		return
 	}
-	seuil := time.Now().AddDate(0, 0, -g.KeepDays).Unix()
+	seuil := time.Now().AddDate(0, 0, -g.KeepDays)
 	rows, err := g.DB.QueryContext(ctx, `SELECT id, recording FROM vnc_sessions
-		WHERE ended IS NOT NULL AND ended < ? AND hold = 0 AND recording <> ''`, seuil)
+		WHERE ended IS NOT NULL AND ended < ? AND hold = 0 AND recording <> ''`, seuil.Unix())
 	if err != nil {
 		slog.Error("purge des enregistrements", "err", err)
 		return
@@ -718,7 +740,7 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	}
 	rows.Close()
 	for _, v := range liste {
-		if err := g.effacerEnregistrement(ctx, v.id, v.file); err != nil {
+		if err := g.effacerEnregistrement(ctx, v.id, v.file, seuil); err != nil {
 			slog.Error("purge d'un enregistrement", "session", v.id, "err", err)
 			continue
 		}
@@ -788,7 +810,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 				return refused(rfb.Refused{Msg: "espace disque insuffisant pour l'enregistrement"})
 			}
 		}
-		f, err := os.OpenFile(filepath.Join(g.RecDir, recFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := g.creerEnregistrement(ctx, recFile)
 		if err != nil {
 			g.end(ctx, id, "enregistrement impossible")
 			return refused(err)
@@ -1123,7 +1145,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 				return refused(rfb.Refused{Msg: "espace disque insuffisant pour l'enregistrement"})
 			}
 		}
-		f, err := os.OpenFile(filepath.Join(g.RecDir, recFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := g.creerEnregistrement(ctx, recFile)
 		if err != nil {
 			g.end(ctx, id, "enregistrement impossible")
 			return refused(err)

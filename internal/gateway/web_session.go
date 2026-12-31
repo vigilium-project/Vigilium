@@ -76,6 +76,9 @@ FROM web_tokens t LEFT JOIN vnc_sessions s ON s.id=t.session_id LEFT JOIN machin
 	if p.sess, err = auth.Lookup(ctx, g.DB, a.session); err != nil {
 		return p, err
 	}
+	if p.sess != nil {
+		a.personne = p.sess.UserID
+	}
 	now := time.Now()
 	switch {
 	case fermee:

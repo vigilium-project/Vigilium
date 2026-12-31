@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/vigilium-project/vigilium/internal/access"
@@ -86,7 +87,7 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Machine                 int64
 		Host, Nets, Motif, Code string
-		Facteur                 string
+		Facteur, Secret         string
 	}
 	if !body(w, r, &in) {
 		return
@@ -128,6 +129,24 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	nets, err := netsPour(host, in.Nets)
 	if err != nil {
 		reply(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Hors des réseaux actuels, le mot de passe enregistré ne suit pas : la personne le ressaisit. Un portail
+	// compromis, qui relaierait un vrai code, ne peut donc pas faire envoyer le secret à une autre machine.
+	// Il n'est pas comparé à l'ancien : la réponse dirait s'il est bon.
+	var actuels string
+	var secret bool
+	if err := g.DB.QueryRowContext(ctx, `SELECT networks,secret_enc IS NOT NULL FROM accounts WHERE id=?`, acc).Scan(&actuels, &secret); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if secret && in.Secret == "" && !reseauxInclus(nets, actuels) {
+		reply(w, 400, map[string]string{"error": "la nouvelle adresse est hors des réseaux actuels du compte : ressaisissez le mot de passe de la cible"})
+		return
+	}
+	if len(in.Secret) > 63 {
+		reply(w, 400, map[string]string{"error": "mot de passe trop long : 63 octets au plus"})
 		return
 	}
 
@@ -174,9 +193,12 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 			g.fail(w, err)
 			return
 		}
+		etatSecret = "re-scellé pour les nouveaux réseaux"
+		if in.Secret != "" {
+			plain, etatSecret = []byte(in.Secret), "mot de passe ressaisi"
+		}
 		newBox = g.Vault.Seal(vault.AccountContext(acc, user, nets), plain)
 		clear(plain)
-		etatSecret = "re-scellé pour les nouveaux réseaux"
 	}
 
 	detail := fmt.Sprintf("%s : %s vers %s, réseaux %s, %s ; empreinte SSH conservée ; motif : %s", name, oldHost, host, nets, etatSecret, in.Motif)
@@ -198,6 +220,20 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	}
 	audit.Log(ctx, g.DB, s.Name, clientIP(r), "cible.adresse_changee", detail)
 	reply(w, 200, map[string]any{"host": host, "nets": nets})
+}
+
+// reseauxInclus dit si chaque réseau de la première liste tient dans un réseau de la seconde.
+func reseauxInclus(nouveaux, actuels string) bool {
+	for _, s := range strings.Fields(strings.ReplaceAll(nouveaux, ",", " ")) {
+		n, err := netip.ParsePrefix(s)
+		if err != nil || !slices.ContainsFunc(strings.Fields(strings.ReplaceAll(actuels, ",", " ")), func(t string) bool {
+			a, err := netip.ParsePrefix(t)
+			return err == nil && a.Bits() <= n.Bits() && a.Contains(n.Addr())
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // rehomeRefus signale une modification refusée par la base (concurrence), sans erreur interne.

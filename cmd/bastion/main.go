@@ -197,6 +197,9 @@ func runGateway(ctx context.Context) error {
 			slog.Warn("BASTION_RESEAUX contient une plage /0 : anti-SSRF web sans compte quasi illimité, à éviter", "plage", s)
 		}
 	}
+	if err := g.PreparerReperes(ctx); err != nil {
+		return err
+	}
 	// Transfert de fichiers (modèle courtier) : plafond par défaut de 100 Mio (voir capFichier). 0 coupe
 	// le transfert ; le droit FileSend/FileRecv reste requis par autorisation.
 	g.FichierDir = env("BASTION_FT_DIR", filepath.Join(dataDir(), "transfert"))
@@ -246,6 +249,7 @@ func runGateway(ctx context.Context) error {
 	go sdnotify.Watchdog(ctx)
 	go g.SurveillerDisque(ctx)
 	go g.SurveillerWeb(ctx)
+	go g.SurveillerJournal(ctx)
 	go g.PurgerEnregistrements(ctx)
 	slog.Info("passerelle prête", "socket", sock, "version", version, "commit", commit)
 	sdnotify.Ready()

@@ -70,12 +70,15 @@ func TestRestaurationAvecCleHorsLigne(t *testing.T) {
 		t.Fatal(err)
 	}
 	avant.exec(`UPDATE ssh_host_keys SET valide_par='alex',valide_le=7,sceau=?`, avant.g.sceller(vault.CleSSHContext(1, hote, "alex", 7)))
-	avant.exec(`UPDATE smtp SET password_enc=?`, avant.g.Vault.Seal(vault.SMTPContext(), []byte("mdp-smtp")))
+	avant.exec(`UPDATE smtp SET password_enc=?`, avant.g.Vault.Seal(vault.SMTPContext("", 587, "starttls", ""), []byte("mdp-smtp")))
 	avant.exec(`UPDATE plage_equipements SET reseaux='127.0.0.0/8',sceau=?`, avant.g.Vault.Seal(vault.PlageContext(), []byte("127.0.0.0/8")))
 	if err := db.Backup(ctx, avant.chemin(), sauvegarde); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.CopyFS(filepath.Join(horsLigne, "recordings"), os.DirFS(avant.g.RecDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(horsLigne, "recordings"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	avant.srv.Close()
