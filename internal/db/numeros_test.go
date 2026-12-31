@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Migrations 22 et 23, sur une base v0.13 : le numéro du prochain équipement suit le plus grand déjà donné, et
+// Migrations 22 à 24, sur une base v0.13 : le numéro du prochain équipement suit le plus grand déjà donné, et
 // aucun équipement ne reçoit l'exception « anciens algorithmes SSH ».
 func TestMigrationNumerosEtEchange(t *testing.T) {
 	base, err := os.ReadFile("testdata/base-v22.sql")
@@ -40,5 +40,11 @@ func TestMigrationNumerosEtEchange(t *testing.T) {
 	}
 	if l := colonne(t, d, `SELECT name FROM machines WHERE ssh_anciens<>0 OR echange<>''`); len(l) != 0 {
 		t.Errorf("exception ou échange posé d'office : %q", l)
+	}
+	if l := colonne(t, d, `SELECT name FROM accounts WHERE coffre_fiche<>0 OR coffre_sceau IS NOT NULL UNION ALL SELECT 'coffre' FROM coffre WHERE actif<>0 OR url<>''`); len(l) != 0 {
+		t.Errorf("coffre TeamPass réglé d'office : %q", l)
+	}
+	if l := colonne(t, d, `SELECT CAST(count(*) AS TEXT) FROM coffre`); l[0] != "1" {
+		t.Errorf("réglages du coffre : %q ligne(s)", l)
 	}
 }

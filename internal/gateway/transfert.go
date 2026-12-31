@@ -23,7 +23,6 @@ import (
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/chemin"
 	"github.com/vigilium-project/vigilium/internal/rfb"
-	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
 // ---- Transferts de fichiers (VNC et SSH)
@@ -347,7 +346,7 @@ func (g *Gateway) connecterDistant(v *vivante) (distant, net.Conn, error) {
 			Scan(&p.user, &p.networks, &box); err != nil {
 			return nil, nil, rfb.Refused{Msg: "aucun compte cible pour cette cible"}
 		}
-		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
+		if p.secret, err = g.secretCompte(v.ctx, acc, p.user, p.networks, box, p.sess.Name, v.ip); err != nil {
 			return nil, nil, err
 		}
 	} else if err := g.reseauxSansCompte(v.ctx, &p); err != nil {

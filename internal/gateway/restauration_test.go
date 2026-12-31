@@ -72,6 +72,9 @@ func TestRestaurationAvecCleHorsLigne(t *testing.T) {
 	avant.exec(`UPDATE ssh_host_keys SET valide_par='alex',valide_le=7,sceau=?`, avant.g.sceller(vault.CleSSHContext(1, hote, "alex", 7)))
 	avant.exec(`UPDATE smtp SET password_enc=?`, avant.g.Vault.Seal(vault.SMTPContext("", 587, "starttls", ""), []byte("mdp-smtp")))
 	avant.exec(`UPDATE plage_equipements SET reseaux='127.0.0.0/8',sceau=?`, avant.g.Vault.Seal(vault.PlageContext(), []byte("127.0.0.0/8")))
+	avant.exec(`UPDATE coffre SET url='https://t',login='b',secret_enc=?`, avant.g.Vault.Seal(vault.CoffreContext("https://t", "", "", "b"), []byte("{}")))
+	avant.exec(`INSERT INTO accounts(id,name,username,networks,coffre_fiche,coffre_sceau) VALUES(2,'relié','svc','192.0.2.0/24',12,?)`,
+		avant.g.sceller(vault.LienCoffreContext(2, "svc", "192.0.2.0/24", 12)))
 	if err := db.Backup(ctx, avant.chemin(), sauvegarde); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +145,7 @@ func TestRestaurationAvecCleHorsLigne(t *testing.T) {
 	if _, err := ControlerCoffre(ctx, d, autre); err == nil || !strings.Contains(err.Error(), "pas la bonne clé") {
 		t.Errorf("autre clé : %v", err)
 	}
-	apres.exec(`UPDATE accounts SET networks='0.0.0.0/0'`)
+	apres.exec(`UPDATE accounts SET networks='0.0.0.0/0' WHERE id=1`)
 	if _, err := ControlerCoffre(ctx, d, v); err == nil || !strings.Contains(err.Error(), "1 secret(s) illisible(s)") {
 		t.Errorf("fiche modifiée : %v", err)
 	}

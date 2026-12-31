@@ -662,7 +662,7 @@ func (c *req) target(extra map[string]any) error {
 		return err
 	}
 	// Identifiants reliés à la cible (compte en coulisse), pour les afficher et les corriger ici.
-	cred, err := c.one(`SELECT coalesce(ac.username,'') AS username, (ac.secret_enc IS NOT NULL) AS ready, (ac.secret_pending_enc IS NOT NULL) AS pending, (mc.account_id IS NOT NULL) AS linked FROM machines mc LEFT JOIN accounts ac ON ac.id=mc.account_id WHERE mc.id=?`, c.id())
+	cred, err := c.one(`SELECT coalesce(ac.username,'') AS username, (ac.secret_enc IS NOT NULL) AS ready, coalesce(ac.coffre_fiche,0) AS fiche, (SELECT actif FROM coffre WHERE id=1) AS coffre, (ac.secret_pending_enc IS NOT NULL) AS pending, (mc.account_id IS NOT NULL) AS linked FROM machines mc LEFT JOIN accounts ac ON ac.id=mc.account_id WHERE mc.id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -680,6 +680,66 @@ func (c *req) target(extra map[string]any) error {
 	}
 	sous := map[string]string{"vnc": "Équipement VNC", "ssh": "Équipement SSH", "web": "Équipement web"}[m["kind"].(string)]
 	return c.render("target", "targets", m["name"].(string), sous, d)
+}
+
+// creerCompteCible crée le compte d'un équipement qui n'en a pas et le relie, sans mot de passe.
+func (c *req) creerCompteCible(t map[string]any, user string) (id int64, err error) {
+	nets, err := reseauDepuisHote(t["host"].(string), c.f("acc_nets"))
+	if err != nil {
+		return 0, err
+	}
+	name := t["name"].(string)
+	return id, c.change("compte.cree", fmt.Sprintf("%s, réseaux %s", name, nets), func(tx *sql.Tx) error {
+		res, e := tx.ExecContext(c.ctx(), `INSERT INTO accounts(name,username,networks) VALUES(?,?,?)`, name, user, nets)
+		if e == nil {
+			id, e = res.LastInsertId()
+		}
+		if e == nil {
+			_, e = tx.ExecContext(c.ctx(), `UPDATE machines SET account_id=? WHERE id=?`, id, c.id())
+		}
+		return e
+	})
+}
+
+// coffreLier relie l'équipement à une fiche de TeamPass, ou retire le lien (numéro 0). La passerelle décide :
+// administrateur complet, facteur frais, fiche lue et identifiant comparé.
+func (c *req) coffreLier() error {
+	if c.perms[access.Full] < access.Edit {
+		return bad("Relier un équipement à TeamPass est réservé à un administrateur complet.")
+	}
+	t, err := c.one(`SELECT m.name,m.host,m.kind,m.auth,coalesce(m.account_id,0) AS account_id,coalesce(a.username,'') AS username FROM machines m LEFT JOIN accounts a ON a.id=m.account_id WHERE m.id=?`, c.id())
+	if err != nil {
+		return err
+	}
+	fiche := c.num("fiche")
+	if c.f("sens") == "retirer" {
+		fiche = 0
+	} else if fiche < 1 {
+		return bad("Indiquez le numéro de la fiche TeamPass.")
+	}
+	if t["kind"] == "web" {
+		return bad("Une cible web n'utilise pas d'identifiants.")
+	}
+	if t["username"] == "" && (t["kind"] == "ssh" || t["auth"] == "mslogon") {
+		return bad("Enregistrez d'abord l'identifiant de l'équipement : il est comparé à celui de la fiche.")
+	}
+	aid := t["account_id"].(int64)
+	if aid == 0 {
+		if aid, err = c.creerCompteCible(t, ""); err != nil {
+			return err
+		}
+	}
+	code, out, err := c.call("/coffre/lier", map[string]any{"Account": aid, "Fiche": fiche, "Code": c.f("code"), "Facteur": c.f("facteur")})
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		return bad("Lien avec TeamPass refusé : " + raison(out, "code refusé") + ".")
+	}
+	if fiche == 0 {
+		return c.done("Lien avec TeamPass retiré : saisissez le mot de passe de l'équipement.", c.r.URL.Path)
+	}
+	return c.done(fmt.Sprintf("Mot de passe tenu par la fiche TeamPass n° %d, lu à chaque connexion.", fiche), c.r.URL.Path)
 }
 
 func (p *Portal) targetPost(c *req) error {
@@ -779,6 +839,9 @@ func (p *Portal) targetPost(c *req) error {
 		}
 		return c.done("Empreinte retirée.", c.r.URL.Path)
 	}
+	if c.f("do") == "coffre" {
+		return c.coffreLier()
+	}
 	if c.f("do") == "creds" {
 		// Identifiants saisis directement sur la fiche de la cible (SSH/VNC). Si la cible n'a pas
 		// encore de compte relié, on en crée un et on le relie ; sinon on met à jour l'identifiant
@@ -807,21 +870,7 @@ func (p *Portal) targetPost(c *req) error {
 			return bad("Renseignez l'identifiant et/ou le mot de passe à enregistrer.")
 		}
 		if aid == 0 {
-			nets, err := reseauDepuisHote(t["host"].(string), c.f("acc_nets"))
-			if err != nil {
-				return err
-			}
-			name := t["name"].(string)
-			if err := c.change("compte.cree", fmt.Sprintf("%s, réseaux %s", name, nets), func(tx *sql.Tx) error {
-				res, e := tx.ExecContext(c.ctx(), `INSERT INTO accounts(name,username,networks) VALUES(?,?,?)`, name, user, nets)
-				if e == nil {
-					aid, e = res.LastInsertId()
-				}
-				if e == nil {
-					_, e = tx.ExecContext(c.ctx(), `UPDATE machines SET account_id=? WHERE id=?`, aid, c.id())
-				}
-				return e
-			}); err != nil {
+			if aid, err = c.creerCompteCible(t, user); err != nil {
 				return err
 			}
 		} else {
@@ -835,7 +884,7 @@ func (p *Portal) targetPost(c *req) error {
 				// rotation est en attente, dont le secret deviendrait illisible. La condition est dans
 				// l'écriture elle-même : une rotation peut démarrer à tout instant côté passerelle.
 				ecrire = func(tx *sql.Tx) error {
-					r, err := tx.ExecContext(c.ctx(), `UPDATE accounts SET username=?,secret_enc=NULL WHERE id=? AND secret_pending_enc IS NULL`, user, aid)
+					r, err := tx.ExecContext(c.ctx(), `UPDATE accounts SET username=?,secret_enc=NULL,coffre_fiche=0,coffre_sceau=NULL WHERE id=? AND secret_pending_enc IS NULL`, user, aid)
 					if err != nil {
 						return err
 					}

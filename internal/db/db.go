@@ -55,7 +55,12 @@ CREATE TABLE mgroup_members(
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE, PRIMARY KEY(group_id,machine_id)) STRICT;
 CREATE TABLE accounts(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, username TEXT NOT NULL DEFAULT '',
-  networks TEXT NOT NULL, secret_enc BLOB, secret_pending_enc BLOB) STRICT;
+  networks TEXT NOT NULL, secret_enc BLOB, secret_pending_enc BLOB,
+  coffre_fiche INTEGER NOT NULL DEFAULT 0, coffre_sceau BLOB) STRICT;
+CREATE TABLE coffre(id INTEGER PRIMARY KEY CHECK(id=1), actif INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '',
+  empreinte TEXT NOT NULL DEFAULT '', reseaux TEXT NOT NULL DEFAULT '', login TEXT NOT NULL DEFAULT '',
+  secret_enc BLOB, maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO coffre(id) VALUES(1);
 CREATE TABLE timeframes(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, hours TEXT NOT NULL) STRICT;
 CREATE TABLE grants(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, enabled INTEGER NOT NULL DEFAULT 1,
@@ -227,7 +232,7 @@ CREATE TABLE alertes_vues(
 -- dernier numéro donné, par sorte de fiche : un numéro d'équipement ne sert jamais deux fois.
 CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
 INSERT INTO numeros VALUES('machine',0);
-PRAGMA user_version=24;
+PRAGMA user_version=25;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -262,7 +267,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 24
+const latestVersion = 25
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -427,6 +432,13 @@ CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','a
 	23: `ALTER TABLE machines ADD COLUMN ssh_anciens INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE machines ADD COLUMN echange TEXT NOT NULL DEFAULT '';
 ALTER TABLE machines ADD COLUMN echange_le INTEGER NOT NULL DEFAULT 0;`,
+	// Coffre TeamPass : une table pour ses réglages (désactivé), et le lien éventuel d'un compte avec une fiche.
+	24: `CREATE TABLE coffre(id INTEGER PRIMARY KEY CHECK(id=1), actif INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '',
+  empreinte TEXT NOT NULL DEFAULT '', reseaux TEXT NOT NULL DEFAULT '', login TEXT NOT NULL DEFAULT '',
+  secret_enc BLOB, maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO coffre(id) VALUES(1);
+ALTER TABLE accounts ADD COLUMN coffre_fiche INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN coffre_sceau BLOB;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

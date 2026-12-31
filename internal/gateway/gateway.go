@@ -83,6 +83,9 @@ type Gateway struct {
 	rep        reperes
 	repFichier string
 
+	coffreMu    sync.Mutex // protège coffrePause (voir coffre.go)
+	coffrePause time.Time  // TeamPass a refusé le compte du bastion : aucun essai avant cette heure
+
 	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
@@ -153,6 +156,11 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /smtp/tester", g.smtpTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
+	m.HandleFunc("POST /coffre", g.coffreLire)
+	m.HandleFunc("POST /coffre/inspecter", g.coffreInspecter)
+	m.HandleFunc("POST /coffre/save", g.coffreSave)
+	m.HandleFunc("POST /coffre/tester", g.coffreTester)
+	m.HandleFunc("POST /coffre/lier", g.coffreLier)
 	m.HandleFunc("POST /cible/cle-ssh", g.cleSSHLire)
 	m.HandleFunc("POST /cible/cle-ssh/valider", g.cleSSHValider)
 	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
@@ -479,7 +487,7 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		if err != nil {
 			return p, errors.New("aucun compte cible pour cette cible")
 		}
-		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
+		if p.secret, err = g.secretCompte(ctx, acc, p.user, p.networks, box, s.Name, clientIP(r)); err != nil {
 			return p, err
 		}
 	} else if p.kind == "vnc" {
@@ -1076,7 +1084,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 	if strings.TrimSpace(p.user) == "" {
 		return refused(rfb.Refused{Msg: "le compte cible n'a pas d'identifiant (nom d'utilisateur), requis pour SSH"})
 	}
-	secret, err := g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box)
+	secret, err := g.secretCompte(ctx, acc, p.user, p.networks, box, name, ip)
 	if err != nil {
 		return refused(err)
 	}

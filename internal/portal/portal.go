@@ -244,6 +244,8 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
 	on("GET /parametres", access.Full, access.View, p.parametresPage)
 	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
+	on("POST /parametres/coffre", access.Full, access.View, p.coffrePost)
+	on("POST /parametres/coffre/tester", access.Full, access.View, p.coffreTester)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {

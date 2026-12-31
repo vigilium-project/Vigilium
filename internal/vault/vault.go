@@ -83,6 +83,16 @@ func SMTPContextAncien() string { return "smtp|mot-de-passe" }
 // ReperesContext est celui du fichier des repères de la passerelle.
 func ReperesContext() string { return "reperes|passerelle" }
 
+// CoffreContext lie le mot de passe et la clé d'API du bastion dans TeamPass à la destination choisie.
+func CoffreContext(url, empreinte, reseaux, login string) string {
+	return PreuveContext("coffre", url, empreinte, reseaux, login)
+}
+
+// LienCoffreContext lie un compte cible à une fiche de TeamPass, pour cet identifiant et ces réseaux seulement.
+func LienCoffreContext(compte int64, login, reseaux string, fiche int64) string {
+	return PreuveContext("coffre-lien", compte, login, reseaux, fiche)
+}
+
 // PlageContext lie la plage des équipements à un contexte fixe : aucun autre secret du coffre ne peut
 // en tenir lieu, et elle ne peut tenir lieu d'aucun autre.
 func PlageContext() string { return "plage|equipements" }

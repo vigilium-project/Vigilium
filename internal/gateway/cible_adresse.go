@@ -160,9 +160,15 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 
 	var accName, user, networks string
 	var curBox, pendBox []byte
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc FROM accounts WHERE id=?`, acc).
-		Scan(&accName, &user, &networks, &curBox, &pendBox); err != nil {
+	var fiche int64
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc,coffre_fiche FROM accounts WHERE id=?`, acc).
+		Scan(&accName, &user, &networks, &curBox, &pendBox, &fiche); err != nil {
 		reply(w, 400, map[string]string{"error": "compte relié introuvable"})
+		return
+	}
+	if fiche != 0 {
+		// Le lien vaut pour les réseaux actuels : le refaire est la ressaisie du secret.
+		reply(w, 409, map[string]string{"error": "mot de passe tenu par TeamPass : retirez le lien avec la fiche, changez l'adresse, puis reliez de nouveau"})
 		return
 	}
 	if pendBox != nil {
@@ -257,7 +263,7 @@ func (g *Gateway) changerAdresse(ctx context.Context, machine int64, oldHost, ho
 	if n, _ := res.RowsAffected(); n != 1 {
 		return rehomeRefus("changement concurrent : réessayez")
 	}
-	res, err = tx.ExecContext(ctx, `UPDATE accounts SET networks=?, secret_enc=? WHERE id=? AND networks=? AND secret_pending_enc IS NULL`,
+	res, err = tx.ExecContext(ctx, `UPDATE accounts SET networks=?, secret_enc=? WHERE id=? AND networks=? AND secret_pending_enc IS NULL AND coffre_fiche=0`,
 		nets, newBox, acc, networks)
 	if err != nil {
 		return err

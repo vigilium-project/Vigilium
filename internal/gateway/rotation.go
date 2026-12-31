@@ -121,8 +121,13 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 
 	var accName, username, networks string
 	var curBox, pendBox []byte
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc FROM accounts WHERE id=?`, acc).Scan(&accName, &username, &networks, &curBox, &pendBox); err != nil {
+	var fiche int64
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc,coffre_fiche FROM accounts WHERE id=?`, acc).Scan(&accName, &username, &networks, &curBox, &pendBox, &fiche); err != nil {
 		reply(w, 400, map[string]string{"error": "aucun compte cible pour cette cible"})
+		return
+	}
+	if fiche != 0 {
+		reply(w, 409, map[string]string{"error": "mot de passe tenu par TeamPass : il se change dans TeamPass, le bastion n'y écrit jamais"})
 		return
 	}
 	if strings.TrimSpace(username) == "" {
@@ -269,9 +274,10 @@ func (g *Gateway) compteVerrou(id int64) *sync.Mutex {
 }
 
 // promouvoir fait de secret le secret courant du compte et vide l'attente. Le scellement dépend de
-// l'identifiant et des réseaux : s'ils ont changé entre-temps, rien n'est écrit.
+// l'identifiant et des réseaux : s'ils ont changé entre-temps, rien n'est écrit. Un mot de passe tenu par le
+// bastion remplace le lien avec une fiche TeamPass.
 func (g *Gateway) promouvoir(ctx context.Context, acc int64, user, nets string, secret []byte) error {
-	return g.ecrireCompte(ctx, `UPDATE accounts SET secret_enc=?, secret_pending_enc=NULL WHERE id=? AND username=? AND networks=?`,
+	return g.ecrireCompte(ctx, `UPDATE accounts SET secret_enc=?, secret_pending_enc=NULL, coffre_fiche=0, coffre_sceau=NULL WHERE id=? AND username=? AND networks=?`,
 		g.Vault.Seal(vault.AccountContext(acc, user, nets), secret), acc, user, nets)
 }
 

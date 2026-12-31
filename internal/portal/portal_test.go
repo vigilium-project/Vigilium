@@ -333,7 +333,7 @@ func TestPagesAndReaders(t *testing.T) {
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'mslogon',0)`)
-	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
+	s.exec(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'<script>x</script>',1,1,1)`)
 	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(1,'<script>x</script>','<script>x</script>','<script>x','<script>x','192.0.2.1',0,'<script>x',?,'ssh')`, time.Now().Unix())
 	for _, route := range s.p.guarded {
@@ -1357,7 +1357,7 @@ func TestConsoleOuverture(t *testing.T) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO machine_web(machine_id,port,enabled) VALUES(1,443,1)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
+	s.exec(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	// Cible Web : la console est servie parce que le TYPE de la cible est « web », pas par un bit.
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,account_id,timeframe_id,features,max_min) VALUES(1,'web',1,1,1,1,0,90)`)
 

@@ -126,7 +126,7 @@ func gwWebAutz(t *testing.T) (*Gateway, string, func(hashSess string, grant int6
 		`INSERT INTO mgroups(id,name) VALUES(1,'m')`,
 		`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'console','127.0.0.1',443,'none',0,'web','https')`,
 		`INSERT INTO mgroup_members VALUES(1,1)`,
-		`INSERT INTO accounts VALUES(1,'compte','admin','127.0.0.1/32',NULL,NULL)`,
+		`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'compte','admin','127.0.0.1/32',NULL,NULL)`,
 		// grant 1 : droit WebHTTPS (512) + compte. grant 2 : sans WebHTTPS (VNC seul).
 		`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features,account_id) VALUES(1,'web',1,1,1,512,1)`,
 		`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features,account_id) VALUES(2,'vnc',1,1,1,1,1)`,
@@ -485,7 +485,7 @@ func TestWebEmpreinte(t *testing.T) {
 	if _, err := g.DB.Exec(`INSERT INTO machine_web(machine_id,port,enabled) VALUES(1,?,0)`, port); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.DB.Exec(`INSERT INTO accounts VALUES(1,'compte','admin','127.0.0.1/32',NULL,NULL)`); err != nil {
+	if _, err := g.DB.Exec(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'compte','admin','127.0.0.1/32',NULL,NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{

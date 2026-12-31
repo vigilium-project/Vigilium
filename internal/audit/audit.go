@@ -40,6 +40,16 @@ func clip(s string, n int) string {
 
 // Log ajoute une ligne. Une erreur doit faire échouer l'action sensible qui l'appelle.
 func Log(ctx context.Context, d *sql.DB, actor, ip, event, detail string) error {
+	err := inscrire(ctx, d, actor, ip, event, detail)
+	if err != nil {
+		// Beaucoup d'appelants signalent un refus ou une fin de session et n'ont rien à annuler si l'écriture
+		// échoue. La ligne part alors au moins dans le journal du système, au lieu de disparaître.
+		slog.Error("ligne non inscrite au journal d'audit", "event", event, "actor", clip(actor, 100), "ip", ip, "detail", clip(detail, 500), "err", err)
+	}
+	return err
+}
+
+func inscrire(ctx context.Context, d *sql.DB, actor, ip, event, detail string) error {
 	// Un client qui coupe la connexion ne doit pas empêcher l'écriture du journal.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 	defer cancel()

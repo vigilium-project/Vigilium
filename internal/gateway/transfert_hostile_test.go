@@ -15,7 +15,6 @@ import (
 // hostile est un serveur SFTP en mémoire, réglé pour mal se conduire.
 type hostile struct {
 	sftp.Handlers
-	infini  bool // le dossier « infini » ne finit jamais
 	negatif bool // le fichier « negatif » annonce une taille négative
 	refuse  func(r *sftp.Request) bool
 }
