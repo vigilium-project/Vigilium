@@ -99,8 +99,8 @@ fieldset{border:0;padding:0}
 .gate img.qr{display:block;margin:14px auto;width:200px;height:200px;image-rendering:pixelated}
 .gate .flash{margin:14px 0 0}
 .filter{display:flex;gap:10px;margin-bottom:16px;max-width:560px}
-.vnc{display:flex;flex-direction:column;height:100vh;background:#0d1f26}
-.bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:10px;padding:9px 14px;flex-wrap:wrap}
+.vnc{display:flex;flex-direction:column;height:100vh;background:#0d1f26;position:relative;overflow:hidden}
+.bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:8px;padding:5px 10px;flex-wrap:wrap}
 .bar b{font-weight:600;font-size:16px}
 .bar .sp{margin-left:auto}
 .bar select{width:auto;padding:4px 8px;font-size:13px}
@@ -110,7 +110,11 @@ fieldset{border:0;padding:0}
 .bar .grow{flex:1 1 0}
 #screen{flex:1;min-height:0;overflow:auto}
 #start{margin:auto;width:460px;max-width:calc(100% - 32px)}
-#clip{position:absolute;right:14px;top:58px;width:340px;z-index:5;box-shadow:0 10px 30px #0006}
+/* Panneaux de session (chat, fichiers, presse-papiers) : par-dessus l'écran, hors du flux, pour que
+   l'écran garde toute la hauteur. */
+.vnc .ov{position:absolute;top:46px;right:10px;width:340px;max-width:calc(100% - 20px);max-height:calc(100% - 56px);overflow:auto;margin:0;z-index:5;box-shadow:0 10px 30px #0006}
+.ovtete{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ovtete h2{margin:0;font-size:15px}
 [hidden]{display:none!important}
 @media(max-width:820px){.app{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:18px 16px 40px}header{flex-wrap:wrap}}
 

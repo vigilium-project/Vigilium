@@ -184,6 +184,8 @@ await v.screenshot({ path: `${SHOTS}/vnc.png` });
 // Netteté : chaque point reçu est comparé à l'écran réel du poste.
 // Le pointeur est posé dans un coin de l'écran distant, quelle que soit l'échelle : laissé au
 // milieu, il figurerait dans l'image de référence et fausserait la comparaison.
+// L'affichage par défaut ajuste l'écran à la fenêtre : la correspondance point à point se mesure en pixels réels.
+await v.selectOption('#size', 'real'); await sleep(400);
 const cadre = await v.locator('#screen canvas').boundingBox();
 const bas = Math.min(cadre.y + cadre.height, await v.evaluate(() => innerHeight));
 await v.mouse.move(cadre.x + 5, bas - 5);

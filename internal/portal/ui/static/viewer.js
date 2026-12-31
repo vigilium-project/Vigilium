@@ -10,6 +10,7 @@ function finish(text) {
   $('tools').hidden = true;
   if ($('clip')) $('clip').hidden = true;
   if ($('files')) $('files').hidden = true;
+  if ($('chat')) $('chat').hidden = true;
   start.hidden = false;
   start.querySelector('button').disabled = false;
   $('msg').textContent = text;
@@ -56,7 +57,7 @@ function open(path) {
   rfb.addEventListener('connect', () => {
     shown = true;
     $('tools').hidden = false;
-    status.textContent = cfg.replay ? 'Lecture en cours' : 'Connecté';
+    status.textContent = cfg.replay ? 'Lecture en cours' : (rfb.viewOnly ? 'Connecté, lecture seule' : 'Connecté');
     rfb.focus();
   });
   rfb.addEventListener('clipboard', e => { if ($('cliptext')) $('cliptext').value = e.detail.text; });
@@ -92,7 +93,23 @@ window.addEventListener('resize', applySize);
 $('cad')?.addEventListener('click', () => rfb?.sendCtrlAltDel());
 $('full').addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 $('end').addEventListener('click', () => { byUser = true; rfb?.disconnect(); });
-$('clipbtn')?.addEventListener('click', () => { $('clip').hidden = !$('clip').hidden; });
+// Un seul panneau en superposition à la fois pour l'écran ; chaque bouton d'ouverture indique son état.
+function basculer(panneau, bouton) {
+  const ouvrir = $(panneau).hidden;
+  for (const id of ['clip', 'chat', 'files']) if ($(id) && id !== panneau) $(id).hidden = true;
+  for (const b of ['clipbtn', 'chatbtn', 'filesbtn']) $(b)?.setAttribute('aria-expanded', 'false');
+  $(panneau).hidden = !ouvrir;
+  $(bouton)?.setAttribute('aria-expanded', String(ouvrir));
+  if (ouvrir) $(panneau).querySelector('textarea, input, button')?.focus();
+}
+document.querySelectorAll('[data-ferme]').forEach(b => b.addEventListener('click', () => {
+  const id = b.dataset.ferme;
+  $(id).hidden = true;
+  const bouton = { clip: 'clipbtn', chat: 'chatbtn', files: 'filesbtn' }[id];
+  $(bouton)?.setAttribute('aria-expanded', 'false');
+  $(bouton)?.focus();
+}));
+$('clipbtn')?.addEventListener('click', () => basculer('clip', 'clipbtn'));
 $('clipsend')?.addEventListener('click', () => rfb?.clipboardPasteFrom($('cliptext').value));
 // Fonctions UltraVNC. Les contrôles ne sont dans la page que si le droit est
 // accordé ; la passerelle rejette de toute façon un message non autorisé.
@@ -127,12 +144,8 @@ function chatSend() {
   $('chattext').value = '';
 }
 $('chatbtn')?.addEventListener('click', () => {
-  const panel = $('chat');
-  panel.hidden = !panel.hidden;
-  if (!panel.hidden) {
-    if (!chatOpened) { chatOpened = true; rfb?.sendTextChatOpen(); }
-    $('chattext').focus();
-  }
+  basculer('chat', 'chatbtn');
+  if (!$('chat').hidden && !chatOpened) { chatOpened = true; rfb?.sendTextChatOpen(); }
 });
 $('chatsend')?.addEventListener('click', chatSend);
 $('chattext')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); chatSend(); } });
@@ -161,7 +174,7 @@ async function ticketTransfert() {
   return j.ticket;
 }
 
-$('filesbtn')?.addEventListener('click', () => { $('files').hidden = !$('files').hidden; });
+$('filesbtn')?.addEventListener('click', () => basculer('files', 'filesbtn'));
 
 $('upsend')?.addEventListener('click', async () => {
   const f = $('upfile').files[0];
