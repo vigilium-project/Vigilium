@@ -176,12 +176,8 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Compte partagé : changer ses réseaux toucherait les autres cibles qui s'en servent. Refus, comme la rotation.
-	var autres int
-	if err := g.DB.QueryRowContext(ctx, `SELECT
-  (SELECT count(*) FROM machines WHERE account_id=? AND id<>?)
-+ (SELECT count(*) FROM grants g JOIN mgroup_members mm ON mm.group_id=g.mgroup_id
-     JOIN machines m ON m.id=mm.machine_id
-     WHERE g.account_id=? AND m.account_id IS NULL AND m.id<>?)`, acc, in.Machine, acc, in.Machine).Scan(&autres); err != nil {
+	autres, err := g.autresCibles(ctx, acc, in.Machine)
+	if err != nil {
 		g.fail(w, err)
 		return
 	}

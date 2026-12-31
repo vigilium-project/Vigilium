@@ -210,10 +210,14 @@ il n'écrit rien dans TeamPass.
 | Empreinte | *Lire le certificat*, puis comparer avec celle du serveur TeamPass. À refaire à chaque renouvellement du certificat |
 | Compte, mot de passe, clé d'API | Ceux créés plus haut. Chiffrés, jamais réaffichés. Changer l'adresse, le réseau, l'empreinte ou le compte oblige à les ressaisir |
 
-*Lancer l'essai* interroge vraiment TeamPass. Relier ensuite chaque équipement :
+Changer l'**adresse** rend nuls les liens déjà faits : dans un autre TeamPass, le même numéro de fiche désigne un autre mot de passe.
+La page dit combien d'équipements sont à relier de nouveau ; leur accès est refusé d'ici là. Un essai de restauration les signale aussi.
+
+*Lancer l'essai* interroge vraiment TeamPass ; *Lire la fiche* montre le nom et l'identifiant d'une fiche, avec un nouveau code. Relier ensuite chaque équipement :
 [mots de passe tenus par TeamPass](docs/administration/maintenance.md#mots-de-passe-tenus-par-teampass).
 
-Si TeamPass refuse le compte, le bastion attend une minute avant tout nouvel essai, pour ne pas le faire verrouiller.
+Le bastion interroge TeamPass une demande à la fois. S'il refuse le compte, le bastion attend une minute avant tout nouvel essai,
+pour ne pas le faire verrouiller.
 
 ## Rôles et permissions
 

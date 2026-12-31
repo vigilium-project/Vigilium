@@ -58,18 +58,17 @@ func TestCibleCoffre(t *testing.T) {
 		t.Error("formulaire montré sans droit complet")
 	}
 	s.do(simple, "POST", "/targets/1", "do=coffre&fiche=12&code=123456")
-	s.do(admin, "POST", "/targets/1", "do=coffre&fiche=12&code=123456") // SSH sans identifiant enregistré
 	s.do(admin, "POST", "/targets/2", "do=coffre&fiche=0&code=123456")
 	if len(*recus) != 0 {
 		t.Fatalf("demande relayée à tort : %v", *recus)
 	}
-	s.do(admin, "POST", "/targets/2", "do=coffre&fiche=12&code=123456") // VNC à mot de passe seul : compte créé
-	if len(*recus) != 1 || !strings.Contains((*recus)[0], `/coffre/lier`) || !strings.Contains((*recus)[0], `"Fiche":12`) {
+	s.do(admin, "POST", "/targets/2", "do=coffre&fiche=12&code=123456&acc_nets=192.0.2.0/24")
+	if len(*recus) != 1 || !strings.Contains((*recus)[0], `/coffre/lier`) || !strings.Contains((*recus)[0], `"Fiche":12`) || !strings.Contains((*recus)[0], `"Machine":2`) || !strings.Contains((*recus)[0], `"Nets":"192.0.2.0/24"`) {
 		t.Fatalf("lien : %v", *recus)
 	}
-	var n int
-	if s.d.QueryRow(`SELECT count(*) FROM machines m JOIN accounts a ON a.id=m.account_id WHERE m.id=2 AND a.networks='192.0.2.10/32'`).Scan(&n); n != 1 {
-		t.Error("compte non créé pour l'équipement")
+	var n int // la passerelle seule crée le compte
+	if s.d.QueryRow(`SELECT count(*) FROM machines WHERE id=2 AND account_id IS NOT NULL`).Scan(&n); n != 0 {
+		t.Error("compte créé par le portail")
 	}
 	s.exec(`INSERT INTO accounts(id,name,username,networks,coffre_fiche,coffre_sceau) VALUES(50,'srv','svc','192.0.2.9/32',12,x'00')`)
 	s.exec(`UPDATE machines SET account_id=50 WHERE id=1`)

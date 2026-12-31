@@ -77,19 +77,20 @@ func ControlerCoffre(ctx context.Context, d *sql.DB, v *vault.Vault) ([]SecretsR
 				err = l.Scan(&id, &reseaux, &boite)
 				return id, vault.PlageContext(), boite, &reseaux, err
 			}),
-		relire("compte du bastion dans TeamPass", `SELECT id,url,empreinte,reseaux,login,secret_enc FROM coffre WHERE length(secret_enc)>0`,
+		relire("compte du bastion dans TeamPass", `SELECT id,actif,url,empreinte,reseaux,login,secret_enc FROM coffre WHERE length(secret_enc)>0`,
 			func(l *sql.Rows) (id int64, contexte string, boite []byte, attendu *string, err error) {
 				var url, empreinte, reseaux, login string
-				err = l.Scan(&id, &url, &empreinte, &reseaux, &login, &boite)
-				return id, vault.CoffreContext(url, empreinte, reseaux, login), boite, nil, err
+				var actif bool
+				err = l.Scan(&id, &actif, &url, &empreinte, &reseaux, &login, &boite)
+				return id, vault.CoffreContext(actif, url, empreinte, reseaux, login), boite, nil, err
 			}),
-		relire("liens avec des fiches TeamPass", `SELECT id,username,networks,coffre_fiche,coffre_sceau FROM accounts WHERE coffre_fiche<>0 ORDER BY id`,
+		relire("liens avec des fiches TeamPass", `SELECT id,(SELECT url FROM coffre WHERE id=1),username,networks,coffre_fiche,coffre_sceau FROM accounts WHERE coffre_fiche<>0 ORDER BY id`,
 			func(l *sql.Rows) (id int64, contexte string, boite []byte, attendu *string, err error) {
-				var login, reseaux string
+				var url, login, reseaux string
 				var fiche int64
-				err = l.Scan(&id, &login, &reseaux, &fiche, &boite)
+				err = l.Scan(&id, &url, &login, &reseaux, &fiche, &boite)
 				valeur := preuveValeur
-				return id, vault.LienCoffreContext(id, login, reseaux, fiche), boite, &valeur, err
+				return id, vault.LienCoffreContext(url, id, login, reseaux, fiche), boite, &valeur, err
 			}),
 		relire("validations de clés SSH", `SELECT machine_id,key,valide_par,valide_le,sceau FROM ssh_host_keys WHERE length(sceau)>0 ORDER BY machine_id`,
 			func(l *sql.Rows) (id int64, contexte string, boite []byte, attendu *string, err error) {

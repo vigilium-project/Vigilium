@@ -106,6 +106,8 @@ func (p *Portal) coffrePost(c *req) error {
 	}
 	if code != http.StatusOK {
 		c.say("Réglages de TeamPass non enregistrés : "+raison(out, "refusés")+".", true)
+	} else if n, _ := out["liens"].(float64); n > 0 {
+		c.say(fmt.Sprintf("Réglages de TeamPass enregistrés. L'adresse a changé : %d équipement(s) à relier de nouveau à leur fiche, leur accès est refusé d'ici là.", int(n)), true)
 	} else {
 		c.say("Réglages de TeamPass enregistrés. Lancez l'essai pour les vérifier.", false)
 	}
@@ -115,7 +117,7 @@ func (p *Portal) coffrePost(c *req) error {
 
 // coffreTester lance un essai réel et dit ce qui a été obtenu. Un mot de passe lu n'est jamais rendu.
 func (p *Portal) coffreTester(c *req) error {
-	code, out, err := c.call("/coffre/tester", map[string]any{"Fiche": c.num("fiche")})
+	code, out, err := c.call("/coffre/tester", map[string]any{"Fiche": c.num("fiche"), "Code": c.f("code"), "Facteur": c.f("facteur")})
 	if err != nil {
 		return err
 	}

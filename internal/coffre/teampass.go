@@ -179,9 +179,12 @@ func (c *Client) Lire(ctx context.Context, fiche int64) (Fiche, error) {
 	return f, nil
 }
 
-// MemeLogin dit si l'identifiant d'une fiche est celui du compte. « DOMAINE\nom » et « nom » se valent ; un
-// côté vide ne dit rien et est accepté.
+// MemeLogin dit si l'identifiant d'une fiche est celui du compte. « DOMAINE\nom » et « nom » se valent, mais
+// pas « A\nom » et « B\nom » ; un côté vide ne dit rien et est accepté.
 func MemeLogin(fiche, compte string) bool {
+	if strings.Contains(fiche, `\`) && strings.Contains(compte, `\`) {
+		return strings.EqualFold(strings.TrimSpace(fiche), strings.TrimSpace(compte))
+	}
 	court := func(s string) string { return strings.TrimSpace(s[strings.LastIndexByte(s, '\\')+1:]) }
 	a, b := court(fiche), court(compte)
 	return a == "" || b == "" || strings.EqualFold(a, b)

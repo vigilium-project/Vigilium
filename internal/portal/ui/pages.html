@@ -111,9 +111,12 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <label class="t" for="tk">Clé d'API</label><input id="tk" type="password" name="cle" maxlength="500" autocomplete="new-password"><small class="note">{{if $t.regle}}Enregistrés. Laissez les deux champs vides pour les conserver ; changer l'adresse, le réseau, le certificat ou le compte oblige à les ressaisir.{{else}}Chiffrés par la passerelle, jamais réaffichés.{{end}}</small>
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn">Enregistrer</button></div></form>
-{{if $t.regle}}<form class="panel" method="post" action="/parametres/coffre/tester"><h2 class="titre">{{icone "check"}}Essayer TeamPass</h2><p class="note">Ouvre TeamPass avec les réglages enregistrés. Avec un numéro de fiche, la lit aussi et montre son nom et son identifiant, jamais son mot de passe.</p>
-<label class="t" for="tf">Numéro de fiche (facultatif)</label><input id="tf" type="number" name="fiche" min="1">
-<div class="actions"><button class="btn s">Lancer l'essai</button></div></form>{{end}}</div>
+{{if $t.regle}}<form class="panel" method="post" action="/parametres/coffre/tester"><h2 class="titre">{{icone "check"}}Essayer TeamPass</h2><p class="note">Ouvre TeamPass avec les réglages enregistrés, sans lire de fiche.</p>
+<div class="actions"><button class="btn s">Lancer l'essai</button></div></form>
+<form class="panel" method="post" action="/parametres/coffre/tester" id="fiche"><h2 class="titre">{{icone "key-round"}}Lire une fiche</h2><p class="note">Montre le nom et l'identifiant de la fiche, jamais son mot de passe.</p>
+<label class="t" for="tf">Numéro de la fiche</label><input id="tf" type="number" name="fiche" min="1" required>
+{{template "frais" .D.Frais}}
+<div class="actions"><button class="btn s">Lire la fiche</button></div></form>{{end}}</div>
 {{template "end"}}{{end}}
 
 {{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><form class="panel" method="post" action="{{.Action}}"><img class="brandmark" src="/static/logo.svg" alt=""><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>
@@ -480,6 +483,7 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{if and .P.full (or .D.Cred.coffre .D.Cred.fiche) (ne $m.kind "web") (not (and (eq $m.kind "vnc") (eq $m.auth "none")))}}<form class="panel" method="post" id="teampass"><h2 class="titre">{{icone "key-round"}}Mot de passe tenu par TeamPass</h2><input type="hidden" name="do" value="coffre">
 {{if .D.Cred.fiche}}<p>Relié à la fiche n° <b>{{.D.Cred.fiche}}</b>.</p>{{if not .D.Cred.coffre}}<p class="flash bad">TeamPass est désactivé dans les Paramètres : l'accès à cet équipement est refusé.</p>{{end}}{{end}}
 <label class="t" for="cf">Numéro de la fiche</label><input id="cf" type="number" name="fiche" min="1" value="{{if .D.Cred.fiche}}{{.D.Cred.fiche}}{{end}}"><small class="note">La fiche est lue avant d'être reliée ; son identifiant doit être celui de l'équipement. Le mot de passe enregistré dans le bastion est alors effacé.</small>
+{{if not .D.Cred.linked}}<label class="t" for="cn">Réseau autorisé (hôte en nom DNS)</label><input id="cn" type="text" name="acc_nets" maxlength="200" placeholder="10.0.10.0/24" autocomplete="off">{{end}}
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn">Relier à cette fiche</button>{{if .D.Cred.fiche}} <button class="btn d" name="sens" value="retirer">Retirer le lien</button>{{end}}</div></form>{{end}}
 {{if and (eq $m.kind "ssh") .D.Rotation (not .D.Cred.fiche) (ge .P.accounts 2)}}<div class="panel"><h2 class="titre">{{icone "refresh-cw"}}Rotation du mot de passe</h2>

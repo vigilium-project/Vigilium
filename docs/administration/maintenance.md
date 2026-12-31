@@ -185,7 +185,8 @@ connexion. Le changer dans TeamPass suffit. [Réglages](../../CONFIGURATION.md#c
 2. *Mot de passe tenu par TeamPass* : donner le numéro de la fiche et un nouveau code. Il faut être administrateur complet.
 3. Ouvrir une session d'essai.
 
-L'identifiant de la fiche, s'il est rempli, doit être celui de l'équipement. Le mot de passe local est effacé. Pour revenir en arrière,
+L'identifiant de la fiche, s'il est rempli, doit être celui de l'équipement. Un compte partagé par plusieurs équipements est refusé :
+les autres recevraient aussi ce mot de passe. Le mot de passe local est effacé. Pour revenir en arrière,
 le saisir de nouveau sur la fiche de l'équipement.
 
 > [!IMPORTANT]

@@ -701,15 +701,11 @@ func (c *req) creerCompteCible(t map[string]any, user string) (id int64, err err
 	})
 }
 
-// coffreLier relie l'équipement à une fiche de TeamPass, ou retire le lien (numéro 0). La passerelle décide :
-// administrateur complet, facteur frais, fiche lue et identifiant comparé.
+// coffreLier relie l'équipement à une fiche de TeamPass, ou retire le lien (numéro 0). La passerelle décide et
+// écrit tout : administrateur complet, facteur frais, fiche lue, identifiant comparé, compte créé au besoin.
 func (c *req) coffreLier() error {
 	if c.perms[access.Full] < access.Edit {
 		return bad("Relier un équipement à TeamPass est réservé à un administrateur complet.")
-	}
-	t, err := c.one(`SELECT m.name,m.host,m.kind,m.auth,coalesce(m.account_id,0) AS account_id,coalesce(a.username,'') AS username FROM machines m LEFT JOIN accounts a ON a.id=m.account_id WHERE m.id=?`, c.id())
-	if err != nil {
-		return err
 	}
 	fiche := c.num("fiche")
 	if c.f("sens") == "retirer" {
@@ -717,19 +713,7 @@ func (c *req) coffreLier() error {
 	} else if fiche < 1 {
 		return bad("Indiquez le numéro de la fiche TeamPass.")
 	}
-	if t["kind"] == "web" {
-		return bad("Une cible web n'utilise pas d'identifiants.")
-	}
-	if t["username"] == "" && (t["kind"] == "ssh" || t["auth"] == "mslogon") {
-		return bad("Enregistrez d'abord l'identifiant de l'équipement : il est comparé à celui de la fiche.")
-	}
-	aid := t["account_id"].(int64)
-	if aid == 0 {
-		if aid, err = c.creerCompteCible(t, ""); err != nil {
-			return err
-		}
-	}
-	code, out, err := c.call("/coffre/lier", map[string]any{"Account": aid, "Fiche": fiche, "Code": c.f("code"), "Facteur": c.f("facteur")})
+	code, out, err := c.call("/coffre/lier", map[string]any{"Machine": c.id(), "Fiche": fiche, "Nets": c.f("acc_nets"), "Code": c.f("code"), "Facteur": c.f("facteur")})
 	if err != nil {
 		return err
 	}

@@ -72,9 +72,9 @@ func TestRestaurationAvecCleHorsLigne(t *testing.T) {
 	avant.exec(`UPDATE ssh_host_keys SET valide_par='alex',valide_le=7,sceau=?`, avant.g.sceller(vault.CleSSHContext(1, hote, "alex", 7)))
 	avant.exec(`UPDATE smtp SET password_enc=?`, avant.g.Vault.Seal(vault.SMTPContext("", 587, "starttls", ""), []byte("mdp-smtp")))
 	avant.exec(`UPDATE plage_equipements SET reseaux='127.0.0.0/8',sceau=?`, avant.g.Vault.Seal(vault.PlageContext(), []byte("127.0.0.0/8")))
-	avant.exec(`UPDATE coffre SET url='https://t',login='b',secret_enc=?`, avant.g.Vault.Seal(vault.CoffreContext("https://t", "", "", "b"), []byte("{}")))
+	avant.exec(`UPDATE coffre SET url='https://t',login='b',secret_enc=?`, avant.g.Vault.Seal(vault.CoffreContext(false, "https://t", "", "", "b"), []byte("{}")))
 	avant.exec(`INSERT INTO accounts(id,name,username,networks,coffre_fiche,coffre_sceau) VALUES(2,'relié','svc','192.0.2.0/24',12,?)`,
-		avant.g.sceller(vault.LienCoffreContext(2, "svc", "192.0.2.0/24", 12)))
+		avant.g.sceller(vault.LienCoffreContext("https://t", 2, "svc", "192.0.2.0/24", 12)))
 	if err := db.Backup(ctx, avant.chemin(), sauvegarde); err != nil {
 		t.Fatal(err)
 	}

@@ -394,7 +394,7 @@ ok('TeamPass : certificat lu sans rien envoyer', /^([0-9A-F]{2}:){31}[0-9A-F]{2}
 await chef.fill('#coffre [name=motdepasse]', 'mdp-teampass'); await chef.fill('#coffre [name=cle]', 'cle-teampass');
 await chef.fill('#coffre [name=code]', await code('chef')); await chef.locator('#coffre button', { hasText: 'Enregistrer' }).click();
 ok('TeamPass : réglages enregistrés', /enregistrés/.test(await flash(chef)), await flash(chef));
-await chef.fill('#tf', '12'); await chef.locator('button', { hasText: 'Lancer l\'essai' }).click();
+await chef.fill('#tf', '12'); await chef.fill('#fiche [name=code]', await code('chef')); await chef.locator('button', { hasText: 'Lire la fiche' }).click();
 ok('TeamPass : essai réel, mot de passe jamais affiché', /SRV-TEST-01/.test(await flash(chef)) && !(await chef.content()).includes(mdpCible), await flash(chef));
 await chef.screenshot({ path: `${SHOTS}/parametres-teampass.png`, fullPage: true });
 await go(chef, '/targets'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('a').click();

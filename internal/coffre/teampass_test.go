@@ -128,7 +128,7 @@ func TestMemeLogin(t *testing.T) {
 	for _, k := range []struct {
 		a, b string
 		ok   bool
-	}{{"admin", "Admin", true}, {`DOM\svc`, "svc", true}, {"", "svc", true}, {"svc", "", true}, {"root", "svc", false}} {
+	}{{"admin", "Admin", true}, {`DOM\svc`, "svc", true}, {"", "svc", true}, {"svc", "", true}, {"root", "svc", false}, {`A\svc`, `a\SVC`, true}, {`A\svc`, `B\svc`, false}} {
 		if MemeLogin(k.a, k.b) != k.ok {
 			t.Errorf("%q et %q", k.a, k.b)
 		}

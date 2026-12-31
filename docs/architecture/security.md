@@ -64,7 +64,7 @@ pull request.
    relecture SSH, car xterm.js crée ses styles à l'exécution. `script-src` reste strict partout.
 
 **Mot de passe tenu par TeamPass.** La passerelle le lit à chaque connexion et ne garde rien. Coffre injoignable, certificat
-changé, fiche absente ou lien modifié dans la base : l'accès est refusé. Régler TeamPass et relier une fiche demandent un
+ou adresse changés, fiche absente, lien modifié dans la base : l'accès est refusé. Activer ou non TeamPass est scellé aussi. Régler TeamPass et relier une fiche demandent un
 administrateur complet et un facteur frais : relier fait partir un mot de passe vers un équipement.
 
 **Transferts de fichiers.** Ils appliquent les règles ci-dessus, et les leurs :

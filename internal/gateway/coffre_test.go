@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func (e *env) coffreEssai(f *fauxTeamPass) (envoyer func(chemin string, corps ma
 			e.t.Fatal(err)
 		}
 		m := map[string]any{"Code": code, "Facteur": ""}
-		if chemin == "/coffre" || chemin == "/coffre/tester" || chemin == "/coffre/inspecter" {
+		if chemin == "/coffre" || chemin == "/coffre/inspecter" {
 			m = map[string]any{}
 		}
 		for k, v := range corps {
@@ -149,6 +150,9 @@ func TestCoffreReglages(t *testing.T) {
 	if c, out := envoyer("/coffre/tester", nil); c != 200 || out["version"] != "3.2.5.3" || !strings.Contains(fmt.Sprint(out["echange"]), "TLS 1.3") {
 		t.Errorf("essai : %d %v", c, out)
 	}
+	if c, _ := envoyer("/coffre/tester", map[string]any{"Fiche": 12, "Code": "000000"}); c != 401 {
+		t.Errorf("fiche lue sans facteur frais : %d", c)
+	}
 	c, out = envoyer("/coffre/tester", map[string]any{"Fiche": 12})
 	if b, _ := json.Marshal(out); c != 200 || out["login"] != "svc" || strings.Contains(string(b), "motdepasse") {
 		t.Errorf("essai d'une fiche : %d %s", c, b)
@@ -163,6 +167,21 @@ func TestCoffreReglages(t *testing.T) {
 	}
 	if c, out := envoyer("/coffre/save", vides); c != 200 {
 		t.Errorf("secrets conservés : %d %v", c, out)
+	}
+	// Désactivé puis réactivé par une personne : les secrets restent. Réactivé dans la base : rien ne part.
+	if c, out := envoyer("/coffre/save", avec(vides, "Actif", false)); c != 200 {
+		t.Errorf("désactivation : %d %v", c, out)
+	}
+	e.exec(`UPDATE coffre SET actif=1 WHERE id=1`)
+	if c, out := envoyer("/coffre/tester", nil); c != 422 || !strings.Contains(fmt.Sprint(out["error"]), "modifiés hors du bastion") {
+		t.Errorf("réactivé dans la base : %d %v", c, out)
+	}
+	if c, out := envoyer("/coffre/save", vides); c != 400 || !strings.Contains(fmt.Sprint(out["error"]), "modifiés hors du bastion") {
+		t.Errorf("réglages modifiés gardés : %d %v", c, out)
+	}
+	e.exec(`UPDATE coffre SET actif=0 WHERE id=1`)
+	if c, out := envoyer("/coffre/save", vides); c != 200 {
+		t.Errorf("réactivation : %d %v", c, out)
 	}
 	// Une adresse écrite dans la base hors du bastion : rien ne part.
 	avant := f.entree.Load()
@@ -182,7 +201,7 @@ func TestCoffreCompteRelie(t *testing.T) {
 	port := sshEchoServeur(t, "svc", "motdepasse")
 	e.cibleSSH(port, "svc", "ancien-mdp-local", "127.0.0.0/8", access.SSHShell|access.Input)
 	e.exec(`UPDATE machines SET account_id=1 WHERE id=1`)
-	if c, _ := e.postJSON("/coffre/lier", `{"Account":1,"Fiche":12}`); c != 403 {
+	if c, _ := e.postJSON("/coffre/lier", `{"Machine":1,"Fiche":12}`); c != 403 {
 		t.Fatalf("lien sans administrateur complet : %d", c)
 	}
 	envoyer, ok := e.coffreEssai(f)
@@ -193,16 +212,16 @@ func TestCoffreCompteRelie(t *testing.T) {
 		corps map[string]any
 		code  int
 	}{
-		"autre identifiant": {map[string]any{"Account": 1, "Fiche": 13}, 409},
-		"fiche absente":     {map[string]any{"Account": 1, "Fiche": 99}, 422},
-		"compte inconnu":    {map[string]any{"Account": 9, "Fiche": 12}, 404},
-		"mauvais code":      {map[string]any{"Account": 1, "Fiche": 12, "Code": "000000"}, 401},
+		"autre identifiant": {map[string]any{"Machine": 1, "Fiche": 13}, 409},
+		"fiche absente":     {map[string]any{"Machine": 1, "Fiche": 99}, 422},
+		"inconnu":           {map[string]any{"Machine": 9, "Fiche": 12}, 404},
+		"mauvais code":      {map[string]any{"Machine": 1, "Fiche": 12, "Code": "000000"}, 401},
 	} {
 		if c, out := envoyer("/coffre/lier", k.corps); c != k.code {
 			t.Errorf("%s : %d %v", nom, c, out)
 		}
 	}
-	if c, out := envoyer("/coffre/lier", map[string]any{"Account": 1, "Fiche": 12}); c != 200 {
+	if c, out := envoyer("/coffre/lier", map[string]any{"Machine": 1, "Fiche": 12}); c != 200 {
 		t.Fatal(c, out)
 	}
 	var reste int
@@ -272,6 +291,29 @@ func TestCoffreCompteRelie(t *testing.T) {
 	e.exec(`UPDATE coffre SET actif=1`)
 	ouvre()
 
+	// Compte partagé : l'autre équipement recevrait le mot de passe de cette fiche.
+	e.exec(`INSERT INTO machines(id,name,host,port,auth,kind,account_id) VALUES(7,'srv-b','192.0.2.7',22,'none','ssh',1)`)
+	if c, out := envoyer("/coffre/lier", map[string]any{"Machine": 7, "Fiche": 12}); c != 409 || !strings.Contains(fmt.Sprint(out["error"]), "partagé") {
+		t.Errorf("compte partagé : %d %v", c, out)
+	}
+	e.exec(`DELETE FROM machines WHERE id=7`)
+
+	// Autre TeamPass : le même numéro y désigne un autre mot de passe, le lien est à refaire.
+	autre := teamPass(t)
+	autre.mdp.Store("celui-d-un-autre")
+	_, p2, _ := strings.Cut(strings.TrimPrefix(autre.URL, "https://"), ":")
+	if c, out := envoyer("/coffre/save", avec(ok, "URL", "https://coffre.exemple:"+p2)); c != 200 || out["liens"] != 1.0 {
+		t.Errorf("autre TeamPass : %d %v", c, out)
+	}
+	e.refusedSSH(e.ticket(1, nil), "à refaire")
+	if autre.entree.Load() != 0 {
+		t.Error("l'autre TeamPass a été interrogé")
+	}
+	if c, out := envoyer("/coffre/save", ok); c != 200 {
+		t.Fatal(c, out)
+	}
+	ouvre()
+
 	// TeamPass en panne : accès refusé, cause au journal.
 	f.CloseClientConnections()
 	f.Close()
@@ -295,12 +337,13 @@ func TestCoffreCompteRelie(t *testing.T) {
 func TestCoffreRefusEtCertificat(t *testing.T) {
 	e, f := setup(t), teamPass(t)
 	e.exec(`INSERT INTO accounts(id,name,username,networks) VALUES(1,'c','svc','127.0.0.0/8')`)
+	e.exec(`UPDATE machines SET kind='ssh',auth='none',account_id=1 WHERE id=1`)
 	envoyer, ok := e.coffreEssai(f)
 	if c, out := envoyer("/coffre/save", avec(ok, "MotDePasse", "faux")); c != 200 {
 		t.Fatal(c, out)
 	}
 	for range 3 {
-		if c, out := envoyer("/coffre/lier", map[string]any{"Account": 1, "Fiche": 12}); c != 422 || !strings.Contains(fmt.Sprint(out["error"]), "refuse le compte") {
+		if c, out := envoyer("/coffre/lier", map[string]any{"Machine": 1, "Fiche": 12}); c != 422 || !strings.Contains(fmt.Sprint(out["error"]), "refuse le compte") {
 			t.Fatalf("%d %v", c, out)
 		}
 	}
@@ -311,7 +354,7 @@ func TestCoffreRefusEtCertificat(t *testing.T) {
 	if c, out := envoyer("/coffre/save", ok); c != 200 {
 		t.Fatal(c, out)
 	}
-	if c, out := envoyer("/coffre/lier", map[string]any{"Account": 1, "Fiche": 12}); c != 200 {
+	if c, out := envoyer("/coffre/lier", map[string]any{"Machine": 1, "Fiche": 12}); c != 200 {
 		t.Fatal(c, out)
 	}
 	avant := f.entree.Load()
@@ -327,5 +370,104 @@ func TestCoffreRefusEtCertificat(t *testing.T) {
 	}
 	if c, out := envoyer("/coffre/tester", nil); c != 422 || !strings.Contains(fmt.Sprint(out["error"]), "hors des réseaux") || f.entree.Load() != avant {
 		t.Errorf("hors réseau : %d %v", c, out)
+	}
+}
+
+// Un équipement sans compte : un lien refusé ne laisse rien derrière lui, un lien accepté crée le compte.
+func TestCoffreEquipementSansCompte(t *testing.T) {
+	e, f := setup(t), teamPass(t)
+	envoyer, ok := e.coffreEssai(f)
+	if c, out := envoyer("/coffre/save", ok); c != 200 {
+		t.Fatal(c, out)
+	}
+	e.exec(`INSERT INTO machines(id,name,host,port,auth,kind) VALUES(11,'c-poste','poste.exemple',5900,'vnc','vnc'),(12,'c-web','192.0.2.8',443,'none','web'),(13,'c-ouvert','192.0.2.9',5900,'none','vnc'),(14,'c-srv','192.0.2.10',22,'none','ssh')`)
+	for nom, k := range map[string]struct {
+		corps map[string]any
+		code  int
+	}{
+		"mauvais code":      {map[string]any{"Machine": 11, "Fiche": 12, "Nets": "192.0.2.0/24", "Code": "000000"}, 401},
+		"nom sans réseau":   {map[string]any{"Machine": 11, "Fiche": 12}, 400},
+		"fiche absente":     {map[string]any{"Machine": 11, "Fiche": 99, "Nets": "192.0.2.0/24"}, 422},
+		"rien à retirer":    {map[string]any{"Machine": 11, "Fiche": 0}, 400},
+		"console web":       {map[string]any{"Machine": 12, "Fiche": 12}, 400},
+		"VNC sans secret":   {map[string]any{"Machine": 13, "Fiche": 12}, 400},
+		"SSH sans compte":   {map[string]any{"Machine": 14, "Fiche": 12}, 400},
+		"numéro impossible": {map[string]any{"Machine": 11, "Fiche": -1}, 400},
+	} {
+		if c, out := envoyer("/coffre/lier", k.corps); c != k.code {
+			t.Errorf("%s : %d %v", nom, c, out)
+		}
+	}
+	compte := func(q string) (n int) {
+		t.Helper()
+		if err := e.d.QueryRow(q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := compte(`SELECT (SELECT count(*) FROM accounts)+(SELECT count(*) FROM machines WHERE account_id IS NOT NULL)`); n != 0 {
+		t.Fatal("un refus a laissé un compte")
+	}
+	if c, out := envoyer("/coffre/lier", map[string]any{"Machine": 11, "Fiche": 12, "Nets": "192.0.2.0/24"}); c != 200 {
+		t.Fatal(c, out)
+	}
+	if n := compte(`SELECT count(*) FROM machines m JOIN accounts a ON a.id=m.account_id WHERE m.id=11 AND a.networks='192.0.2.0/24' AND a.coffre_fiche=12`); n != 1 {
+		t.Error("compte non créé avec le lien")
+	}
+	if _, err := ControlerCoffre(t.Context(), e.d, e.g.Vault); err != nil {
+		t.Errorf("lien illisible : %v", err)
+	}
+}
+
+// Beaucoup de lectures en même temps avec un compte refusé : un seul échec chez TeamPass, et une personne ne
+// remplit pas la file des autres.
+func TestCoffreLecturesSimultanees(t *testing.T) {
+	e, f := setup(t), teamPass(t)
+	envoyer, ok := e.coffreEssai(f)
+	if c, out := envoyer("/coffre/save", avec(ok, "MotDePasse", "faux")); c != 200 {
+		t.Fatal(c, out)
+	}
+	c, err := e.g.lireCoffre(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Go(func() {
+			if _, err := e.g.lireFiche(t.Context(), c, 12, fmt.Sprint("personne", i%6)); err == nil {
+				t.Error("lecture acceptée")
+			}
+		})
+	}
+	wg.Wait()
+	if n := f.entree.Load(); n != 1 {
+		t.Errorf("%d échecs envoyés à TeamPass au lieu d'un", n)
+	}
+
+	rendre, err := e.g.tourCoffre(t.Context(), "autre")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, fin := context.WithCancel(t.Context())
+	for range lecturesParPersonne {
+		wg.Go(func() { e.g.tourCoffre(ctx, "bob") })
+	}
+	for {
+		e.g.coffreMu.Lock()
+		n := e.g.coffreLectures["bob"]
+		e.g.coffreMu.Unlock()
+		if n == lecturesParPersonne {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := e.g.tourCoffre(t.Context(), "bob"); err == nil || !strings.Contains(err.Error(), "trop de lectures") {
+		t.Errorf("file sans limite : %v", err)
+	}
+	fin()
+	wg.Wait()
+	rendre()
+	if len(e.g.coffreLectures) != 0 || len(e.g.coffreTour) != 0 {
+		t.Errorf("file non vidée : %v", e.g.coffreLectures)
 	}
 }

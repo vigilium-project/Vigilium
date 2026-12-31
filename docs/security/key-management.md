@@ -12,7 +12,7 @@ défaut. Ne jamais écrire, dans un ticket ou une documentation, où sont gardé
 | Codes e-mail (2e facteur) | Base | Hachés, liés à l'utilisateur et à l'usage (connexion ou action sensible), à usage unique et expirants |
 | Mot de passe SMTP | Base | Scellé avec le serveur, le port et l'identifiant (`vault.SMTPContext`), ouvert par la seule passerelle, jamais réaffiché |
 | Compte et clé d'API du bastion dans TeamPass | Base | Scellés avec l'adresse, le certificat, le réseau et le compte de TeamPass (`vault.CoffreContext`) |
-| Mots de passe tenus par TeamPass | TeamPass | Lus à chaque connexion par la passerelle, jamais enregistrés. Le numéro de la fiche est scellé avec la cible |
+| Mots de passe tenus par TeamPass | TeamPass | Lus à chaque connexion par la passerelle, jamais enregistrés. Le numéro de la fiche est scellé avec la cible et l'adresse de TeamPass |
 | Mots de passe des utilisateurs | Base | Argon2id, jamais relisibles |
 | Clé du coffre | `/etc/bastion/vault-key` | Lisible par root ; remise par systemd à la passerelle seule |
 | Clé privée TLS | `/etc/bastion/tls/key.pem` | Lisible par root ; remise par systemd au portail seul |

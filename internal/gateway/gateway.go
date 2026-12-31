@@ -83,8 +83,10 @@ type Gateway struct {
 	rep        reperes
 	repFichier string
 
-	coffreMu    sync.Mutex // protège coffrePause (voir coffre.go)
-	coffrePause time.Time  // TeamPass a refusé le compte du bastion : aucun essai avant cette heure
+	coffreMu       sync.Mutex     // protège les trois suivants (voir coffre.go)
+	coffrePause    time.Time      // TeamPass a refusé le compte du bastion : aucun essai avant cette heure
+	coffreTour     chan struct{}  // une seule lecture à la fois dans TeamPass
+	coffreLectures map[string]int // lectures en cours ou en attente, par personne
 
 	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
