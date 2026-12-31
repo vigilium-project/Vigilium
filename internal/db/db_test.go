@@ -45,7 +45,7 @@ func TestMigrationV1VersV2(t *testing.T) {
 	}
 	raw.SetMaxOpenConns(1)
 	for _, q := range []string{
-		`CREATE TABLE vnc_sessions(id INTEGER PRIMARY KEY, ended INTEGER,
+		`CREATE TABLE vnc_sessions(id INTEGER PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, ended INTEGER,
 			recording TEXT NOT NULL DEFAULT '', kill INTEGER NOT NULL DEFAULT 0) STRICT`,
 		`INSERT INTO vnc_sessions(id,ended,recording) VALUES(1,100,'r1.rec')`,
 		// Table users en forme « ancienne » (sans auth_source) : les migrations récentes la
@@ -71,6 +71,8 @@ func TestMigrationV1VersV2(t *testing.T) {
 		`CREATE TABLE mgroup_members(group_id INTEGER NOT NULL, machine_id INTEGER NOT NULL, PRIMARY KEY(group_id,machine_id)) STRICT`,
 		`CREATE TABLE grants(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, mgroup_id INTEGER NOT NULL, account_id INTEGER, timeframe_id INTEGER NOT NULL DEFAULT 1) STRICT`,
 		`CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE) STRICT`,
+		`CREATE TABLE audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, actor TEXT NOT NULL, ip TEXT NOT NULL,
+			event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL) STRICT`,
 		`CREATE TABLE tickets(hash TEXT PRIMARY KEY, machine_id INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT`,
 		`PRAGMA user_version=1`,
 	} {

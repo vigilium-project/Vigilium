@@ -120,7 +120,7 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{if .P.audit}}<div class="panel"><h2>À surveiller</h2>{{if .D.Watch}}<table><tr><th>Quand</th><th>Qui</th><th>Événement</th><th>Détail</th></tr>{{range .D.Watch}}<tr><td class="nw">{{when .ts}}</td><td class="nw">{{.actor}}<small>{{.ip}}</small></td><td>{{template "event" .event}}</td><td>{{.detail}}</td></tr>{{end}}</table>{{else}}<p class="note">Rien à signaler.</p>{{end}}</div>{{end}}
 {{template "end"}}{{end}}
 
-{{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec")}}bad{{else if eq . "connexion.administrateur_complet"}}warn{{end}}">{{.}}</span>{{end}}
+{{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec") (eq . "acces.refuse")}}bad{{else if eq . "connexion.administrateur_complet"}}warn{{end}}">{{.}}</span>{{end}}
 
 {{define "access"}}{{template "top" .}}
 <form class="filter" method="get"><input type="search" name="q" value="{{.D.Q}}" placeholder="Nom, adresse ou groupe" aria-label="Rechercher une cible"><button class="btn s">Rechercher</button></form>

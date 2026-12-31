@@ -50,7 +50,7 @@ func (p *Portal) dashboard(c *req) error {
 	watch := []row{} // le détail du journal demande le droit de le lire
 	if c.perms["audit"] > 0 {
 		if watch, err = c.rows(`SELECT ts,actor,ip,event,detail FROM audit WHERE event IN
- ('connexion.refusee','connexion.administrateur_complet','session.refusee','session.echec') OR event LIKE 'autorisation.%' OR event LIKE 'role%' OR event LIKE 'console.%' ORDER BY id DESC LIMIT 8`); err != nil {
+ ('connexion.refusee','connexion.administrateur_complet','session.refusee','session.echec','acces.refuse') OR event LIKE 'autorisation.%' OR event LIKE 'role%' OR event LIKE 'console.%' ORDER BY id DESC LIMIT 8`); err != nil {
 			return err
 		}
 	}
