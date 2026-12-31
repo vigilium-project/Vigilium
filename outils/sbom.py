@@ -46,6 +46,14 @@ FIGES = [
             "74314e0dc25299cbc6257b415ef494a179cb18bfe5e0bca35db32dde1bc2cd7c",
         "icones/award.svg":
             "1480557ae79113d5a71decd09885a1364d8543406a46478bd56c4fb2150822e4",
+        "icones/bell.svg":
+            "88394153b6a5d1c2116a783d6058ac813032f514e164421a3b511c8d3ddfbef0",
+        "icones/check.svg":
+            "ae6a57dfbc8eee47f2a5d5bcebd2ac5473a88377113f90f22faba57900ad8ecf",
+        "icones/chevron-left.svg":
+            "add5d5b23f4bb85ce5cd3acbb1bf69c7cc383e3e8b44a57ee49ccee68596cfd6",
+        "icones/chevron-right.svg":
+            "83bfb5bb521d0c35b55a1b7f3b7c986ec8d2d65fa0edcd60e9f21c760639f5f0",
         "icones/chevron-up.svg":
             "88f79fd726110592d00ea31e2a3d0ea89f78f19a7e74cd11ed2d3ab2d7f31ec5",
         "icones/chevrons-left.svg":
@@ -70,8 +78,14 @@ FIGES = [
             "ceda1eac074da725f3d6293453364a446f1a89cc751daf9ea426986ecd232eb2",
         "icones/monitor.svg":
             "7a602cd07baa2675eb0e03aaf22010a5ea5ad3deb37112918d293969c8f0b7bb",
+        "icones/plus.svg":
+            "bc8fd28a54460338cc14b617885d19dc2bb05f61efe0b146745a675ea5f94d45",
+        "icones/refresh-cw.svg":
+            "dd1c2858cf11978a2712c0c932e65a29a02808e46beb49c619c24d801b6ee19f",
         "icones/scroll-text.svg":
             "d00f566e0de90e4b9eef42d2b5c5a6c79af5897084ba0d2220c5cc460b66926e",
+        "icones/search.svg":
+            "bb692c16a2b0b6dd100080eb59b5eecc829142d9e28a563d65e4abdd4d566810",
         "icones/server.svg":
             "7add5ca27da80294d8e53c06c003a79fdd016e88b006dd997230107aeedec4af",
         "icones/settings.svg":
@@ -80,8 +94,12 @@ FIGES = [
             "70c84c506a592dad01407d84fb65e271ec52cc8a3d1480b856a86009f00b5c8b",
         "icones/shield-check.svg":
             "b1e87a4fb2f2ca04151bde48dd8510e27c4d86ac455c2d694f1e81ed00e141f2",
+        "icones/triangle-alert.svg":
+            "9c9496ac40012d3cfbcf29ae64520202e1ec180ea8d7ea22a7f922c17cb735a8",
         "icones/users.svg":
             "ef7ed0599dffc6ade1fd6cc427d5cbce70e31975d65db2bf711b50796be25c75",
+        "icones/x.svg":
+            "914c971692b68aa89e9970fc1d493572f71fe5f6a0f621898f0b7759916c6b7a",
     }),
 ]
 

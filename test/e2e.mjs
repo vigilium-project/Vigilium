@@ -68,6 +68,8 @@ async function person(name, pw, first) {
 // cachée (« Rester connecté »), qu'il ne faut pas confondre avec le vrai message du serveur.
 const flash = p => p.locator('.flash:visible').first().textContent({ timeout: 2000 }).catch(() => '');
 const go = (p, u) => p.goto(BASE + u);
+// Couper se confirme sur une page à part : le lien de la ligne, puis le bouton de cette page.
+const couper = async (p, ligne) => { await ligne.locator('a:visible', { hasText: 'Couper' }).click(); await p.locator('main form button', { hasText: 'Couper la session' }).click(); };
 // Requête brute avec la session de la page, hors navigateur, certificat vérifié.
 const ca = readFileSync(`${W}/crt.pem`);
 async function raw(p, path, { method = 'GET', form, headers = {} } = {}) {
@@ -227,7 +229,7 @@ ok('la session tient après Ctrl+Alt+Suppr et presse-papiers', await v.isVisible
 
 await go(chef, '/dashboard');
 await chef.screenshot({ path: `${SHOTS}/tableau-de-bord.png` });
-await chef.locator('tr', { hasText: 'PC-TEST-01' }).locator('button').click();
+await couper(chef, chef.locator('tr', { hasText: 'PC-TEST-01' }));
 await v.waitForSelector('#msg:not([hidden])', { timeout: 10000 });
 ok('coupure par l\'administrateur', /coupée par un administrateur/.test(await v.textContent('#msg')));
 
@@ -365,7 +367,7 @@ const [zip] = await Promise.all([y.waitForEvent('download', { timeout: 15000 }).
 ok('sans accès aux dossiers : dossier reçu en ZIP', zip?.suggestedFilename() === 'rapports.zip' && readFileSync(await zip.path()).subarray(0, 2).toString() === 'PK', await y.textContent('#ftmsg'));
 await y.screenshot({ path: `${SHOTS}/transfert-simple.png` });
 // Session coupée par un administrateur : l'explorateur se ferme avec elle.
-await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await go(chef, '/sessions'); await couper(chef, chef.locator('tr', { hasText: 'SRV-TEST-01' })); await flash(chef);
 ok('session coupée : explorateur fermé', await y.waitForSelector('#files', { state: 'hidden', timeout: 10000 }).then(() => true, () => false));
 await y.close();
 
@@ -479,7 +481,7 @@ await webB.close(); voisin.close();
 await go(chef, '/sessions');
 const ligne = chef.locator('tr', { hasText: 'CONSOLE-01' });
 ok('console web visible dans les sessions, avec son motif', /Console web/.test(await ligne.textContent()) && /Panne ventilateur/.test(await ligne.textContent()));
-await ligne.locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await couper(chef, ligne); await flash(chef);
 const avant = recu.length;
 await web.reload();
 ok('console web coupée par l\'administrateur', /coupée par un administrateur/.test(await web.textContent('body')) && recu.length === avant, await web.textContent('body'));
@@ -506,7 +508,7 @@ ok('console web ouverte pendant le déblocage', await web2.getByText('Équipemen
 ok('console rouverte : rien ne reste de la précédente', await web2.evaluate(() => localStorage.length) === 0 && recu.at(-1).endsWith(' '), recu.at(-1));
 await web2.evaluate(() => fetch('redemarrer?jeton=secret', { method: 'POST' }));
 await go(chef, '/sessions');
-await chef.locator('tr', { hasText: 'Astreinte' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await couper(chef, chef.locator('tr', { hasText: 'Astreinte' })); await flash(chef);
 await web2.reload(); await web2.close(); equipement.close();
 await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'Astreinte' }).locator('a', { hasText: 'Relevé' }).click();
 const releve = await chef.textContent('main');
