@@ -44,7 +44,7 @@ for f in "${docs[@]}"; do
 		[ -z "$chemin" ] || cible="$(realpath -m --relative-to=. "$(dirname "$f")/$chemin")"
 		if [ ! -e "$cible" ]; then
 			faute "$f : lien vers un fichier absent : $lien"
-		elif [[ "$lien" == *'#'* ]] && ! ancres "$cible" | grep -qxF -- "${lien#*#}"; then
+		elif [[ "$lien" == *'#'* ]] && ! grep -qxF -- "${lien#*#}" <<<"$(ancres "$cible")"; then
 			faute "$f : ancre absente : $lien"
 		fi
 	done < <(liens "$f")
@@ -63,7 +63,7 @@ while IFS=: read -r f adresse; do
 	chemin="${chemin%%#*}"
 	if [ ! -e "$chemin" ]; then
 		faute "$f : lien vers un fichier absent : $adresse"
-	elif [ -n "$ancre" ] && [[ "$chemin" == *.md ]] && ! ancres "$chemin" | grep -qxF -- "$ancre"; then
+	elif [ -n "$ancre" ] && [[ "$chemin" == *.md ]] && ! grep -qxF -- "$ancre" <<<"$(ancres "$chemin")"; then
 		faute "$f : ancre absente : $adresse"
 	fi
 done < <(git grep -ioIE 'https://github\.com/vigilium-project/vigilium/blob/main/[A-Za-z0-9_./#-]*[A-Za-z0-9_-]' -- . ':!internal/*_test.go')

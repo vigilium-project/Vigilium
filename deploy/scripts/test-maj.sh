@@ -264,7 +264,7 @@ chmod 0664 "$R/etc/bastion/signataires-autorises"
 intact "liste de signataires modifiable par d'autres : refus" "modifiables que par lui" v0.2.0 "$(archive v0.2.0)"
 chmod 0644 "$R/etc/bastion/signataires-autorises"
 
-cp -r "$A/v0.2.0" "$A/faux"
+cp -R "$A/v0.2.0" "$A/faux"
 faux="$A/faux/vigilium-v0.2.0-linux-amd64.tar.gz"
 signer "$tmp/intrus" vigilium-release "$A/faux"
 intact "signature d'une clé inconnue : refus" "signature refusée" v0.2.0 "$faux"
@@ -406,7 +406,7 @@ verifie "affichage coupé : services actifs" [ -e "$tmp/actif-bastion-portal" ]
 verifie "affichage coupé : rien ne traîne" [ -z "$(find "$R/var/backups/bastion" -name '.travail.*')" ]
 rm "$tmp/ecoute" "$tmp/joignable"
 
-cp -r "$S1" "$tmp/ailleurs"
+cp -R "$S1" "$tmp/ailleurs"
 printf '#!/bin/sh\ntouch "%s"\n' "$tmp/execute" >"$tmp/ailleurs/bastion"
 intact "--revenir vers un dossier étranger : refus" "pas une sauvegarde de" REVENIR --revenir "$tmp/ailleurs"
 verifie "--revenir n'a rien exécuté de ce dossier" [ ! -e "$tmp/execute" ]
@@ -442,7 +442,7 @@ echo "https://github.com/autre/depot/releases/tag/v0.2.0" >"$tmp/derniere"
 refuse "autre dépôt : échec" telecharge
 echo "$P/tag/v0.2.0" | tr '[:upper:]' '[:lower:]' >"$tmp/derniere" # GitHub ne distingue pas la casse du nom
 mkdir -p "$A/pirate"
-cp -r "$A/v0.2.0" "$A/pirate/v0.2.0"
+cp -R "$A/v0.2.0" "$A/pirate/v0.2.0"
 signer "$tmp/intrus" vigilium-release "$A/pirate/v0.2.0"
 echo pirate >"$tmp/source"
 refuse "version signée par un inconnu : ignorée" telecharge
@@ -596,8 +596,10 @@ case "$*" in
 '-q -p '*) grep -v '^#' "$3" | while IFS== read -r c v; do echo "$v" >"$N/$c"; done ;;
 esac
 S
+# shellcheck disable=SC2016 # à développer par le faux programme
 printf '#!/bin/sh\ncat "$BASTION_RACINE_ESSAI"/etc/apt/apt.conf.d/* 2>/dev/null | grep "^$2 "\n' >"$tmp/bin/apt-config"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/unattended-upgrade"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = passwd ] && echo "$2:x:0:0::/root:/bin/bash"\n' >"$tmp/bin/getent.durcir"
 mv "$tmp/bin/getent" "$tmp/bin/getent.dns"
 mv "$tmp/bin/getent.durcir" "$tmp/bin/getent"

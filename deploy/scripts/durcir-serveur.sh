@@ -39,7 +39,7 @@ reglage_ssh() { sshd -T 2>/dev/null | awk -v n="$1" '$1 == n && !vu { print $2; 
 
 correctifs_actifs() {
 	command -v unattended-upgrade >/dev/null &&
-		apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"[1-9][0-9]*"'
+		grep -q '"[1-9][0-9]*"' <<<"$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null)"
 }
 
 # noyau_en_retard : les réglages différents de la recommandation, avec leur valeur actuelle.
@@ -65,7 +65,8 @@ voir() {
 	if correctifs_actifs; then echo "  actifs"; else echo "  inactifs"; fi
 	echo "Noyau"
 	v="$(noyau_en_retard)"
-	if [ -z "$v" ]; then echo "  réglages recommandés en place"; else sed 's/^/  à durcir : /' <<<"$v"; fi
+	# shellcheck disable=SC2086 # une ligne par réglage, sans espace
+	if [ -z "$v" ]; then echo "  réglages recommandés en place"; else printf '  à durcir : %s\n' $v; fi
 	echo "Ports ouverts vers le réseau"
 	ss -Hltn 2>/dev/null | awk '$4 !~ /^(127\.|\[::1\])/ { print "  " $4 }' | sort -u
 }
@@ -161,7 +162,8 @@ durcir_noyau() {
 		return 0
 	fi
 	echo "3. Noyau : fermer les informations utiles à une attaque locale et les vidages mémoire privilégiés."
-	sed 's/^/   valeur actuelle : /' <<<"$avant"
+	# shellcheck disable=SC2086 # une ligne par réglage, sans espace
+	printf '   valeur actuelle : %s\n' $avant
 	continuer "   Sans effet sur Vigilium." || return 0
 	install -d -m 0755 "${NOYAU%/*}"
 	{

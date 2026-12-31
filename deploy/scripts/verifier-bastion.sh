@@ -200,7 +200,7 @@ exposition() {
 		fi
 	fi
 	if command -v unattended-upgrade >/dev/null &&
-		apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"[1-9][0-9]*"'; then
+		grep -q '"[1-9][0-9]*"' <<<"$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null)"; then
 		noter ok "Correctifs automatiques" "les correctifs de sécurité d'Ubuntu s'installent seuls"
 	else
 		noter info "Correctifs automatiques" "désactivés : les correctifs de sécurité d'Ubuntu attendent une intervention" "$outil"
