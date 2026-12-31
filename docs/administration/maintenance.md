@@ -87,6 +87,23 @@ sudo apt update && sudo apt full-upgrade
 
 Le pare-feu ne laisse sortir vers les dépôts que le compte `_apt`, celui avec lequel apt télécharge.
 
+## Durcir le serveur
+
+Facultatif. Le script propose trois réglages, un par un, et n'écrit que des fichiers à lui :
+
+```bash
+/opt/bastion/durcir-serveur.sh
+```
+
+| Réglage | Effet |
+| --- | --- |
+| SSH par clé seulement | Plus de mot de passe en SSH, ni pour root. **Annulé de lui-même** s'il n'est pas confirmé depuis une deuxième connexion. Refusé tant qu'aucune clé n'est en place |
+| Correctifs de sécurité automatiques | Ceux d'Ubuntu seulement, **sans redémarrage**. Une version de Vigilium reste installée à la main |
+| Noyau | Réglages du guide Linux de l'ANSSI sans effet sur le fonctionnement |
+
+`--voir` montre l'état sans rien changer, `--annuler` retire tout. Aucun pare-feu n'est posé : voir le
+[modèle à adapter](../architecture/network.md#pare-feu-du-serveur).
+
 ## Certificat du portail
 
 systemd remet une copie du certificat au portail **à son démarrage** : après un renouvellement, il faut redémarrer
@@ -114,12 +131,23 @@ d'abord, auprès de la personne qui l'administre, que le changement est voulu.
 ## Adresse d'une cible
 
 Pour une cible SSH ou VNC qui a changé d'adresse : sa fiche, *Changer l'adresse*, avec un motif et un nouveau code. Il faut
-pouvoir modifier les cibles et leurs identifiants. Le mot de passe enregistré est gardé, et ne peut plus partir que vers la
-nouvelle adresse. En SSH, la clé d'hôte connue reste exigée. Pour une console web, modifier la fiche suffit.
+pouvoir modifier les cibles et leurs identifiants. Dans le réseau autorisé actuel, le mot de passe enregistré est gardé et ne peut plus
+partir que vers la nouvelle adresse. **Hors de ce réseau, il est à ressaisir.** Pour un mot de passe tenu par TeamPass : retirer le lien, changer l'adresse, relier de nouveau. En SSH, la clé d'hôte connue reste exigée. Pour une console web, modifier la fiche suffit.
+
+## Anciens équipements SSH
+
+Le bastion refuse les algorithmes qui reposent sur SHA-1. Un vieil équipement qui ne connaît rien d'autre affiche un message qui le dit. Le
+mettre à jour ; à défaut, cocher *Anciens algorithmes SSH* sur sa fiche. Cette exception vaut pour lui seul, est inscrite au journal et
+s'affiche dans la liste.
+
+La fiche montre aussi le dernier échange de clés obtenu. « Hybride post-quantique » dépend de l'équipement : le bastion le propose
+toujours en premier.
 
 ## Mot de passe d'une cible
 
 **À la main**, pour tout type de cible : le changer sur la cible, puis sur sa fiche dans le portail.
+
+**Par TeamPass** : voir [ci-dessous](#mots-de-passe-tenus-par-teampass).
 
 **Par le bastion**, pour une cible SSH sous Linux. Fonction désactivée par défaut : poser `BASTION_ROTATION=1` dans
 les [deux services](../../CONFIGURATION.md#variables-communes). Conditions :
@@ -147,6 +175,22 @@ pour le vérifier, puis l'enregistre au coffre. Personne ne le voit.
 | Toujours incertain | Changer le mot de passe sur la cible, puis le saisir sur sa fiche |
 
 Essayer d'abord sur une machine de test, et garder un autre accès d'administration à la cible.
+
+## Mots de passe tenus par TeamPass
+
+Facultatif. Le mot de passe d'un équipement relié à une fiche TeamPass n'est plus dans le bastion : la passerelle le lit à chaque
+connexion. Le changer dans TeamPass suffit. [Réglages](../../CONFIGURATION.md#coffre-teampass).
+
+1. Sur la fiche de l'équipement, enregistrer d'abord l'identifiant, sauf pour un VNC à mot de passe seul.
+2. *Mot de passe tenu par TeamPass* : donner le numéro de la fiche et un nouveau code. Il faut être administrateur complet.
+3. Ouvrir une session d'essai.
+
+L'identifiant de la fiche, s'il est rempli, doit être celui de l'équipement. Le mot de passe local est effacé. Pour revenir en arrière,
+le saisir de nouveau sur la fiche de l'équipement.
+
+> [!IMPORTANT]
+> **TeamPass en panne, plus d'accès aux équipements reliés.** Il n'y a pas de copie de secours, volontairement. Ne jamais relier
+> le serveur TeamPass lui-même, ni ce qu'il faut pour le réparer, et garder un accès de secours hors du bastion.
 
 ## Reprise après la perte d'accès
 

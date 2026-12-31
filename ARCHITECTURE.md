@@ -121,7 +121,7 @@ au titre d'une seule. Détail : [utilisateurs et rôles](docs/administration/use
 
 ## Base de données
 
-SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (22 aujourd'hui). La
+SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (25 aujourd'hui). La
 migration est automatique au démarrage et ne fait qu'ajouter. Il n'y a pas de migration inverse : revenir en
 arrière, c'est restaurer une sauvegarde.
 
@@ -140,6 +140,8 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | `internal/courriel` | Envoi des codes et des avis par e-mail, toujours chiffré |
 | `internal/vault` | Chiffrement des secrets et des enregistrements |
 | `internal/rotation` | Changement du mot de passe d'une cible SSH, avec vérification et retour arrière |
+| `internal/coffre` | Lecture d'un mot de passe dans TeamPass, par son API, pour la passerelle seule |
+| `internal/echange` | Échange de clés obtenu en TLS et en SSH : hybride post-quantique ou non |
 | `internal/audit` | Journal chaîné |
 | `internal/rfb`, `internal/ssh` | Protocoles VNC et SSH vers les cibles |
 | `internal/chemin` | Noms et chemins des transferts de fichiers : seuls les chemins relatifs au dossier autorisé passent |

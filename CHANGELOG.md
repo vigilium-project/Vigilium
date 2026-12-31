@@ -7,6 +7,51 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.14.0 (en préparation)
+
+**Correctif de sécurité.** Relecture complète du code, corrections et contrôles plus stricts, coffre TeamPass facultatif, durcissement du
+serveur et veille quotidienne. La base passe à la version 25. Aucun audit externe n'a eu lieu.
+
+### Ajouté
+
+- **Coffre TeamPass**, facultatif : le mot de passe d'un équipement peut rester dans une fiche TeamPass 3, lue à chaque connexion et
+  jamais gardée. TeamPass en panne, l'accès est refusé. Essayé contre un serveur simulé seulement
+  ([réglages](CONFIGURATION.md#coffre-teampass)).
+- **Échange de clés affiché** sur la fiche de chaque équipement, à l'essai SMTP et page **Mise à jour** : hybride post-quantique ou
+  classique. Une alerte prévient s'il s'affaiblit.
+- `durcir-serveur.sh`, facultatif et réversible : SSH par clé, correctifs Ubuntu automatiques, réglages du noyau
+  ([guide](docs/administration/maintenance.md#durcir-le-serveur)).
+- Vérifications du serveur : SSH ouvert aux mots de passe, correctifs automatiques coupés, réglage qui affaiblit TLS.
+- Veille quotidienne des failles connues, sur le code et sur la version publiée.
+
+### Modifié
+
+- **SSH vers les équipements : plus aucun algorithme SHA-1.** Exception possible, équipement par équipement.
+- La plage des équipements vaut pour **toutes** les consoles web, avec ou sans compte, et pour les postes VNC sans mot de passe.
+- Un équipement qui change d'adresse hors de son réseau autorisé, ou un serveur SMTP modifié : le mot de passe est à ressaisir.
+- Le type d'un équipement qui a des identifiants enregistrés ne se change plus.
+- Changer les facteurs ou l'annuaire d'un compte le déconnecte. Personne ne change ses propres groupes.
+- Nouvelles installations : certificat auto-signé en P-384.
+
+### Corrigé
+
+- Le droit *Identifiants des équipements* n'est plus perdu quand on enregistre un rôle.
+- Les essais de connexion faits ailleurs ne bloquent plus une personne qui se connecte depuis une adresse déjà connue.
+- Un transfert SFTP interrompu pendant un remplacement ne perd plus le fichier d'origine.
+
+### Sécurité
+
+- Accès, codes à usage unique et consoles web liés plus étroitement à la personne et revérifiés plus souvent.
+- La passerelle garde ses propres repères : fin du journal, clés SSH validées, plage en vigueur. Une base modifiée à la main se voit.
+- Une ligne d'audit que la base refuse part dans le journal du système.
+- Services sans vidage mémoire ; unités de la mise à jour depuis le portail plus restreintes.
+
+### Mise à niveau
+
+- Lire [Depuis une version d'avant la v0.14.0](docs/procedures/upgrade.md#depuis-une-version-davant-la-v0140) : équipements SSH anciens,
+  plage, rôles, unités systemd.
+- Après la mise à jour ou une restauration, une ligne `reperes.crees` ou `journal.repere_different` est normale, une seule fois.
+
 ## v0.13.0 (en préparation)
 
 Nouvelle interface, plus claire, et des pages pour mieux contrôler le bastion. L'authentification, les rôles, les droits et les

@@ -199,7 +199,7 @@ CREATE TABLE audit(
   event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
 CREATE INDEX audit_ts ON audit(ts);
 -- les seuls événements lus par le tableau de bord et le centre d'alertes (evAlertes, internal/portal/alertes.go).
-CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','coffre.echec','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 
@@ -421,12 +421,12 @@ CREATE INDEX vnc_sessions_debut ON vnc_sessions(started);`,
 CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE INDEX vnc_sessions_ouvertes ON vnc_sessions(started) WHERE ended IS NULL;`,
 	// Numéro du dernier équipement créé, pour ne jamais redonner celui d'un équipement supprimé. L'index des
-	// alertes est refait pour couvrir trois événements de plus : il ne contient aucune donnée propre, le journal
+	// alertes est refait pour couvrir quatre événements de plus : il ne contient aucune donnée propre, le journal
 	// n'est que lu. Réversible par restauration de la sauvegarde.
 	22: `CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
 INSERT INTO numeros SELECT 'machine',coalesce(max(id),0) FROM machines;
 DROP INDEX audit_alertes;
-CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');`,
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','coffre.echec','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');`,
 	// Échange de clés obtenu avec chaque équipement, affiché sur sa fiche, et exception « anciens algorithmes SSH »
 	// (décochée partout). Colonnes ajoutées, rien d'existant n'est touché.
 	23: `ALTER TABLE machines ADD COLUMN ssh_anciens INTEGER NOT NULL DEFAULT 0;

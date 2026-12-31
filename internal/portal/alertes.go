@@ -23,7 +23,7 @@ import (
 //
 // auditAlertes impose cet index : sans statistiques, SQLite lui préfère celui des dates, qui relit tout.
 const auditAlertes = `audit INDEXED BY audit_alertes`
-const evAlertes = `event IN('acces.debloque','acces.refuse','cible.echange_affaibli','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee')`
+const evAlertes = `event IN('acces.debloque','acces.refuse','cible.echange_affaibli','coffre.echec','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee')`
 
 const (
 	echecsRepetes = 3   // échecs de connexion d'une même personne avant d'alerter
@@ -66,7 +66,7 @@ func (c *req) alertesJournal(jours int, frais bool) ([]alerte, error) {
 	// max(id) seul agrégat min/max : SQLite prend alors ts, ip, event et detail sur cette même ligne, la dernière.
 	l, err := c.rows(`SELECT genre,qui,acteur,count(*) AS n,max(id) AS id,ts,ip,event,detail FROM (
 SELECT id,ts,ip,event,detail,actor AS acteur,
- CASE event WHEN 'connexion.refusee' THEN 'connexion' WHEN 'connexion.administrateur_complet' THEN 'complet' WHEN 'acces.debloque' THEN 'deblocage' WHEN 'journal.repere_different' THEN 'journal' WHEN 'enregistrement.dossier_refuse' THEN 'dossier' WHEN 'cible.echange_affaibli' THEN 'echange' ELSE 'refus' END AS genre,
+ CASE event WHEN 'connexion.refusee' THEN 'connexion' WHEN 'connexion.administrateur_complet' THEN 'complet' WHEN 'acces.debloque' THEN 'deblocage' WHEN 'journal.repere_different' THEN 'journal' WHEN 'enregistrement.dossier_refuse' THEN 'dossier' WHEN 'cible.echange_affaibli' THEN 'echange' WHEN 'coffre.echec' THEN 'coffre' ELSE 'refus' END AS genre,
  CASE WHEN event='connexion.refusee' AND actor='inconnu' THEN 'nom inconnu, adresse '||ip WHEN event='cible.echange_affaibli' THEN substr(detail,1,instr(detail,' : ')-1) ELSE actor END AS qui
 FROM `+auditAlertes+` WHERE `+evAlertes+` AND ts>=?)
 GROUP BY genre,qui HAVING genre<>'connexion' OR n>=? ORDER BY id DESC LIMIT ?`, time.Now().AddDate(0, 0, -jours).Unix(), echecsRepetes, alertesMax)
@@ -97,6 +97,8 @@ GROUP BY genre,qui HAVING genre<>'connexion' OR n>=? ORDER BY id DESC LIMIT ?`, 
 			a.Titre, a.Etat = "Journal d'audit différent de son repère", "bad"
 		case "dossier":
 			a.Titre, a.Etat = "Dossier des enregistrements refusé", "bad"
+		case "coffre":
+			a.Titre, a.Etat = "Lecture dans TeamPass en échec", "bad"
 		case "echange":
 			a.Titre, a.Detail, cherche = "Échange de clés affaibli", r["detail"].(string), "cible.echange_affaibli"
 		default:

@@ -24,11 +24,14 @@ pull request.
 1. **Séparation du portail et de la passerelle.** Le portail ne charge jamais la clé du coffre et ne se
    connecte jamais à une cible. Leur seul lien est la socket Unix.
 2. **Adresses des cibles contrôlées.** Tout accès à une cible passe par `dialPort` et `InNetworks`. Les réseaux
-   viennent du compte de la cible ; pour un accès web sans compte, de la plage des équipements. Seule la passerelle
+   viennent du compte de la cible. Une console web doit **aussi** être dans la plage des équipements, avec ou sans compte,
+   comme un poste VNC sans mot de passe dès que cette plage est réglée. Seule la passerelle
    l'écrit, après contrôle du droit complet et d'un facteur frais, et elle la scelle avec la clé du coffre : une valeur
    écrite autrement est refusée. Tant qu'elle n'a jamais été réglée, `BASTION_RESEAUX` vaut. Une plage vide vaut refus.
    L'adresse d'une cible SSH ou VNC reliée à un compte ne change que par la passerelle, qui scelle de nouveau le mot de
-   passe pour la nouvelle adresse. La boucle locale et les adresses non « global unicast » restent bloquées dans tous
+   passe pour la nouvelle adresse, et le fait ressaisir hors du réseau déjà autorisé. **Aucun secret ne change de destination
+   sans être ressaisi** : mot de passe SMTP, compte TeamPass et lien vers une fiche suivent la même règle. TeamPass est joint
+   par `dialPort`, dans ses propres réseaux, avec un certificat épinglé. La boucle locale et les adresses non « global unicast » restent bloquées dans tous
    les cas.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
    d'hôte SSH : refus d'un équipement modifié. En HTTPS, un équipement inconnu est refusé tant qu'un administrateur n'a
@@ -59,6 +62,10 @@ pull request.
    `0700`, réservé à la passerelle.
 8. **Politique de contenu (CSP) stricte.** Seul `style-src` est assoupli, sur les pages de terminal et de
    relecture SSH, car xterm.js crée ses styles à l'exécution. `script-src` reste strict partout.
+
+**Mot de passe tenu par TeamPass.** La passerelle le lit à chaque connexion et ne garde rien. Coffre injoignable, certificat
+changé, fiche absente ou lien modifié dans la base : l'accès est refusé. Régler TeamPass et relier une fiche demandent un
+administrateur complet et un facteur frais : relier fait partir un mot de passe vers un équipement.
 
 **Transferts de fichiers.** Ils appliquent les règles ci-dessus, et les leurs :
 
@@ -123,6 +130,12 @@ passerelle aucun. Mesurer sur le serveur :
 systemd-analyze security bastion-gateway bastion-portal
 ```
 
+Les deux services refusent aussi tout vidage de leur mémoire et la ferment aux autres processus du même compte. Le reste du
+serveur se durcit à part : [durcir le serveur](../administration/maintenance.md#durcir-le-serveur).
+
+**Échange de clés.** Le bastion propose d'abord un échange hybride post-quantique, celui de Go en TLS (`X25519MLKEM768`) et
+celui de `golang.org/x/crypto` en SSH (`mlkem768x25519-sha256`). L'échange obtenu dépend de l'autre côté : il est affiché et suivi, pas imposé.
+
 ## 6. Limites connues
 
 Faits établis à la lecture du code, à prendre en compte avant de déployer.
@@ -133,12 +146,16 @@ Faits établis à la lecture du code, à prendre en compte avant de déployer.
 | **Consoles web** : une page qui se rafraîchit seule compte comme une activité | La coupure après inactivité peut ne pas jouer | Durée maximale courte |
 | **Consoles web en lecture seule** : le tri se fait sur la méthode HTTP (GET et HEAD passent, le reste est refusé) | Une consultation GET qui modifie l'équipement reste possible sur un matériel qui s'y prête | Réserver la lecture seule à des équipements dont les GET ne changent rien ; sinon accorder « Clavier et souris » et s'en remettre au journal |
 | **Consoles web sans adresse propre** : tant que le DNS et le certificat ne couvrent pas `*.console.<nom du bastion>`, toutes partagent `console.<nom du bastion>` | Ouvrir une console ferme la précédente dans le même navigateur, et elles ne sont pas isolées l'une de l'autre. Le portail, lui, reste isolé | [Créer le nom et le certificat](network.md#noms-dns). La page **Paramètres** dit ce qui manque |
-| **Plage des équipements** : son sceau ne porte pas de date | Qui peut écrire dans la base peut remettre une plage déjà enregistrée, ou l'effacer et revenir à `BASTION_RESEAUX`, mais pas en inventer une plus large | Laisser `BASTION_RESEAUX` vide une fois la plage enregistrée ; envoyer le journal vers un autre serveur |
+| **Plage des équipements** jamais réglée, ni dans le portail ni par `BASTION_RESEAUX` | Une console web reliée à un compte n'est tenue que par les réseaux de ce compte | Régler la plage dès l'installation |
+| **Repères** (fin du journal, plage, clés SSH) : le fichier est renouvelé toutes les minutes | Une altération faite puis défaite dans la même minute peut ne pas être vue | Envoyer le journal vers un autre serveur |
+| **Consoles web** : un équipement malveillant peut poser des cookies valables pour tout le domaine du bastion | Le portail peut devenir inaccessible dans ce navigateur, jusqu'à l'effacement des cookies. Rien n'est lu | Effacer les cookies du site ; ne pas rouvrir cet équipement |
+| **Chiffrement post-quantique** : seul l'échange de clés est concerné, et seulement si l'autre côté le connaît. L'échange avec l'annuaire n'est pas mesuré | Un équipement ancien reste en échange classique ; les certificats et signatures le sont tous | Lire l'échange obtenu sur la fiche de l'équipement |
+| **TeamPass** : essayé contre un serveur simulé. Le compte du bastion lit toutes les fiches qu'on lui partage | TeamPass en panne ferme l'accès aux équipements reliés. Qui prend la passerelle lit ces fiches | Compte en lecture seule sur les seuls dossiers utiles ; accès de secours hors bastion |
 | **Consoles web** : seuls les cookies posés par le serveur de l'équipement lui sont rendus | Un équipement dont la page crée elle-même son cookie de connexion ne garde pas la connexion | Administrer cet équipement autrement |
 | **VNC** : l'image et les frappes ne sont pas chiffrées entre le bastion et le poste, et l'identité du poste n'est pas vérifiée | Lecture ou usurpation possible par qui contrôle ce réseau | Réseau d'administration isolé |
 | **Web en HTTP** : même situation | Mot de passe de l'équipement lisible sur ce réseau | Préférer HTTPS |
 | **SSH** : une clé jamais validée est signalée, pas refusée | Interception possible lors de la première connexion, tant que personne n'a comparé la clé | Valider la clé de chaque cible sur sa fiche ; surveiller `ssh.cle_non_validee` au journal |
-| **Portail compromis** : comptes, rôles et autorisations restent écrits par le portail, sans sceau | Qui contrôle le portail peut s'accorder une autorisation sans code. Il ne lit pas les secrets et n'élargit pas les réseaux | Exiger un code sur les autorisations sensibles ; envoyer le journal vers un autre serveur |
+| **Portail compromis** : comptes, rôles et autorisations restent écrits par le portail, sans sceau. Ce qu'une personne y saisit passe par lui | Qui contrôle le portail peut s'accorder une autorisation sans code, et lire un mot de passe ou un code au moment où il est saisi. Il ne lit pas les secrets enregistrés, ne les envoie pas ailleurs et n'élargit pas les réseaux | Exiger un code sur les autorisations sensibles ; envoyer le journal vers un autre serveur |
 | **SSH** : identification par mot de passe seulement | Pas de clé SSH vers les cibles | Mot de passe long, propre à chaque cible |
 | Mots de passe des cibles : pas de changement périodique automatique ; à la demande pour SSH seulement, option désactivée par défaut | Rotation dépendante d'une procédure | Calendrier de changement |
 | **Rotation SSH** : le compte doit être root ou pouvoir lancer `chpasswd` par `sudo` | Qui a ce droit peut changer tout mot de passe de la cible, root compris | Ne l'accorder que si ce compte administre déjà la machine ; sinon, changer le mot de passe à la main |

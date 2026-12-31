@@ -10,7 +10,9 @@ défaut. Ne jamais écrire, dans un ticket ou une documentation, où sont gardé
 | Mots de passe des cibles | Base | XChaCha20-Poly1305, liés à la cible, à l'identifiant et aux réseaux : recopiés ou modifiés, ils deviennent illisibles |
 | Codes TOTP | Base | Même chiffrement, liés à l'utilisateur ; vérifiés par la passerelle |
 | Codes e-mail (2e facteur) | Base | Hachés, liés à l'utilisateur et à l'usage (connexion ou action sensible), à usage unique et expirants |
-| Mot de passe SMTP | Base | Scellé par le coffre (`vault.SMTPContext`), ouvert par la seule passerelle, jamais réaffiché |
+| Mot de passe SMTP | Base | Scellé avec le serveur, le port et l'identifiant (`vault.SMTPContext`), ouvert par la seule passerelle, jamais réaffiché |
+| Compte et clé d'API du bastion dans TeamPass | Base | Scellés avec l'adresse, le certificat, le réseau et le compte de TeamPass (`vault.CoffreContext`) |
+| Mots de passe tenus par TeamPass | TeamPass | Lus à chaque connexion par la passerelle, jamais enregistrés. Le numéro de la fiche est scellé avec la cible |
 | Mots de passe des utilisateurs | Base | Argon2id, jamais relisibles |
 | Clé du coffre | `/etc/bastion/vault-key` | Lisible par root ; remise par systemd à la passerelle seule |
 | Clé privée TLS | `/etc/bastion/tls/key.pem` | Lisible par root ; remise par systemd au portail seul |
@@ -26,6 +28,7 @@ défaut. Ne jamais écrire, dans un ticket ou une documentation, où sont gardé
 | Clé du coffre | Une fois, hors ligne, [à part des sauvegardes](../procedures/backup.md#quoi) | Pas de commande prévue : voir plus bas | [Fuite de la clé du coffre](#fuite-de-la-clé-du-coffre) |
 | Mot de passe d'une cible | Avec la base | [À la main, ou par le bastion en SSH](../administration/maintenance.md#mot-de-passe-dune-cible) | Le changer sur la cible, puis sur sa fiche |
 | Mot de passe SMTP | Avec la base | Page **Réglages SMTP** | Le changer sur la messagerie, puis dans cette page |
+| Compte et clé d'API TeamPass | Avec la base | Page **Paramètres** | Les révoquer dans TeamPass, puis changer les mots de passe que ce compte pouvait lire |
 | Mot de passe LDAP du compte de service | Avec la configuration | [Annuaire](../../CONFIGURATION.md#annuaire-active-directory-ou-ldap) | Le changer dans l'annuaire, puis sur le serveur |
 | TOTP d'une personne | Avec la base | [Réinitialiser le compte](../administration/maintenance.md#reprise-après-la-perte-daccès) | Désactiver le compte, puis le réinitialiser |
 | Clé FIDO2 d'une personne | Aucune : le TOTP est le secours | La personne en inscrit une autre dans son profil | Désactiver le compte ; la personne supprime la clé dans son profil |
@@ -47,7 +50,7 @@ les sauvegardes.
 La clé ne sert qu'avec la base ou une sauvegarde. Si les deux ont pu être copiées :
 
 1. Changer les mots de passe de **toutes** les cibles : ce sont eux que l'attaquant peut lire.
-2. Changer le mot de passe SMTP, et réinitialiser le TOTP de chaque compte.
+2. Changer le mot de passe SMTP, le compte et la clé d'API TeamPass, et réinitialiser le TOTP de chaque compte.
 3. Considérer les enregistrements copiés comme lus.
 4. Prévoir un serveur neuf, avec une clé neuve : les anciens secrets y sont ressaisis, pas recopiés.
 

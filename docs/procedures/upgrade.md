@@ -131,6 +131,25 @@ La clé du coffre et le certificat ne sont ni lus, ni copiés, ni modifiés. La 
 nouvelle version peut y ajouter des colonnes ou des tables, jamais en retirer. Un essai automatique le vérifie à
 chaque modification du code, à partir de bases d'anciennes versions.
 
+### Depuis une version d'avant la v0.14.0
+
+Rien n'est perdu, mais des contrôles plus stricts peuvent bloquer un équipement. À regarder juste **après** la mise à jour :
+
+- **Équipements SSH anciens.** Ceux qui ne connaissent que SHA-1 sont refusés, avec un message clair :
+  [que faire](../administration/maintenance.md#anciens-équipements-ssh).
+- **Plage des équipements.** Elle vaut maintenant pour toutes les consoles web, et pour les postes VNC sans mot de passe. Vérifier dans
+  **Paramètres** qu'elle couvre leurs réseaux.
+- **Rôles.** Le droit *Identifiants des équipements* pouvait être perdu en enregistrant un rôle. Ouvrir **Rôles** et le recocher
+  si besoin.
+- **Unités systemd.** Celles des services et de la mise à jour depuis le portail sont plus restreintes. Le script annonce les
+  différences sans rien écraser : les reporter comme à la [section 4](#4-vérifier).
+- **Nouvel outil.** `durcir-serveur.sh` n'est posé dans `/opt/bastion` qu'à la mise à jour suivante. Pour s'en servir avant, coller le
+  bloc de l'étape 1 du [guide d'installation](../../INSTALLATION.md#1-télécharger-et-contrôler), puis :
+
+```bash
+install -m 0755 /root/vigilium/derniere/deploy/scripts/durcir-serveur.sh /opt/bastion/
+```
+
 ### Depuis une version d'avant la v0.10.0
 
 Le pare-feu, le nom, le certificat et la plage des équipements déjà en place ne changent pas : `BASTION_RESEAUX` vaut tant que la

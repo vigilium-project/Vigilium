@@ -129,6 +129,9 @@ Si le script s'arrête, il dit pourquoi. Corriger, puis relancer le même bloc :
 Ensuite : créer des [comptes nominatifs](docs/administration/users-and-roles.md) aux rôles séparés, puis une première cible
 ([guide d'utilisation](USAGE.md)). Réserver l'administrateur complet à l'installation et aux urgences.
 
+Pour fermer le SSH aux mots de passe et installer seuls les correctifs d'Ubuntu, en option :
+[durcir le serveur](docs/administration/maintenance.md#durcir-le-serveur).
+
 ## 4. Mettre la clé du coffre à l'abri
 
 > [!CAUTION]

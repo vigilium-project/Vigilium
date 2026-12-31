@@ -16,7 +16,8 @@ Rejoués sur chaque pull request, chaque fusion et chaque lundi. Une pull reques
 | Format, analyse et tests | Mise en forme, analyse statique, tests unitaires et d'intégration avec détection d'accès concurrents | [Commandes](../CONTRIBUTING.md#tester) |
 | Scripts et mise à jour | Scripts, documentation fidèle au code, mise à jour, refus et retour arrière, installation en collant les guides, archive reproductible | `bash deploy/scripts/test-maj.sh`, `bash outils/verifier-doc.sh` |
 | Failles connues et secrets | Failles publiées dans les dépendances appelées, secrets dans tout l'historique | govulncheck et gitleaks, voir `.github/workflows/controles.yml` |
-| Parcours complet dans un navigateur | Comptes, droits, sessions VNC, SSH et web, transferts de fichiers, conditions par groupe, déblocage, relecture, journal | `bash test/lancer.sh` |
+| Veille quotidienne | Failles publiées depuis, sur `main` et sur la dernière version publiée ; données au hasard chaque samedi | `.github/workflows/veille.yml` |
+| Parcours complet dans un navigateur | Comptes, droits, sessions VNC, SSH et web, mot de passe lu dans un TeamPass simulé, transferts de fichiers, conditions par groupe, déblocage, relecture, journal | `bash test/lancer.sh` |
 | Droits des pages de contrôle | Tableau de bord, alertes, recherche, fiche de session et export : chaque rôle ne reçoit que ce qu'il peut lire ; empreinte de l'export, formules neutralisées | `go test ./internal/portal` |
 
 ## Contrôles de sécurité
@@ -60,7 +61,7 @@ go run ./test/endurance -dossier <dossier> -pannes
 
 ## Ce qui n'est pas couvert
 
-- Les équipements réels : voir la [compatibilité](compatibility.md).
+- Les équipements réels et un vrai TeamPass : voir la [compatibilité](compatibility.md).
 - Le transfert de fichiers avec un vrai poste UltraVNC : poste simulé et x11vnc seulement.
 - La fenêtre du navigateur qui choisit un dossier du poste : l'essai la remplace par un dossier privé du navigateur.
 - L'affichage dans Firefox et Safari, et la lecture par un lecteur d'écran : le parcours automatique utilise Chromium.

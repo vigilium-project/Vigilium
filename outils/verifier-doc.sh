@@ -86,7 +86,7 @@ done
 # shellcheck disable=SC2016 # accents graves littéraux
 mapfile -t motifs < <(grep -oE '`[a-z]+(\.[a-z_]+)*(\.\*|\*)?`' docs/administration/logs.md | tr -d '`' | grep -F . | sort -u)
 evenements="$(git grep -hoE '"[a-z]+(\.[a-z]+)*\.[a-z_]+"' -- 'cmd/*.go' 'internal/*.go' ':!*_test.go' ':!internal/rotation' | tr -d '"' |
-	grep -E '^(acces|action|alerte|autorisation|certificat|cible|cle|compte|connexion|enregistrement|fond|groupe|journal|maj|motdepasse|plage|role|secret|session|smtp|ssh|totp|utilisateur)\.' |
+	grep -E '^(acces|action|alerte|autorisation|certificat|cible|cle|coffre|compte|connexion|enregistrement|fond|groupe|journal|maj|motdepasse|plage|reperes|role|secret|session|smtp|ssh|totp|utilisateur)\.' |
 	grep -v exemple | sort -u)"
 for e in $evenements; do
 	trouve=

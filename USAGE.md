@@ -91,6 +91,8 @@ Une console web n'est pas filmée : chaque page et chaque action sont inscrites 
 3. Si la cible est déclarée par un nom DNS, indiquer son réseau autorisé, le plus étroit possible.
 4. L'ajouter à un groupe d'équipements. Sans groupe ni autorisation, il n'est ouvert à personne.
 
+Le mot de passe peut aussi rester dans TeamPass : [comment relier un équipement](docs/administration/maintenance.md#mots-de-passe-tenus-par-teampass).
+
 Utiliser sur la cible un compte réservé au bastion, avec les seuls droits utiles. Pour changer son mot de passe :
 [maintenance](docs/administration/maintenance.md#mot-de-passe-dune-cible).
 

@@ -38,6 +38,9 @@ Laisser l'ancien fichier `-wal` à côté d'une base restaurée la corromprait :
 **Vérifier** : `bastion audit-verify`, connexion au portail, ouverture d'une session vers une cible. Cette dernière
 prouve que la clé du coffre correspond à la base.
 
+La passerelle inscrit une fois `journal.repere_different`, ou `reperes.crees` sur un serveur neuf : c'est normal après une
+restauration. Le centre d'alertes le montre ; le marquer comme vu.
+
 **Revenir en arrière** : arrêter les services, retirer la base restaurée et remettre les fichiers de `$A`.
 
 ## Si le script de mise à jour a échoué
