@@ -203,6 +203,19 @@ func TestMigrationV1VersV2(t *testing.T) {
 	if err := d.QueryRow(`SELECT count(*) FROM email_codes`).Scan(&n); err != nil {
 		t.Fatalf("table email_codes absente après migration : %v", err)
 	}
+	// La migration vers la version 18 a créé la plage des équipements, jamais réglée (sceau NULL), et le
+	// fond de la page de connexion, sans image : une mise à jour ne change rien à ce qui marchait.
+	var plage string
+	var sceau []byte
+	if err := d.QueryRow(`SELECT reseaux,sceau FROM plage_equipements WHERE id=1`).Scan(&plage, &sceau); err != nil {
+		t.Fatalf("table plage_equipements absente ou sans ligne unique après migration : %v", err)
+	}
+	if plage != "" || sceau != nil {
+		t.Fatalf("plage des équipements par défaut %q/%x, attendue vide et non scellée", plage, sceau)
+	}
+	if err := d.QueryRow(`SELECT count(*) FROM fond_connexion`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("fond_connexion après migration : %d ligne(s) (%v), attendu 0", n, err)
+	}
 }
 
 // La reprise de la version 13 relie une cible à son compte quand une seule valeur la dessert, et

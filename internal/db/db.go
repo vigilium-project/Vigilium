@@ -191,7 +191,19 @@ INSERT INTO role_perms VALUES
  (4,'users',1),(4,'targets',1),(4,'grants',1),(4,'recordings',1),(4,'audit',1),(4,'roles',1),
  (5,'connect',2),
  (6,'full',2),(6,'users',2),(6,'targets',2),(6,'accounts',2),(6,'grants',2),(6,'sessions',2),(6,'recordings',2),(6,'audit',2),(6,'roles',2),(6,'connect',2);
-PRAGMA user_version=17;
+-- plage des équipements joignables par une console web sans compte cible (anti-SSRF). Écrite par la SEULE
+-- passerelle, après un facteur frais, et scellée par le coffre : une valeur modifiée ailleurs est refusée.
+-- sceau NULL : jamais réglée dans l'interface, la passerelle s'en tient à BASTION_RESEAUX.
+CREATE TABLE plage_equipements(
+  id INTEGER PRIMARY KEY CHECK(id=1), reseaux TEXT NOT NULL DEFAULT '', sceau BLOB,
+  maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO plage_equipements(id) VALUES(1);
+-- fond de la page de connexion choisi par un administrateur, toujours ré-encodé par le bastion. Sans ligne :
+-- fond par défaut.
+CREATE TABLE fond_connexion(
+  id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
+  image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;
+PRAGMA user_version=18;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -226,7 +238,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 17
+const latestVersion = 18
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -330,6 +342,16 @@ CREATE TABLE email_codes(
   last_sent INTEGER NOT NULL DEFAULT 0, win_start INTEGER NOT NULL DEFAULT 0,
   win_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id,purpose)) STRICT;`,
+	// Plage des équipements réglable dans l'interface (écrite et scellée par la passerelle, vide au départ :
+	// BASTION_RESEAUX continue de valoir) et fond de la page de connexion. Deux tables nouvelles, rien
+	// d'existant n'est touché. Réversible par restauration de la sauvegarde.
+	17: `CREATE TABLE plage_equipements(
+  id INTEGER PRIMARY KEY CHECK(id=1), reseaux TEXT NOT NULL DEFAULT '', sceau BLOB,
+  maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO plage_equipements(id) VALUES(1);
+CREATE TABLE fond_connexion(
+  id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
+  image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN
