@@ -54,7 +54,7 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 		l = append(l, serveur.Points...)
 	} else {
 		ajouter("attention", "Contrôle du serveur", "aucun résultat récent : heure, services, sauvegarde et dépendances ne sont pas vérifiés",
-			"Sur le serveur : sudo systemctl enable --now bastion-verifs.timer, puis sudo systemctl start bastion-verifs")
+			"Sur le serveur : sudo systemctl enable --now bastion-verifs.timer && sudo systemctl start bastion-verifs")
 	}
 
 	if code, _, err := c.call("/stockage", map[string]any{}); err != nil || code != 200 {
@@ -116,7 +116,7 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 
 	if m := p.majSysteme(); m == nil || time.Since(time.Unix(m.Calcule, 0)) > correctifsPerimes {
 		ajouter("attention", "Correctifs Ubuntu", "aucun décompte récent",
-			"Sur le serveur : sudo systemctl enable --now bastion-maj.timer, puis sudo systemctl start bastion-maj")
+			"Sur le serveur : sudo systemctl enable --now bastion-maj.timer && sudo systemctl start bastion-maj")
 	} else if m.Securite > 0 {
 		ajouter("attention", "Correctifs Ubuntu", fmt.Sprintf("%d de sécurité en attente", m.Securite), "Les installer : sudo apt update && sudo apt full-upgrade")
 	} else {

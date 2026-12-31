@@ -55,7 +55,7 @@ version, puis refermer le pare-feu :
 set -eu
 cd /root/vigilium/derniere
 install -m 0644 signataires-verifies /etc/bastion/signataires-autorises
-install -m 0755 deploy/scripts/mettre-a-jour.sh deploy/scripts/lib-maj.sh deploy/scripts/telecharger-version.sh deploy/scripts/verifier-bastion.sh /opt/bastion/
+install -m 0755 deploy/scripts/mettre-a-jour.sh deploy/scripts/lib-maj.sh deploy/scripts/telecharger-version.sh deploy/scripts/verifier-bastion.sh deploy/scripts/changer-nom.sh deploy/scripts/regler-dns.sh /opt/bastion/
 install -m 0644 deploy/dependances /opt/bastion/
 install -D -m 0644 deploy/sysusers.d/bastion.conf /etc/sysusers.d/bastion.conf
 systemd-sysusers
@@ -125,11 +125,34 @@ Rien n'est à ressaisir après une mise à jour :
 | Cibles, identifiants chiffrés, empreintes épinglées, autorisations, plages horaires | Les scripts de `/opt/bastion` |
 | Réglages du portail, journal d'audit, enregistrements | La liste des dépendances |
 | `/etc/bastion` : clé du coffre, certificat, liste des signataires, annuaire | |
-| Unités systemd et leurs réglages (`systemctl edit`), pare-feu, réglage de l'heure | |
+| Unités systemd et leurs réglages (`systemctl edit`), pare-feu, réglage de l'heure et du DNS | |
 
 La clé du coffre et le certificat ne sont ni lus, ni copiés, ni modifiés. La base est seulement **complétée** : une
 nouvelle version peut y ajouter des colonnes ou des tables, jamais en retirer. Un essai automatique le vérifie à
 chaque modification du code, à partir de bases d'anciennes versions.
+
+### Depuis une version d'avant la v0.10.0
+
+Le pare-feu, le nom, le certificat et la plage des équipements déjà en place ne changent pas : `BASTION_RESEAUX` vaut tant que la
+plage n'est pas enregistrée dans la page **Paramètres**. Deux choses restent à faire, **après** la mise à jour :
+
+- **Certificat.** Chaque équipement ouvert en console web a maintenant sa propre adresse (`c1.console.`, `c2.console.`...), que le
+  certificat d'avant ne couvre pas. Pour un certificat auto-signé, suivre les blocs ci-dessous et garder le même nom. Pour un
+  certificat d'une autorité, en demander un qui couvre aussi `*.console.` suivi du nom du bastion.
+- **DNS.** Créer l'enregistrement `*.console.` suivi du nom du bastion, vers l'adresse du serveur.
+
+La mise à jour a été jouée par le script d'avant, qui ne connaît pas les nouveaux outils. Les installer une fois : coller le
+premier bloc de la [section 1](#1-préparer-le-serveur-une-seule-fois), puis celui de l'étape 1 du
+[guide d'installation](../../INSTALLATION.md#1-télécharger-et-contrôler). S'il affiche `RÉUSSI`, coller :
+
+```bash
+install -m 0755 /root/vigilium/derniere/deploy/scripts/{changer-nom,regler-dns}.sh /opt/bastion/
+if grep -q 'table inet bastion' /etc/nftables.conf 2>/dev/null; then nft -f /etc/nftables.conf; fi
+/opt/bastion/changer-nom.sh
+```
+
+Le portail redémarre : les sessions en cours sont coupées. L'ancien certificat est gardé dans `/etc/bastion`, et remis si le
+portail ne répond pas.
 
 ### Depuis une version d'avant la v0.9.0
 

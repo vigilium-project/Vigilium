@@ -30,7 +30,7 @@ DATA="$RACINE/var/lib/bastion"
 SAUVEGARDES="$RACINE/var/backups/bastion"
 UNITS="$RACINE/etc/systemd/system"
 SIGNATAIRES="$RACINE/etc/bastion/signataires-autorises"
-SCRIPTS=(mettre-a-jour.sh lib-maj.sh maj-systeme.sh test-restauration.sh telecharger-version.sh installer-version.sh verifier-bastion.sh regler-heure.sh)
+SCRIPTS=(mettre-a-jour.sh lib-maj.sh maj-systeme.sh test-restauration.sh telecharger-version.sh installer-version.sh verifier-bastion.sh regler-heure.sh regler-dns.sh changer-nom.sh)
 DEPOT="$RACINE/var/lib/vigilium-maj/depot" # versions téléchargées par telecharger-version.sh
 LISTE=dependances # ce que demande la version installée, lu par verifier-bastion.sh
 
@@ -53,26 +53,10 @@ usage() {
 
 services_arreter() { systemctl stop bastion-portal bastion-gateway; }
 
-# reglage NOM DEFAUT : valeur d'une variable du portail selon systemd, « systemctl edit » compris.
-reglage() {
-	local v
-	v="$(systemctl show -p Environment --value bastion-portal | tr ' ' '\n' | sed -n "s/^$1=//p" | tail -n 1)"
-	printf '%s\n' "${v:-$2}"
-}
-
-# Les deux services tournent et le portail répond en TLS sous son vrai nom, à son adresse d'écoute.
-# « curl -k » : on se parle à soi-même, sur le serveur, pour savoir si le service répond. Aucun secret
-# n'est envoyé, et le certificat, souvent interne, n'est pas jugé ici.
+# Les deux services tournent et le portail répond (portail_repond, lib-maj.sh).
 services_repondent() {
-	local hote ecoute port adresse
-	systemctl is-active --quiet bastion-gateway || return 1
-	systemctl is-active --quiet bastion-portal || return 1
-	hote="$(reglage BASTION_HOST localhost)"
-	ecoute="$(reglage BASTION_LISTEN :443)"
-	port="${ecoute##*:}"
-	adresse="${ecoute%:*}"
-	case "$adresse" in '' | 0.0.0.0 | '[::]') adresse=127.0.0.1 ;; esac
-	curl -fsk --noproxy '*' --max-time 5 --resolve "$hote:$port:$adresse" "https://$hote:$port/login" -o /dev/null
+	systemctl is-active --quiet bastion-gateway && systemctl is-active --quiet bastion-portal &&
+		portail_repond "" # sans juger le certificat, souvent interne
 }
 
 # Démarre et attend une réponse, puis la redemande après un délai : un service qui démarre et

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Fonctions de la mise à jour de Vigilium, chargées par deploy/scripts/mettre-a-jour.sh et vérifiées par
+# Fonctions communes aux scripts de Vigilium (installation, nom, mise à jour, vérifications), vérifiées par
 # deploy/scripts/test-maj.sh. Aucune action au chargement : uniquement des définitions.
 
 # Nom unique du signataire et domaine de signature : une signature faite avec la même clé pour un
@@ -112,4 +112,192 @@ installer_unites() {
 			UNITES_CHANGEES="${UNITES_CHANGEES:+$UNITES_CHANGEES }$base"
 		fi
 	done
+}
+
+# ---------------------------------------------------------------------------------------- questions
+
+# demander QUESTION DEFAUT : la réponse est dans REPONSE. Entrée fermée : le défaut est pris, et SANS_CLAVIER vaut 1.
+demander() {
+	# Une touche Entrée de trop, tapée après le collage, ne doit pas répondre à la place de la personne.
+	[ ! -t 0 ] || while read -r -t 0.1 _; do :; done
+	printf '%s%s : ' "$1" "${2:+ [$2]}"
+	read -r REPONSE || {
+		# shellcheck disable=SC2034 # lue par installer.sh
+		SANS_CLAVIER=1
+		printf '\n'
+	}
+	REPONSE="${REPONSE//[[:space:]]/}"
+	REPONSE="${REPONSE:-$2}"
+}
+
+# continuer QUESTION [MOT] : vrai si la personne tape le mot demandé, OUI par défaut.
+continuer() {
+	demander "$1 Taper ${2:-OUI} pour continuer" ""
+	[ "${REPONSE^^}" = "${2:-OUI}" ]
+}
+
+# --------------------------------------------------------------------- adresse, nom et certificat
+
+# ipv4 ADRESSE : vrai si c'est une adresse IPv4, sans zéro en tête (certains programmes le liraient en octal).
+ipv4() { [[ "$1" =~ ^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\.|$)){4}$ ]] && ! [[ "$1" =~ (^|\.)0[0-9]|\.$ ]]; }
+
+# nom_dns NOM : nom DNS complet en minuscules. nom_valable NOM : la même chose, ou une adresse IPv4.
+nom_dns() { [ "${#1}" -le 200 ] && [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+nom_valable() { ipv4 "$1" || nom_dns "$1"; }
+
+# domaine_valable DOMAINE : comme un nom DNS, mais un seul mot suffit (« lan »).
+domaine_valable() { nom_dns "x.$1"; }
+
+# domaine_du_serveur RESOLV_CONF : premier domaine de recherche, ou rien.
+domaine_du_serveur() {
+	local d
+	d="$(awk '/^search/ { d = tolower($2) } END { print d }' "$1" 2>/dev/null)" || return 0
+	! domaine_valable "$d" || printf '%s\n' "$d"
+}
+
+# nom_propose DOMAINE : « bastion. » suivi du domaine du serveur. Sans domaine, « .test », que la norme
+# (RFC 6761) réserve aux essais : ce nom n'existera jamais sur Internet.
+nom_propose() { printf 'bastion.%s\n' "${1:-vigilium.test}"; }
+
+# adresse_serveur : adresse IPv4 par laquelle ce serveur sort, ou la première qu'il porte.
+adresse_serveur() {
+	local a
+	a="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p')" || a=""
+	[ -n "$a" ] || a="$(ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print $4; exit }')"
+	printf '%s\n' "$a"
+}
+
+# certificat_couvre FICHIER NOM : vrai si le certificat vaut pour ce nom, pour celui des consoles web et pour
+# l'adresse de chaque équipement (c1.console.NOM, c2.console.NOM...).
+certificat_couvre() {
+	local n
+	[ -s "$1" ] || return 1
+	if ipv4 "$2"; then
+		openssl x509 -in "$1" -noout -checkip "$2" 2>/dev/null | grep -q 'does match'
+		return
+	fi
+	for n in "$2" "console.$2" "c1.console.$2"; do
+		openssl x509 -in "$1" -noout -checkhost "$n" 2>/dev/null | grep -q 'does match' || return 1
+	done
+}
+
+# certificat_autosigne FICHIER : vrai pour un certificat seul, signé par sa propre clé.
+certificat_autosigne() {
+	[ "$(grep -c 'BEGIN CERTIFICATE' "$1")" = 1 ] &&
+		[ "$(openssl x509 -in "$1" -noout -subject_hash)" = "$(openssl x509 -in "$1" -noout -issuer_hash)" ] &&
+		openssl verify -no_check_time -CAfile "$1" "$1" >/dev/null 2>&1
+}
+
+# creer_certificat NOM DOSSIER : certificat auto-signé et sa clé, réservés à root, dans cert.pem et key.pem.
+creer_certificat() {
+	local noms="DNS:$1,DNS:console.$1,DNS:*.console.$1"
+	! ipv4 "$1" || noms="IP:$1"
+	(
+		umask 077
+		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -sha256 \
+			-subj "/CN=Vigilium" -addext "subjectAltName=$noms" -addext "extendedKeyUsage=serverAuth" \
+			-keyout "$2/key.pem" -out "$2/cert.pem" 2>/dev/null
+	) || return 1
+	chmod 0400 "$2/key.pem" "$2/cert.pem"
+}
+
+empreinte_certificat() { openssl x509 -in "$1" -noout -fingerprint -sha256 | sed 's/.*=//'; }
+
+# mene_ici NOM ADRESSE : vrai si le DNS, vu de ce serveur, donne cette adresse pour ce nom.
+mene_ici() { timeout 10 getent ahostsv4 "$1" 2>/dev/null | grep -q "^${2//./\\.} "; }
+
+# conseil_dns NOM ADRESSE : les enregistrements DNS à créer et, pour un essai, la ligne du fichier hosts.
+conseil_dns() {
+	local n manque=0
+	if ipv4 "$1"; then
+		cat <<FIN
+ Installé avec une adresse IP : les consoles web et les clés FIDO2 sont indisponibles.
+ Pour donner un nom au bastion :  /opt/bastion/changer-nom.sh
+FIN
+		return
+	fi
+	for n in "$1" "console.$1" "c1.console.$1"; do mene_ici "$n" "$2" || manque=1; done
+	if [ "$manque" = 0 ]; then
+		echo " Le DNS mène bien à ce serveur, consoles web comprises."
+		return
+	fi
+	cat <<FIN
+ Enregistrements à créer dans le DNS, tous les trois de type A, vers $2 :
+    $1
+    console.$1
+    *.console.$1        (une adresse par équipement : c1, c2, c3...)
+
+ En attendant, pour un essai depuis un PC Windows : ouvrir « cmd » en administrateur, y coller cette ligne.
+ Le fichier hosts ne connaît pas « * » : elle ne couvre que les cinq premiers équipements.
+
+(echo.& echo $2 $1 console.$1 c1.console.$1 c2.console.$1 c3.console.$1 c4.console.$1 c5.console.$1)>>%SystemRoot%\\System32\\drivers\\etc\\hosts & ipconfig /flushdns
+
+FIN
+}
+
+# ------------------------------------------------------------------------------------------ portail
+
+# reglage NOM DEFAUT : valeur d'une variable du portail selon systemd, « systemctl edit » compris.
+reglage() {
+	local v
+	v="$(systemctl show -p Environment --value bastion-portal | tr ' ' '\n' | sed -n "s/^$1=//p" | tail -n 1)"
+	printf '%s\n' "${v:-$2}"
+}
+
+# portail_repond [CERTIFICAT] : le portail répond en TLS sous son vrai nom, à son adresse d'écoute. Avec CERTIFICAT,
+# c'est bien celui-là qu'il présente, et il vaut pour ce nom. Sinon « curl -k » : le serveur se parle à lui-même,
+# aucun secret n'est envoyé, et le certificat, souvent interne, n'est pas jugé ici.
+portail_repond() {
+	local hote ecoute port adresse tls=(-k)
+	[ -z "${1:-}" ] || tls=(--cacert "$1")
+	hote="$(reglage BASTION_HOST localhost)"
+	ecoute="$(reglage BASTION_LISTEN :443)"
+	port="${ecoute##*:}"
+	adresse="${ecoute%:*}"
+	case "$adresse" in '' | 0.0.0.0 | '[::]') adresse=127.0.0.1 ;; esac
+	curl -fs "${tls[@]}" --noproxy '*' --max-time 5 --resolve "$hote:$port:$adresse" "https://$hote:$port/login" -o /dev/null
+}
+
+# ------------------------------------------------------------------------------- DNS, pays et fuseau
+
+# dns_repond ADRESSE [PORT] : vrai si un serveur DNS répond là. La question (les serveurs de la racine) n'attend
+# pas de réponse utile : même un refus prouve que le serveur est joint et parle DNS.
+dns_repond() {
+	local recu
+	for _ in 1 2 3; do
+		recu="$(
+			exec 3<>"/dev/udp/$1/${2:-53}" || exit 1
+			printf '\x56\x47\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x01' >&3
+			timeout 2 head -c 12 <&3 2>/dev/null | od -An -tx1 | tr -d ' \n'
+		)" 2>/dev/null || recu=""
+		# Même numéro de question, et le bit « réponse ».
+		[[ "$recu" =~ ^5647[89a-f] ]] && return 0
+	done
+	return 1
+}
+
+# pays_connu PAYS DOSSIER : code à deux lettres d'un pays donné par son code ou par son nom, anglais comme dans
+# /usr/share/zoneinfo/iso3166.tab, ou français pour les plus courants. Échoue s'il est inconnu.
+pays_connu() {
+	local p
+	p="$(tr -d " '-" <<<"$1" | sed 's/[éèêë]/e/g; s/[ÉÈÊË]/E/g; s/[ôÔ]/O/g; s/[çÇ]/C/g' | tr '[:lower:]' '[:upper:]')"
+	case "$p" in
+	BELGIQUE) p=BE ;; SUISSE) p=CH ;; ALLEMAGNE) p=DE ;; ESPAGNE) p=ES ;; ITALIE) p=IT ;; PAYSBAS) p=NL ;;
+	ROYAUMEUNI | ANGLETERRE | UK) p=GB ;; ETATSUNIS) p=US ;; MAROC) p=MA ;; ALGERIE) p=DZ ;; TUNISIE) p=TN ;;
+	LAREUNION | REUNION) p=RE ;; GUYANE) p=GF ;; NOUVELLECALEDONIE) p=NC ;; POLYNESIE) p=PF ;; COTEDIVOIRE) p=CI ;;
+	esac
+	awk -F '\t' -v p="$p" '/^#/ { next } { n = toupper($2); gsub(/[ \x27-]/, "", n) }
+		$1 == p || n == p { print $1; vu = 1; exit } END { exit !vu }' "$2/iso3166.tab"
+}
+
+# fuseaux PAYS DOSSIER : fuseaux horaires d'un pays, un par ligne. zone.tab donne une ville du pays même ;
+# zone1970.tab, plus courte, peut donner celle d'un voisin qui a la même heure.
+fuseaux() {
+	local t
+	for t in zone.tab zone1970.tab; do
+		[ -f "$2/$t" ] || continue
+		awk -F '\t' -v p="$1" '!/^#/ && index("," $1 ",", "," p ",") { print $3 }' "$2/$t"
+		return
+	done
+	return 1
 }

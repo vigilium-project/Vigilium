@@ -1,8 +1,8 @@
 #!/usr/sbin/nft -f
-# Pare-feu du serveur bastion. En entrée, le bastion n'accepte QUE le portail web
+# MODÈLE FACULTATIF de pare-feu pour le serveur bastion. Vigilium n'installe et ne modifie aucune règle : c'est à
+# l'administrateur de l'adapter puis de le charger. En entrée, le bastion n'accepte QUE le portail web
 # (HTTPS 443) et l'administration par SSH (22). Tout le reste est bloqué.
-# À adapter à ton réseau : les lignes « define » et le jeu « admin_ssh » ci-dessous.
-# deploy/scripts/installer.sh le fait tout seul, à partir des réponses données.
+# À adapter au réseau avant tout chargement : les lignes « define » et le jeu « admin_ssh » ci-dessous.
 #
 # Chargement à la main, sans se verrouiller le SSH :
 #   sudo cp deploy/bastion.nft /etc/bastion.nft
