@@ -65,7 +65,7 @@ func (p *Portal) plagePost(c *req) error {
 	case code != http.StatusOK:
 		c.say(fmt.Sprintf("Plage non enregistrée : %v.", out["error"]), true)
 	case reseaux == "":
-		c.say("Plage vidée : les consoles web sans compte sont refusées.", false)
+		c.say("Plage vidée : les consoles web sont refusées.", false)
 	default:
 		c.say("Plage des équipements enregistrée : "+reseaux+".", false)
 	}
