@@ -7,10 +7,13 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
-## v0.12.0 (en préparation)
+## v0.12.0 (2026-12-31)
 
 Renforcement de la sécurité : accès attestés par la passerelle, consoles web isolées et limitées, clés SSH à valider, essai réel
 de la clé du coffre. La base passe à la version 20, qui ajoute des colonnes à cinq tables.
+
+Contient aussi la v0.11.0, qui n'est pas publiée à part : transferts de fichiers en VNC et en SSH, conditions d'accès par groupe
+de cibles ([détail](https://github.com/vigilium-project/Vigilium/blob/main/CHANGELOG.md#v0110-2026-12-31)).
 
 ### Ajouté
 
@@ -39,11 +42,15 @@ de la clé du coffre. La base passe à la version 20, qui ajoute des colonnes à
 
 ### Mise à niveau
 
+- **Relire les autorisations avant la mise à jour** : les droits d'envoyer et de récupérer des fichiers valent maintenant aussi en SSH
+  (mise à niveau de la v0.11.0).
 - Les consoles web ouvertes pendant la mise à jour sont à rouvrir, et les déblocages exceptionnels en cours à refaire.
 - Valider la clé de chaque cible SSH, après comparaison avec celle lue sur la cible.
 - Une fois, contrôler la clé du coffre gardée hors ligne ([sauvegarder](docs/procedures/backup.md#vérifier)).
 
-## v0.11.0 (en préparation)
+## v0.11.0 (2026-12-31)
+
+Pas d'archive à ce numéro : cette version est publiée avec la v0.12.0.
 
 Transferts de fichiers en VNC et en SSH, conditions d'accès par groupe de cibles. La base passe à la version 19, qui
 ajoute trois colonnes.
