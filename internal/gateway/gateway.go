@@ -97,6 +97,12 @@ type Gateway struct {
 	placesWeb  chan struct{}
 	pleins     map[string]time.Time
 
+	refusMu sync.Mutex // protège refus
+	refus   map[int64]map[string]time.Time
+
+	recMu  sync.Mutex // protège releve, et interdit d'effacer un enregistrement pendant un relevé
+	releve *releveStockage
+
 	bocauxMu sync.Mutex       // protège bocaux
 	bocaux   map[int64]*bocal // cookies des équipements, par console ouverte (voir web_relais.go)
 
@@ -655,51 +661,6 @@ func (g *Gateway) SurveillerDisque(ctx context.Context) {
 	}
 }
 
-// stockage renseigne le portail sur l'occupation des enregistrements : le portail ne peut pas
-// lire le dossier (0700, propriété de la passerelle). Réservé aux droits « enregistrements »
-// ou « sessions ».
-func (g *Gateway) stockage(w http.ResponseWriter, r *http.Request) {
-	s, err := g.session(r)
-	if err != nil {
-		g.fail(w, err)
-		return
-	}
-	if s == nil {
-		reply(w, 401, map[string]string{"error": "session"})
-		return
-	}
-	lvl, err := access.Level(r.Context(), g.DB, s.UserID, "recordings")
-	if err == nil && lvl < 1 {
-		lvl, err = access.Level(r.Context(), g.DB, s.UserID, "sessions")
-	}
-	if err != nil {
-		g.fail(w, err)
-		return
-	}
-	if lvl < 1 {
-		reply(w, 403, map[string]string{"error": "interdit"})
-		return
-	}
-	var octets uint64
-	var nombre int
-	entrees, err := os.ReadDir(g.RecDir)
-	if err != nil {
-		g.fail(w, err)
-		return
-	}
-	for _, e := range entrees {
-		if e.IsDir() {
-			continue
-		}
-		if info, err := e.Info(); err == nil {
-			octets += uint64(info.Size())
-			nombre++
-		}
-	}
-	libres, _ := freeBytes(g.RecDir)
-	reply(w, 200, map[string]any{"octets": octets, "nombre": nombre, "libres": libres, "jours": g.KeepDays})
-}
-
 // PurgerEnregistrements supprime périodiquement les fichiers d'enregistrement des sessions
 // terminées depuis plus de KeepDays jours. Le journal d'audit et les empreintes SHA-256 déjà
 // déportées restent intacts : seule la vidéo chiffrée est effacée. Une session en cours ou
@@ -719,6 +680,18 @@ func (g *Gateway) PurgerEnregistrements(ctx context.Context) {
 			g.purgeOnce(ctx)
 		}
 	}
+}
+
+// effacerEnregistrement retire le fichier puis sa mention. Les deux vont ensemble : un relevé fait entre
+// les deux annoncerait un enregistrement manquant.
+func (g *Gateway) effacerEnregistrement(ctx context.Context, id int64, fichier string) error {
+	g.recMu.Lock()
+	defer g.recMu.Unlock()
+	if err := os.Remove(filepath.Join(g.RecDir, filepath.Base(fichier))); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_, err := g.DB.ExecContext(ctx, `UPDATE vnc_sessions SET recording='' WHERE id=?`, id)
+	return err
 }
 
 func (g *Gateway) purgeOnce(ctx context.Context) {
@@ -745,11 +718,7 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	}
 	rows.Close()
 	for _, v := range liste {
-		if err := os.Remove(filepath.Join(g.RecDir, filepath.Base(v.file))); err != nil && !os.IsNotExist(err) {
-			slog.Error("purge d'un enregistrement", "session", v.id, "err", err)
-			continue
-		}
-		if _, err := g.DB.ExecContext(ctx, `UPDATE vnc_sessions SET recording='' WHERE id=?`, v.id); err != nil {
+		if err := g.effacerEnregistrement(ctx, v.id, v.file); err != nil {
 			slog.Error("purge d'un enregistrement", "session", v.id, "err", err)
 			continue
 		}
@@ -787,7 +756,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 	up.SetDeadline(time.Time{})
 
 	// Journal et enregistrement d'abord : s'ils échouent, la session n'a pas lieu.
-	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started) VALUES(?,?,?,?,?,?,?,?)`,
+	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(?,?,?,?,?,?,?,?,'vnc')`,
 		name, p.mName, p.account, p.grant.Name, ip, p.grant.Features, p.reason, time.Now().Unix())
 	if err != nil {
 		return refused(err)
@@ -1124,7 +1093,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 	// Ligne de session (table vnc_sessions réutilisée pour le SSH : coupure administrateur,
 	// purge et comptage du stockage s'y appliquent de la même façon). Journal et enregistrement
 	// d'abord : s'ils échouent, la session n'a pas lieu.
-	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started) VALUES(?,?,?,?,?,?,?,?)`,
+	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(?,?,?,?,?,?,?,?,'ssh')`,
 		name, p.mName, p.account, p.grant.Name, ip, p.grant.Features, p.reason, time.Now().Unix())
 	if err != nil {
 		return refused(err)

@@ -459,7 +459,7 @@ func (p *Portal) targetsPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	return c.render("targets", "targets", "Cibles et groupes", "Une cible devient accessible seulement par une autorisation.", map[string]any{"Machines": ms, "Groups": gs})
+	return c.render("targets", "targets", "Équipements et groupes", "Un équipement devient accessible seulement par une autorisation.", map[string]any{"Machines": ms, "Groups": gs})
 }
 
 type machine struct {
@@ -672,7 +672,7 @@ func (c *req) target(extra map[string]any) error {
 	for k, v := range extra {
 		d[k] = v
 	}
-	sous := map[string]string{"vnc": "Cible VNC", "ssh": "Cible SSH", "web": "Cible Web"}[m["kind"].(string)]
+	sous := map[string]string{"vnc": "Équipement VNC", "ssh": "Équipement SSH", "web": "Équipement web"}[m["kind"].(string)]
 	return c.render("target", "targets", m["name"].(string), sous, d)
 }
 
@@ -1229,7 +1229,7 @@ func (p *Portal) rolesPage(c *req) error {
 		}
 		grid = append(grid, x)
 	}
-	return c.render("roles", "roles", "Rôles", "Le rôle dit ce qu'on administre dans le bastion. Il ne donne accès à aucune cible.", map[string]any{"Roles": rs, "Grid": grid})
+	return c.render("roles", "roles", "Rôles", "Le rôle dit ce qu'on administre dans le bastion. Il ne donne accès à aucun équipement.", map[string]any{"Roles": rs, "Grid": grid})
 }
 
 func (p *Portal) rolesPost(c *req) error {

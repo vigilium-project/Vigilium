@@ -170,7 +170,7 @@ Les données sont gardées, mais deux règles ont changé. À contrôler **avant
 ## 4. Vérifier
 
 - La page **Mise à jour** du portail affiche la nouvelle version et des vérifications sans point « à corriger ».
-- La page **Supervision** montre les deux services actifs et un journal intact.
+- La page **Santé du bastion** montre les deux services actifs et une chaîne intacte.
 - Une session d'essai s'ouvre vers une cible.
 - Si le script a signalé des unités systemd différentes, les comparer et reporter les nouveautés avec
   `systemctl edit`. Elles ne sont jamais écrasées, car elles portent la configuration du site.

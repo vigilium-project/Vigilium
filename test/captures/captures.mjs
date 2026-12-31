@@ -23,7 +23,7 @@ writeFileSync(`${W}/verifs.json`, JSON.stringify({ calcule: maintenant, points: 
   point('Espace disque', '212 Gio libres'), point('Secrets du serveur', 'clé du coffre et clé du certificat réservées à root'),
   point('Sauvegarde', 'la dernière date de 7 h'), point('Pare-feu', 'nftables chargé au démarrage'),
   point('Clé des versions', 'les mises à jour signées peuvent être contrôlées'), point('Recherche sur GitHub', 'active, une fois par jour')] }));
-writeFileSync(`${W}/disponible.json`, JSON.stringify({ version: 'v0.9.0', publiee: maintenant - 3 * jour, controle: maintenant - 3600 }));
+writeFileSync(`${W}/disponible.json`, JSON.stringify({ version: 'v0.13.0', publiee: maintenant - 3 * jour, controle: maintenant - 3600 }));
 writeFileSync(`${W}/maj-systeme.json`, JSON.stringify({ securite: 0, total: 0, controle: maintenant - 3600, calcule: maintenant - 3600 }));
 
 // TOTP (RFC 6238). Un code ne sert qu'une fois : chaque compte avance d'un pas à chaque usage.
@@ -97,7 +97,7 @@ for (const [groupe, c] of [
   ['Serveurs Linux', { kind: 'ssh', name: 'srv-fichiers-01', host: '10.20.0.21', port: '22', ...compte }],
   ['Serveurs Linux', { kind: 'ssh', name: 'srv-supervision', host: '10.20.0.22', port: '22', ...compte }],
   ['Cartes d’administration', { kind: 'web', name: 'srv-virtu-01', host: '10.20.0.31', port: '443', scheme: 'https' }]]) {
-  await aller(chef, '/targets'); await formulaire(chef, 'Nouvelle cible', c);
+  await aller(chef, '/targets'); await formulaire(chef, 'Nouvel équipement', c);
   await aller(chef, '/targets'); await chef.locator('tr', { hasText: c.name }).locator('a').click();
   await chef.getByRole('checkbox', { name: groupe, exact: true }).check(); await chef.locator('main form button').first().click(); await chef.locator('.flash:visible').waitFor();
 }
@@ -129,7 +129,7 @@ await aller(alice, '/access');
 await photo(alice, 'mes-acces');
 async function ouvrir(cible, motif) {
   await aller(alice, '/access');
-  const [p] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: cible }).locator('a.btn, a[href]').last().click()]);
+  const [p] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: cible }).locator('a.btn, a[href]').last().click()]);
   await p.fill('[name=reason], #reason', motif);
   if (await p.locator('[name=code], #code').count()) await p.fill('[name=code], #code', await code('alice'));
   await p.locator('form button').last().click();
@@ -152,10 +152,12 @@ await aller(chef, '/dashboard'); await photo(chef, 'tableau-de-bord');
 await chef.emulateMedia({ colorScheme: 'dark' }); await photo(chef, 'tableau-de-bord-sombre'); await chef.emulateMedia({ colorScheme: 'light' });
 await aller(chef, '/grants'); await chef.locator('tr', { hasText: 'Support des postes' }).locator('a').click(); await photo(chef, 'autorisation');
 await aller(chef, '/maj'); await photo(chef, 'mise-a-jour');
+await aller(chef, '/alertes'); await photo(chef, 'alertes');
 await vnc.click('#end').catch(() => {}); await ssh.click('#end').catch(() => {}); await attendre(800);
 const nadia = await personne('nadia', provisoires.nadia);
 await relancerPortail();
 await aller(nadia, '/sessions'); await photo(nadia, 'sessions');
+await aller(nadia, '/sessions/2'); await photo(nadia, 'fiche-session');
 await aller(nadia, '/audit'); await photo(nadia, 'journal');
 await poste.close(); await nav.close(); carte.close();
 console.log('captures prises');

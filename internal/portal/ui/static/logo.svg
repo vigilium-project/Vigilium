@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vigilium">
-  <rect width="64" height="64" rx="14" fill="#0b6e78"/>
-  <path d="M32 13l15 6v13c0 9.5-6.4 15.4-15 18.5-8.6-3.1-15-9-15-18.5V19l15-6z" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M25.5 32.5l4.5 4.5 9-9.5" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs><linearGradient id="d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e6bff"/><stop offset="1" stop-color="#14c8c8"/></linearGradient></defs>
+  <rect width="64" height="64" rx="14" fill="url(#d)"/>
+  <path d="M32 13l15 6v13c0 9.5-6.4 15.4-15 18.5-8.6-3.1-15-9-15-18.5V19l15-6z" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M25.5 32.5l4.5 4.5 9-9.5" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

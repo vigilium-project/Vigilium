@@ -335,14 +335,16 @@ func TestPagesAndReaders(t *testing.T) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'mslogon',0)`)
 	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'<script>x</script>',1,1,1)`)
+	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(1,'<script>x</script>','<script>x</script>','<script>x','<script>x','192.0.2.1',0,'<script>x',?,'ssh')`, time.Now().Unix())
 	for _, route := range s.p.guarded {
 		method, path, _ := strings.Cut(route, " ")
 		path = strings.ReplaceAll(path, "{id}", "1")
 		if method == "POST" {
 			// /password, /logout, /profil/* et l'envoi d'un code e-mail pour une action sensible sont en
 			// libre-service (chacun gère son compte, ses clés, ou demande un code à sa propre adresse) :
-			// ils ne sont pas soumis à un droit d'écriture.
-			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && !strings.HasPrefix(path, "/profil/") {
+			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal et /audit/export
+			// l'envoie : ils demandent le droit de le lire (TestVerifierJournal, journal_test.go).
+			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && path != "/audit/verifier" && path != "/audit/export" && !strings.HasPrefix(path, "/profil/") {
 				if w := s.do(reader, "POST", path, "do=delete&name=x"); w.Code != 403 {
 					t.Errorf("%s par un lecteur : %d", route, w.Code)
 				}
@@ -449,7 +451,7 @@ func TestSshTerminal(t *testing.T) {
 	// Page des accès : une cible SSH propose le terminal SSH, pas le bouton VNC.
 	acc := s.do(u, "GET", "/access", "").Body.String()
 	if !strings.Contains(acc, `href="/ssh?grant=1&amp;machine=1"`) {
-		t.Error("bouton « Terminal SSH » absent pour une cible SSH")
+		t.Error("lien vers le terminal absent pour une cible SSH")
 	}
 	if strings.Contains(acc, `href="/vnc?grant=1&amp;machine=1"`) {
 		t.Error("bouton VNC affiché pour une cible SSH")
@@ -1475,10 +1477,10 @@ func TestFavori(t *testing.T) {
 
 	// Au départ : formulaire vers /favori et étoile vide présents, aucune étoile pleine.
 	body := s.do(u, "GET", "/access", "").Body.String()
-	if !strings.Contains(body, `action="/favori"`) || !strings.Contains(body, "☆") {
+	if !strings.Contains(body, `action="/favori"`) || !strings.Contains(body, `aria-pressed="false"`) {
 		t.Fatal("formulaire favori ou étoile vide absent au départ")
 	}
-	if strings.Contains(body, "★") {
+	if strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine affichée alors qu'aucun favori n'existe")
 	}
 
@@ -1496,7 +1498,7 @@ func TestFavori(t *testing.T) {
 
 	// L'étoile pleine apparaît, et la cible favorite (poste-b) est listée AVANT la non favorite (poste-a).
 	body = s.do(u, "GET", "/access", "").Body.String()
-	if !strings.Contains(body, "★") {
+	if !strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine absente après mise en favori")
 	}
 	if ib, ia := strings.Index(body, "poste-b"), strings.Index(body, "poste-a"); ib < 0 || ia < 0 || ib > ia {
@@ -1513,7 +1515,7 @@ func TestFavori(t *testing.T) {
 	if favs() != 0 {
 		t.Fatalf("favori non retiré : %d lignes", favs())
 	}
-	if body := s.do(u, "GET", "/access", "").Body.String(); strings.Contains(body, "★") {
+	if body := s.do(u, "GET", "/access", "").Body.String(); strings.Contains(body, `aria-pressed="true"`) {
 		t.Fatal("étoile pleine encore affichée après retrait")
 	}
 

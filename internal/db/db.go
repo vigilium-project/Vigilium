@@ -113,7 +113,11 @@ CREATE TABLE vnc_sessions(
   started INTEGER NOT NULL, ended INTEGER, end_reason TEXT NOT NULL DEFAULT '',
   recording TEXT NOT NULL DEFAULT '', kill INTEGER NOT NULL DEFAULT 0,
   hold INTEGER NOT NULL DEFAULT 0,
-  web INTEGER NOT NULL DEFAULT 0) STRICT;
+  web INTEGER NOT NULL DEFAULT 0,
+  -- protocole de la session, écrit par la passerelle ; vide = inconnu (session d'une version ancienne).
+  protocole TEXT NOT NULL DEFAULT '' CHECK(protocole IN('','vnc','ssh','web'))) STRICT;
+CREATE INDEX vnc_sessions_debut ON vnc_sessions(started);
+CREATE INDEX vnc_sessions_ouvertes ON vnc_sessions(started) WHERE ended IS NULL;
 CREATE TABLE throttle(
   key TEXT PRIMARY KEY, fails INTEGER NOT NULL, until INTEGER NOT NULL, last INTEGER NOT NULL) STRICT;
 -- Clés FIDO2/WebAuthn enrôlées par les utilisateurs (MFA fort). La clé publique n'est pas un
@@ -187,6 +191,9 @@ CREATE TABLE email_codes(
 CREATE TABLE audit(
   id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, actor TEXT NOT NULL, ip TEXT NOT NULL,
   event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
+CREATE INDEX audit_ts ON audit(ts);
+-- les seuls événements lus par le tableau de bord et le centre d'alertes (evAlertes, internal/portal/alertes.go).
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 
@@ -212,7 +219,11 @@ INSERT INTO plage_equipements(id) VALUES(1);
 CREATE TABLE fond_connexion(
   id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
   image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;
-PRAGMA user_version=20;
+-- alertes marquées « vues » : la clé d'une alerte, le dernier fait vu, par qui et quand. Une alerte reparaît dès
+-- qu'un autre fait arrive. Le journal, lui, n'est jamais touché.
+CREATE TABLE alertes_vues(
+  cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+PRAGMA user_version=22;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -247,7 +258,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 20
+const latestVersion = 22
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -379,6 +390,27 @@ ALTER TABLE breakglass ADD COLUMN preuve BLOB;
 ALTER TABLE ssh_host_keys ADD COLUMN valide_par TEXT NOT NULL DEFAULT '';
 ALTER TABLE ssh_host_keys ADD COLUMN valide_le INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE ssh_host_keys ADD COLUMN sceau BLOB;`,
+	// Protocole de chaque session, et index sur les dates du journal et des sessions (lire les dernières
+	// heures sans relire tout l'historique). Les sessions passées sont complétées d'après ce qui est déjà
+	// écrit : console web, nom de l'enregistrement, puis ligne d'ouverture au journal (« n° 12, … »). Sans
+	// trace, le protocole reste vide : inconnu, jamais deviné. Le journal n'est que lu. Une colonne et deux
+	// index ajoutés, réversible par restauration de la sauvegarde.
+	20: `ALTER TABLE vnc_sessions ADD COLUMN protocole TEXT NOT NULL DEFAULT '' CHECK(protocole IN('','vnc','ssh','web'));
+UPDATE vnc_sessions SET protocole='web' WHERE web=1;
+UPDATE vnc_sessions SET protocole=substr(recording,1,3) WHERE protocole='' AND (recording GLOB 'ssh-*' OR recording GLOB 'vnc-*');
+UPDATE vnc_sessions SET protocole='ssh' WHERE protocole='' AND id IN(
+  SELECT CAST(substr(detail,4) AS INTEGER) FROM audit WHERE event='session.ssh.ouverte' AND detail GLOB 'n° [0-9]*');
+UPDATE vnc_sessions SET protocole='vnc' WHERE protocole='' AND id IN(
+  SELECT CAST(substr(detail,4) AS INTEGER) FROM audit WHERE event='session.ouverte' AND detail GLOB 'n° [0-9]*');
+CREATE INDEX audit_ts ON audit(ts);
+CREATE INDEX vnc_sessions_debut ON vnc_sessions(started);`,
+	// Centre d'alertes : une table pour les alertes marquées « vues », et deux index partiels, petits, pour lire
+	// les refus et les sessions ouvertes sans parcourir tout le journal toutes les 30 secondes. Rien d'existant
+	// n'est touché, le journal n'est que lu. Réversible par restauration de la sauvegarde.
+	21: `CREATE TABLE alertes_vues(
+  cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
+CREATE INDEX vnc_sessions_ouvertes ON vnc_sessions(started) WHERE ended IS NULL;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

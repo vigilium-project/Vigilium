@@ -4,8 +4,8 @@
 
 | Fréquence | Action |
 | --- | --- |
-| Chaque jour | Regarder le bandeau et les [vérifications](monitoring.md#vérifications-automatiques) de la page **Mise à jour**. Regarder le tableau de bord : événements à surveiller, journal intact. Vérifier que la sauvegarde a réussi |
-| Chaque semaine | Appliquer les correctifs Ubuntu en attente, visibles dans **Supervision** |
+| Chaque jour | Regarder le bandeau et les [vérifications](monitoring.md#vérifications-automatiques) de la page **Mise à jour**. Ouvrir le [centre d'alertes](monitoring.md#centre-dalertes) et vérifier que la chaîne du journal est intacte. Vérifier que la sauvegarde a réussi |
+| Chaque semaine | Appliquer les correctifs Ubuntu en attente, visibles dans **Santé du bastion** |
 | Chaque mois | Contrôler [espace disque](monitoring.md#espace-disque) et certificats ; lire les nouvelles versions de Vigilium ; tester une sauvegarde |
 | Chaque trimestre | [Revue des droits](users-and-roles.md#revue-des-droits) ; restauration complète sur une machine d'essai |
 | À chaque départ | Désactiver le compte dans le bastion, en plus de l'annuaire |

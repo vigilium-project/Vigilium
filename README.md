@@ -17,7 +17,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tableau-de-bord-sombre.png">
-  <img src="docs/images/screenshots/tableau-de-bord.png" alt="Tableau de bord : sessions en cours et événements à surveiller">
+  <img src="docs/images/screenshots/tableau-de-bord.png" alt="Tableau de bord : sessions en cours, alertes, activité récente et santé du bastion">
 </picture>
 
 Vigilium est un bastion d'administration. Les techniciens ouvrent un poste, un serveur ou une console
@@ -58,15 +58,17 @@ Sur les postes UltraVNC s'ajoutent, droit par droit : choix de l'écran, chat et
 
 | Mes accès | Un poste, en VNC |
 | --- | --- |
-| ![Liste des cibles autorisées](docs/images/screenshots/mes-acces.png) | ![Écran d'un poste distant](docs/images/screenshots/session-vnc.png) |
+| ![Cartes des équipements autorisés](docs/images/screenshots/mes-acces.png) | ![Écran d'un poste distant](docs/images/screenshots/session-vnc.png) |
 | **Un serveur, en SSH** | **Une carte d'administration, en web** |
 | ![Terminal d'un serveur](docs/images/screenshots/session-ssh.png) | ![Console web d'un équipement](docs/images/screenshots/console-web.png) |
 
 **L'administrateur** décide, surveille et relit.
 
-| Une autorisation, résumée en une phrase | Sessions, avec relecture |
+| Une autorisation | Sessions, avec relecture |
 | --- | --- |
 | ![Réglage d'une autorisation](docs/images/screenshots/autorisation.png) | ![Liste des sessions](docs/images/screenshots/sessions.png) |
+| **Fiche d'une session, avec sa chronologie** | **Centre d'alertes** |
+| ![Fiche d'une session](docs/images/screenshots/fiche-session.png) | ![Centre d'alertes](docs/images/screenshots/alertes.png) |
 | **Journal d'audit** | **État du bastion et mises à jour** |
 | ![Journal d'audit vérifié](docs/images/screenshots/journal.png) | ![Vérifications du bastion](docs/images/screenshots/mise-a-jour.png) |
 
@@ -117,6 +119,7 @@ le modifier et le redistribuer. Qui le distribue, ou propose par le réseau une 
 en fournir le code source sous la même licence. Aucune garantie n'est donnée (articles 15 et 16 de la licence).
 
 Les composants tiers gardent leur propre licence, dont [noVNC](internal/portal/ui/static/novnc/LICENSE.txt) (MPL-2.0),
-[xterm.js](internal/portal/ui/static/xterm/LICENSE) (MIT) et la police
-[IBM Plex](internal/portal/ui/static/fonts/OFL.txt) (OFL-1.1). Chaque version publiée contient la liste
+[xterm.js](internal/portal/ui/static/xterm/LICENSE) (MIT), les polices
+[Inter](internal/portal/ui/static/fonts/Inter-OFL.txt) et [IBM Plex Mono](internal/portal/ui/static/fonts/OFL.txt) (OFL-1.1), et les
+icônes [Lucide](internal/portal/ui/static/icones/LICENSE) (ISC et MIT). Chaque version publiée contient la liste
 complète et les textes.

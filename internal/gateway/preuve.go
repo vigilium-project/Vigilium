@@ -160,6 +160,9 @@ func (g *Gateway) accesOuvrir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := g.droits(ctx, s.UserID, in.Grant, in.Machine)
+	if cause := causeDroits(err); cause != "" {
+		g.noterRefus(ctx, s, clientIP(r), in.Machine, cause)
+	}
 	switch {
 	case errors.Is(err, access.ErrHours):
 		refusAcces(w, "Accès refusé : hors plage horaire.")
@@ -196,7 +199,7 @@ func (g *Gateway) accesOuvrir(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if d.NeedMFA && !g.facteurFrais(w, r, s.UserID, in.Code, in.Facteur) {
+	if d.NeedMFA && !g.facteurAcces(w, r, s, in.Machine, "", in.Code, in.Facteur) {
 		return
 	}
 	table, genre, vie := "tickets", "ticket", ticketVie
@@ -270,7 +273,8 @@ func (g *Gateway) consoleOuvrir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := g.droits(ctx, s.UserID, a.grant, a.machine)
-	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrHours) {
+	if cause := causeDroits(err); cause != "" {
+		g.noterRefus(ctx, s, clientIP(r), a.machine, cause)
 		refusAcces(w, "accès refusé")
 		return
 	}
@@ -320,6 +324,7 @@ func (g *Gateway) accesDebloquer(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := access.EligibleBreakGlass(ctx, g.DB, s.UserID, in.Grant, in.Machine)
 	if errors.Is(err, access.ErrDenied) {
+		g.noterRefus(ctx, s, clientIP(r), in.Machine, "déblocage exceptionnel non autorisé")
 		refusAcces(w, "Déblocage refusé : cet accès n'existe pas, n'est plus autorisé, ou n'autorise pas le déblocage exceptionnel.")
 		return
 	}
@@ -337,7 +342,7 @@ func (g *Gateway) accesDebloquer(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
-	if !g.facteurFrais(w, r, s.UserID, in.Code, in.Facteur) {
+	if !g.facteurAcces(w, r, s, in.Machine, "déblocage exceptionnel, ", in.Code, in.Facteur) {
 		return
 	}
 	cree, expire := now.Unix(), now.Add(DeblocageDuree).Unix()

@@ -7,6 +7,43 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.13.0 (en préparation)
+
+Nouvelle interface, plus claire, et des pages pour mieux contrôler le bastion. L'authentification, les rôles, les droits et les
+connexions aux équipements ne changent pas. La base passe à la version 22.
+
+### Ajouté
+
+- **Centre d'alertes** : échecs de connexion répétés, accès refusés, déblocages, connexions d'un administrateur complet et défauts du
+  bastion, sur 24 heures ou 7 jours. *Vu* les retire du compteur sans rien effacer. Aucune alerte n'est envoyée à l'extérieur.
+- **Fiche d'une session** : personne, équipement, motif, autorisation, durée, enregistrement, et chronologie tirée du journal.
+- **Tableau de bord** : activité récente avec filtres, graphiques des sessions, santé du bastion. Il s'actualise seul, sans prolonger
+  la session, et signale une donnée qui n'est plus à jour.
+- **Recherche** en haut de page : équipements, utilisateurs et sessions, dans la limite des droits de chacun.
+- **Journal d'audit** : filtres par période et par famille, détail d'une ligne, *Vérifier maintenant*, et export CSV de 50 000 lignes au
+  plus. L'empreinte SHA-256 du fichier est inscrite au journal ; le fichier lui-même n'est pas signé.
+- **Santé du bastion** : seuils du disque et enregistrements manquants.
+
+### Modifié
+
+- Nouvelle présentation de toutes les pages : menu latéral repliable, **Mes accès** en cartes avec filtres.
+- Nouveaux noms : *Supervision* devient **Santé du bastion**, *Cibles et groupes* devient **Équipements et groupes**, *Journal* devient
+  **Journal d'audit**. *Se connecter* remplace *Terminal SSH* et *Console web*.
+- *Couper* une session demande une confirmation.
+- Tableau de bord : le nombre de blocages demande la permission sur le journal, et celui des utilisateurs actifs la permission sur les
+  utilisateurs.
+
+### Sécurité
+
+- Les refus d'ouverture sont inscrits au journal (`acces.refuse`), avec l'équipement et la cause.
+
+### Mise à niveau
+
+- Aucun réglage à changer. La base reçoit une colonne, une table et des index. Le type des sessions passées est complété
+  d'après l'enregistrement ou le journal ; faute de trace, il s'affiche *Non connu*. Le journal n'est que lu.
+- Revenir à une version antérieure passe par la [sauvegarde faite avant la mise à jour](docs/procedures/upgrade.md#5-revenir-en-arrière).
+- Toute personne qui peut lire le journal peut aussi l'exporter : relire qui a cette permission.
+
 ## v0.12.0 (2026-12-31)
 
 Renforcement de la sécurité : accès attestés par la passerelle, consoles web isolées et limitées, clés SSH à valider, essai réel

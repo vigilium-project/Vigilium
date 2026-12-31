@@ -143,7 +143,7 @@ func (g *Gateway) ouvrirWeb(ctx context.Context, p *plan, ip string) error {
 	// Les fonctions VNC (presse-papiers, chat, fichiers...) n'ont pas de sens pour une console web : on
 	// ne garde que le droit « Clavier et souris » (access.Input), qui dit lecture seule ou non. Ainsi
 	// Sessions et Tableau de bord affichent l'état réel au lieu de toujours « Lecture seule ».
-	res, err := tx.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,web) VALUES(?,?,?,?,?,?,?,?,1)`,
+	res, err := tx.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,web,protocole) VALUES(?,?,?,?,?,?,?,?,1,'web')`,
 		p.sess.Name, p.mName, p.account, p.grant.Name, ip, int64(p.grant.Features&access.Input), p.reason, now)
 	if err != nil {
 		return err

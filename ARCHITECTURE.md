@@ -121,7 +121,7 @@ au titre d'une seule. Détail : [utilisateurs et rôles](docs/administration/use
 
 ## Base de données
 
-SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (20 aujourd'hui). La
+SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (22 aujourd'hui). La
 migration est automatique au démarrage et ne fait qu'ajouter. Il n'y a pas de migration inverse : revenir en
 arrière, c'est restaurer une sauvegarde.
 
@@ -164,7 +164,8 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | [go-webauthn/webauthn](https://github.com/go-webauthn/webauthn) | Clés FIDO2 | BSD-3-Clause |
 | [pquerna/otp](https://github.com/pquerna/otp) | Codes TOTP | Apache-2.0 |
 | [noVNC](https://github.com/novnc/noVNC), [xterm.js](https://github.com/xtermjs/xterm.js) | Écran et terminal dans le navigateur | MPL-2.0, MIT |
-| [IBM Plex](https://github.com/IBM/plex) | Police de l'interface | OFL-1.1 |
+| [Inter](https://github.com/rsms/inter), [IBM Plex Mono](https://github.com/IBM/plex) | Polices de l'interface, servies par le portail | OFL-1.1 |
+| [Lucide](https://github.com/lucide-icons/lucide) | Icônes de l'interface, servies par le portail | ISC, et MIT pour celles venues de Feather |
 
 Les versions exactes sont figées dans `go.mod`. Chaque archive publiée contient l'inventaire complet
 (`COMPOSANTS.txt`) et le texte des licences.

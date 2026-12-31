@@ -71,7 +71,14 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     banner = makeBanner();
-    const onActivity = () => keepalive(false);
+    // L'actualisation du tableau de bord (tableau.js) change la page toute seule : le défilement et le
+    // survol qu'elle provoque ne viennent de personne et ne doivent pas prolonger la session.
+    let ignorer = 0;
+    document.addEventListener('vigilium:actualise', () => { ignorer = Date.now() + 500; });
+    const onActivity = e => {
+      if ((e.type === 'scroll' || e.type === 'mousemove') && Date.now() < ignorer) return;
+      keepalive(false);
+    };
     for (const ev of ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click']) {
       document.addEventListener(ev, onActivity, { passive: true });
     }

@@ -68,6 +68,8 @@ async function person(name, pw, first) {
 // cachée (« Rester connecté »), qu'il ne faut pas confondre avec le vrai message du serveur.
 const flash = p => p.locator('.flash:visible').first().textContent({ timeout: 2000 }).catch(() => '');
 const go = (p, u) => p.goto(BASE + u);
+// Couper se confirme sur une page à part : le lien de la ligne, puis le bouton de cette page.
+const couper = async (p, ligne) => { await ligne.locator('a:visible', { hasText: 'Couper' }).click(); await p.locator('main form button', { hasText: 'Couper la session' }).click(); };
 // Requête brute avec la session de la page, hors navigateur, certificat vérifié.
 const ca = readFileSync(`${W}/crt.pem`);
 async function raw(p, path, { method = 'GET', form, headers = {} } = {}) {
@@ -90,6 +92,13 @@ ok('administrateur complet donné par la console', /Fait/.test(cli('full-admin-g
 const chef = await person('chef', PW.chef, t0);
 await chef.goto(BASE + '/dashboard');
 ok('le menu signale l\'administrateur complet', await chef.isVisible('nav .full'));
+await chef.click('#replier'); await chef.reload();
+ok('menu replié : le choix est gardé, les liens restent utilisables', await chef.locator('.app.replie').count() === 1 && await chef.locator('nav a[href="/grants"]').isVisible());
+await chef.click('#replier'); await chef.reload();
+ok('menu déplié de nouveau', await chef.locator('.app.replie').count() === 0);
+await chef.click('nav summary');
+ok('profil : mot de passe et clés accessibles', await chef.locator('nav a[href="/password"]').isVisible() && await chef.locator('nav a[href="/profil"]').isVisible());
+await chef.keyboard.press('Escape');
 ok('la connexion complète est signalée au tableau de bord', (await chef.textContent('main')).includes('connexion.administrateur_complet'));
 
 const first = {};
@@ -121,7 +130,7 @@ ok('rôles donnés', /Rôles enregistrés/.test(await profile('carl', [], ['Audi
 ok('cumul interdit refusé', /cumul refusé/.test(await profile('carl', [], ['Auditeur', 'Utilisateur'])));
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Postes de test'); await f.locator('button').click(); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=name]').fill('PC-TEST-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(5900 + +NO));
   await f.locator('[name=auth]').selectOption('vnc');
   // Identifiants saisis sur la cible (modèle courant) : le mot de passe VNC crée et relie un compte.
@@ -153,7 +162,7 @@ ok('autorisation sensible', /enregistrée/.test(await grant('Sensible', ['Clavie
 
 // ---- Alice travaille
 const [alice, bob, carl] = await Promise.all(['alice', 'bob', 'carl'].map(n => person(n, PW[n], first[n])));
-ok('Alice ne voit que ses trois accès', await alice.locator('main tr').count() === 4);
+ok('Alice ne voit que ses trois accès', await alice.locator('main .acces').count() === 3);
 await alice.screenshot({ path: `${SHOTS}/mes-acces.png` });
 for (const u of ['/users', '/grants', '/targets', '/audit', '/roles', '/dashboard', '/sessions', '/replay?id=1', '/timeframes', '/grants/0', '/users/1'])
   ok(`Alice : ${u} interdit`, await status(alice, u) === 403);
@@ -166,7 +175,7 @@ ok('nom de serveur inconnu refusé', await status(alice, '/login', { headers: { 
 
 async function open(grantName) {
   await go(alice, '/access');
-  const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: grantName }).locator('a').click()]);
+  const [v] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: grantName }).locator('a').click()]);
   v.on('pageerror', e => errors.push(`vnc: ${e}`));
   v.on('console', m => { if (m.type() === 'error') errors.push(`vnc: ${m.text()}`); });
   trames = [];
@@ -220,7 +229,7 @@ ok('la session tient après Ctrl+Alt+Suppr et presse-papiers', await v.isVisible
 
 await go(chef, '/dashboard');
 await chef.screenshot({ path: `${SHOTS}/tableau-de-bord.png` });
-await chef.locator('tr', { hasText: 'PC-TEST-01' }).locator('button').click();
+await couper(chef, chef.locator('tr', { hasText: 'PC-TEST-01' }));
 await v.waitForSelector('#msg:not([hidden])', { timeout: 10000 });
 ok('coupure par l\'administrateur', /coupée par un administrateur/.test(await v.textContent('#msg')));
 
@@ -256,7 +265,7 @@ writeFileSync(`${D}/hors-dossier.txt`, 'ne doit jamais sortir');
 symlinkSync(`${D}/hors-dossier.txt`, `${D}/partage/lien.txt`);
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Serveurs'); await f.locator('button').click(); await flash(chef); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('ssh');
   await f.locator('[name=name]').fill('SRV-TEST-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(process.env.PORT_SSH || '2222');
   await f.locator('[name=acc_user]').fill('essai'); await f.locator('[name=acc_secret]').fill(readFileSync(`${W}/vncpass`, 'utf8').trim());
@@ -277,7 +286,7 @@ const message = async (p, re) => p.waitForFunction(r => new RegExp(r).test(docum
 const listeCible = p => p.locator('#ftcible li').allTextContents();
 async function explorateur(natif) {
   await go(alice, '/access');
-  const lien = await alice.locator('tr', { hasText: 'Fichiers' }).locator('a').getAttribute('href');
+  const lien = await alice.locator('.acces', { hasText: 'Fichiers' }).locator('a').getAttribute('href');
   const p = await alice.context().newPage();
   p.on('pageerror', e => errors.push(`fichiers: ${e}`));
   // Le choix d'un dossier passe par une fenêtre du système, qu'un essai ne peut pas piloter : le dossier
@@ -358,7 +367,7 @@ const [zip] = await Promise.all([y.waitForEvent('download', { timeout: 15000 }).
 ok('sans accès aux dossiers : dossier reçu en ZIP', zip?.suggestedFilename() === 'rapports.zip' && readFileSync(await zip.path()).subarray(0, 2).toString() === 'PK', await y.textContent('#ftmsg'));
 await y.screenshot({ path: `${SHOTS}/transfert-simple.png` });
 // Session coupée par un administrateur : l'explorateur se ferme avec elle.
-await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await go(chef, '/sessions'); await couper(chef, chef.locator('tr', { hasText: 'SRV-TEST-01' })); await flash(chef);
 ok('session coupée : explorateur fermé', await y.waitForSelector('#files', { state: 'hidden', timeout: 10000 }).then(() => true, () => false));
 await y.close();
 
@@ -379,7 +388,7 @@ const equipement = http.createServer((q, r) => {
 await new Promise(r => equipement.listen(0, '127.0.0.1', r));
 await go(chef, '/targets');
 { const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Consoles'); await f.locator('button').click(); }
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
   await f.locator('[name=name]').fill('CONSOLE-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(equipement.address().port));
   await f.locator('button').click(); }
@@ -387,7 +396,8 @@ await chef.locator('tr', { hasText: 'CONSOLE-01' }).locator('a').click();
 await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
 ok('autorisation de console web', /enregistrée/.test(await grant('Équipements', ['Clavier et souris', 'Motif obligatoire', 'Redemander le TOTP'], {}, 'Consoles')));
 await go(alice, '/access');
-const [web] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'CONSOLE-01' }).locator('a').click()]);
+ok('étiquettes de protocole de taille normale', (await alice.locator('.tag').evaluateAll(l => l.map(e => e.offsetHeight))).every(h => h > 0 && h < 40));
+const [web] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: 'CONSOLE-01' }).locator('a').click()]);
 web.on('pageerror', e => errors.push(`console web: ${e}`));
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', '000000');
 await web.click('main form button');
@@ -448,14 +458,14 @@ const recu2 = [];
 const voisin = http.createServer((q, r) => { recu2.push(`${q.method} ${q.url}`); r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><link rel="icon" href="data:,"><h1>Voisin prêt</h1>'); });
 await new Promise(r => voisin.listen(0, '127.0.0.1', r));
 await go(chef, '/targets');
-{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+{ const f = chef.locator('form', { hasText: 'Nouvel équipement' });
   await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
   await f.locator('[name=name]').fill('VOISIN-02'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(voisin.address().port));
   await f.locator('button').click(); }
 await chef.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click();
 await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
 await go(alice, '/access');
-const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click()]);
+const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('.acces', { hasText: 'VOISIN-02' }).locator('a').click()]);
 await webB.fill('[name=reason]', 'Comparaison'); await webB.fill('[name=code]', await code('alice')); await webB.click('main form button');
 ok('seconde console ouverte à une autre adresse', await webB.getByText('Voisin prêt').waitFor({ timeout: 10000 }).then(() => true, () => false) && new URL(webB.url()).host !== new URL(web.url()).host, webB.url());
 await web.reload();
@@ -471,7 +481,7 @@ await webB.close(); voisin.close();
 await go(chef, '/sessions');
 const ligne = chef.locator('tr', { hasText: 'CONSOLE-01' });
 ok('console web visible dans les sessions, avec son motif', /Console web/.test(await ligne.textContent()) && /Panne ventilateur/.test(await ligne.textContent()));
-await ligne.locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await couper(chef, ligne); await flash(chef);
 const avant = recu.length;
 await web.reload();
 ok('console web coupée par l\'administrateur', /coupée par un administrateur/.test(await web.textContent('body')) && recu.length === avant, await web.textContent('body'));
@@ -486,9 +496,9 @@ await go(chef, '/grants'); await chef.locator('tr', { hasText: 'Équipements' })
 await chef.locator('[name=timeframe]').selectOption({ label: 'Fermée' }); await chef.locator('[name=breakglass]').check();
 await chef.locator('main button', { hasText: 'Enregistrer' }).first().click(); await flash(chef);
 await go(alice, '/access');
-const acces = alice.locator('tr', { hasText: 'CONSOLE-01' });
+const acces = alice.locator('.acces', { hasText: 'CONSOLE-01' });
 ok('console web fermée hors plage, déblocage proposé', /Hors plage/.test(await acces.textContent()) && await acces.locator('a[href^="/console"], form[action^="/console"]').count() === 0);
-await acces.locator('a', { hasText: 'Débloquer' }).click();
+await acces.locator('a', { hasText: 'Déblocage exceptionnel' }).click();
 await alice.fill('[name=reason]', 'Astreinte'); await alice.fill('[name=code]', await code('alice')); await alice.click('main form button');
 ok('déblocage accordé', /Accès débloqué/.test(await flash(alice)), await flash(alice));
 await alice.screenshot({ path: `${SHOTS}/debloque.png` });
@@ -498,7 +508,7 @@ ok('console web ouverte pendant le déblocage', await web2.getByText('Équipemen
 ok('console rouverte : rien ne reste de la précédente', await web2.evaluate(() => localStorage.length) === 0 && recu.at(-1).endsWith(' '), recu.at(-1));
 await web2.evaluate(() => fetch('redemarrer?jeton=secret', { method: 'POST' }));
 await go(chef, '/sessions');
-await chef.locator('tr', { hasText: 'Astreinte' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+await couper(chef, chef.locator('tr', { hasText: 'Astreinte' })); await flash(chef);
 await web2.reload(); await web2.close(); equipement.close();
 await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'Astreinte' }).locator('a', { hasText: 'Relevé' }).click();
 const releve = await chef.textContent('main');
