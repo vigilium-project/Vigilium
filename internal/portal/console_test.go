@@ -182,8 +182,8 @@ func TestConsoleDansSessions(t *testing.T) {
 	s, _ := siteWeb(t)
 	admin := s.user(2, 6, auth.StageFull)
 	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,web) VALUES(1,'u1','bmc','','web','10.0.0.1',0,'panne',1,1)`)
-	for _, page := range []string{"/sessions", "/dashboard"} {
-		if b := s.do(admin, "GET", page, "").Body.String(); !strings.Contains(b, "Console web") || !strings.Contains(b, "Couper") {
+	for page, nom := range map[string]string{"/sessions": "Console web", "/dashboard": ">Web<"} {
+		if b := s.do(admin, "GET", page, "").Body.String(); !strings.Contains(b, nom) || !strings.Contains(b, `href="/sessions/1/couper"`) {
 			t.Errorf("%s ne montre pas la console ouverte", page)
 		}
 	}

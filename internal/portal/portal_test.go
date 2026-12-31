@@ -335,14 +335,16 @@ func TestPagesAndReaders(t *testing.T) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'mslogon',0)`)
 	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'<script>x</script>',1,1,1)`)
+	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(1,'<script>x</script>','<script>x</script>','<script>x','<script>x','192.0.2.1',0,'<script>x',?,'ssh')`, time.Now().Unix())
 	for _, route := range s.p.guarded {
 		method, path, _ := strings.Cut(route, " ")
 		path = strings.ReplaceAll(path, "{id}", "1")
 		if method == "POST" {
 			// /password, /logout, /profil/* et l'envoi d'un code e-mail pour une action sensible sont en
 			// libre-service (chacun gère son compte, ses clés, ou demande un code à sa propre adresse) :
-			// ils ne sont pas soumis à un droit d'écriture.
-			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && !strings.HasPrefix(path, "/profil/") {
+			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal sans rien écrire :
+			// il demande le droit de lire le journal (voir TestVerifierJournal).
+			if path != "/audit/verifier" && path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && !strings.HasPrefix(path, "/profil/") {
 				if w := s.do(reader, "POST", path, "do=delete&name=x"); w.Code != 403 {
 					t.Errorf("%s par un lecteur : %d", route, w.Code)
 				}

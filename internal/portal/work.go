@@ -38,29 +38,6 @@ func (p *Portal) state() chainState {
 	return p.chain
 }
 
-func (p *Portal) dashboard(c *req) error {
-	st, err := c.one(`SELECT (SELECT count(*) FROM vnc_sessions WHERE ended IS NULL) AS open,
- (SELECT count(*) FROM machines) AS machines,
- (SELECT count(*) FROM users WHERE disabled=0) AS users,
- (SELECT count(*) FROM throttle WHERE until>unixepoch()) AS blocked`)
-	if err != nil {
-		return err
-	}
-	open, err := c.rows(sessionSQL + ` WHERE ended IS NULL ORDER BY id DESC`)
-	if err != nil {
-		return err
-	}
-	watch := []row{} // le détail du journal demande le droit de le lire
-	if c.perms["audit"] > 0 {
-		if watch, err = c.rows(`SELECT ts,actor,ip,event,detail FROM audit WHERE event IN
- ('connexion.refusee','connexion.administrateur_complet','session.refusee','session.echec','acces.refuse') OR event LIKE 'autorisation.%' OR event LIKE 'role%' OR event LIKE 'console.%' ORDER BY id DESC LIMIT 8`); err != nil {
-			return err
-		}
-	}
-	return c.render("dashboard", "dashboard", "Tableau de bord", time.Now().Format("02/01/2006, 15:04"),
-		map[string]any{"Stats": st, "Open": open, "Watch": watch, "Chain": p.state()})
-}
-
 // mine liste les accès de l'utilisateur ?1. La colonne favorite (0/1) vient d'un LEFT JOIN
 // sur favorites : c'est un marque-page PUREMENT VISUEL ET PERSONNEL qui n'accorde AUCUN droit.
 // La jointure ne filtre donc rien et n'élargit jamais les accès : access.Check reste la seule
@@ -97,7 +74,7 @@ func (p *Portal) accessPage(c *req) error {
 		r["exception"] = !plage && permis && r["debloque"].(int64) > 0
 		r["open"] = plage || r["exception"].(bool)
 		r["bg"] = !r["open"].(bool) && permis
-		r["proto"] = protocole(r["kind"].(string))
+		r["proto"] = nomProtocole(r["kind"].(string))
 		out = append(out, r)
 	}
 	// Ses consoles ouvertes comptent dans son plafond : elle les voit et les ferme ici.
@@ -141,7 +118,7 @@ func filtresAcces(v url.Values, l []row) (f url.Values, groupes, protos []puce) 
 	noms, kinds := map[string]string{}, map[string]string{}
 	for _, r := range l {
 		noms[fmt.Sprint(r["mgroup_id"])] = r["mgroup"].(string)
-		kinds[r["kind"].(string)] = protocole(r["kind"].(string))
+		kinds[r["kind"].(string)] = nomProtocole(r["kind"].(string))
 	}
 	for cle, choix := range map[string]map[string]string{"groupe": noms, "proto": kinds} {
 		if x := v.Get(cle); choix[x] != "" {
@@ -168,16 +145,6 @@ func retenu(f url.Values, r row) bool {
 		strings.Contains(strings.ToLower(fmt.Sprint(r["machine"], " ", r["host"], " ", r["mgroup"])), strings.ToLower(f.Get("q")))
 }
 
-func protocole(kind string) string {
-	switch kind {
-	case "ssh":
-		return "SSH"
-	case "web":
-		return "Web"
-	}
-	return "VNC"
-}
-
 // conditions résume ce que la passerelle exige et garde pour les accès affichés, sans rien promettre de
 // plus : une condition qui ne vaut que pour certains le dit. Une session VNC ou SSH est enregistrée si
 // l'autorisation le demande, ou pendant un déblocage (access.Check) ; une console web ne l'est jamais, son
@@ -185,7 +152,7 @@ func protocole(kind string) string {
 func conditions(l []row) (out []string) {
 	n, total := map[string]int{}, map[string]int{"motif": len(l), "code": len(l)}
 	for _, r := range l {
-		k := protocole(r["kind"].(string))
+		k := nomProtocole(r["kind"].(string))
 		total[k]++
 		if r["record"] == int64(1) || r["exception"] == true {
 			n[k]++
@@ -381,18 +348,7 @@ func (p *Portal) breakGlassPost(c *req) error {
 
 // ---- Sessions, relecture, journal
 
-const sessionSQL = `SELECT id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,end_reason,recording,kill,hold,web FROM vnc_sessions`
-
-func (p *Portal) sessionsPage(c *req) error {
-	if c.perms["sessions"] == 0 && c.perms["recordings"] == 0 {
-		return errForbidden
-	}
-	l, err := c.rows(sessionSQL + ` ORDER BY ended IS NOT NULL,id DESC LIMIT 200`)
-	if err != nil {
-		return err
-	}
-	return c.render("sessions", "sessions", "Sessions", "Les 200 dernières sessions.", map[string]any{"Rows": l})
-}
+const sessionSQL = `SELECT id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,end_reason,recording,kill,hold,web,protocole FROM vnc_sessions`
 
 func (p *Portal) kill(c *req) error {
 	id := c.num("id")
@@ -451,73 +407,6 @@ func (p *Portal) baseEcrit(ctx context.Context) bool {
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `UPDATE smtp SET id=id WHERE id=1`)
 	return err == nil
-}
-
-// supervision montre l'occupation des enregistrements et l'espace disque. Le dossier des
-// enregistrements n'est lisible que par la passerelle (0700) : le portail l'interroge par la
-// socket. Si la passerelle ne répond pas, la page s'affiche quand même, sans les chiffres.
-func (p *Portal) supervision(c *req) error {
-	if c.perms["sessions"] < access.View && c.perms["recordings"] < access.View {
-		return errForbidden
-	}
-	d := map[string]any{"OK": false, "Err": "", "Nombre": 0, "Taille": "", "Libre": "", "Jours": 0, "Purge": false,
-		"Version": "", "Installe": int64(0), "Controle": int64(0), "Verdict": "",
-		"MajConnu": false, "MajSecurite": 0, "MajTotal": 0, "MajCalcule": int64(0),
-		"GwOK": false, "LibreBas": false, "Chain": p.state(),
-		"CertBastion": int64(0), "CertBastionProche": false, "CertsExpirants": []row{},
-		"BaseOK": p.baseEcrit(c.ctx()), "Serveur": []verif{}, "ServeurAt": int64(0)}
-	// Services et heure du système : contrôlés en root sur le serveur, le portail ne fait que lire. Le
-	// constat nomme des services et des sources de temps, donc la page ne le montre qu'à l'administrateur
-	// complet ; les autres ne voient que l'état.
-	if v := p.verifsServeur(); v != nil {
-		var l []verif
-		for _, x := range v.Points {
-			if x.Nom == "Services" || x.Nom == "Heure du serveur" {
-				l = append(l, x)
-			}
-		}
-		d["Serveur"], d["ServeurAt"] = l, v.Calcule
-	}
-	d["Version"], d["Installe"] = p.installee()
-	if e := p.etat(); e != nil {
-		d["Controle"], d["Verdict"] = e.Controle, e.Verdict
-	}
-	if m := p.majSysteme(); m != nil {
-		d["MajConnu"], d["MajSecurite"], d["MajTotal"], d["MajCalcule"] = true, m.Securite, m.Total, m.Calcule
-	}
-	switch code, out, err := c.call("/stockage", map[string]any{}); {
-	case err != nil:
-		d["Err"] = "Passerelle injoignable : information de stockage momentanément indisponible."
-	case code != http.StatusOK:
-		d["Err"] = "Information de stockage indisponible."
-	default:
-		jours := int(jnum(out["jours"]))
-		libres := uint64(jnum(out["libres"]))
-		d["OK"] = true
-		d["GwOK"] = true
-		d["Nombre"] = int(jnum(out["nombre"]))
-		d["Taille"] = humanBytes(uint64(jnum(out["octets"])))
-		d["Libre"] = humanBytes(libres)
-		d["LibreBas"] = libres < 2<<30 // moins de 2 Gio libres : espace disque à surveiller
-		d["Jours"] = jours
-		d["Purge"] = jours > 0
-	}
-	// Certificats proches de l'expiration : le certificat TLS du bastion lui-même et les empreintes
-	// épinglées des cibles (seuil 30 jours ; les déjà expirés sont inclus).
-	seuil := time.Now().Add(30 * 24 * time.Hour).Unix()
-	if p.CertExpiry != nil {
-		if t := p.CertExpiry(); !t.IsZero() {
-			d["CertBastion"] = t.Unix()
-			d["CertBastionProche"] = t.Unix() < seuil
-		}
-	}
-	expirants, err := c.rows(`SELECT m.name AS machine,c.fingerprint AS fingerprint,c.cert_expires AS expire
-FROM machine_certs c JOIN machines m ON m.id=c.machine_id WHERE c.cert_expires>0 AND c.cert_expires<? ORDER BY c.cert_expires`, seuil)
-	if err != nil {
-		return err
-	}
-	d["CertsExpirants"] = expirants
-	return c.render("supervision", "supervision", "Santé du bastion", "Services, espace disque et certificats.", d)
 }
 
 // maj est la page « Mise à jour », réservée à l'administrateur complet. Par défaut, elle guide vers la

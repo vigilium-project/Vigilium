@@ -7,7 +7,8 @@
 {{if .P.connect}}<a href="/access" {{if eq .Nav "access"}}aria-current="page"{{end}}>{{icone "key-round"}}<span class="nom">Mes accès</span></a>{{end}}
 {{if or .P.sessions .P.audit .P.recordings}}<h6><span>Supervision</span></h6>{{end}}
 {{if or .P.sessions .P.recordings}}<a href="/sessions" {{if eq .Nav "sessions"}}aria-current="page"{{end}}>{{icone "monitor"}}<span class="nom">Sessions</span></a>{{end}}
-{{if .P.audit}}<a href="/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>{{icone "scroll-text"}}<span class="nom">Journal d'audit</span></a>{{end}}
+{{if .P.audit}}<a href="/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>{{icone "scroll-text"}}<span class="nom">Journal d'audit</span></a>
+<a href="/alertes" {{if eq .Nav "alertes"}}aria-current="page"{{end}}>{{icone "bell"}}<span class="nom">Centre d'alertes</span>{{template "compte" .Cloche}}</a>{{end}}
 {{if or .P.sessions .P.recordings}}<a href="/supervision" {{if eq .Nav "supervision"}}aria-current="page"{{end}}>{{icone "activity"}}<span class="nom">Santé du bastion</span></a>{{end}}
 {{if or .P.grants .P.users .P.targets}}<h6><span>Accès</span></h6>{{end}}
 {{if .P.grants}}<a href="/grants" {{if eq .Nav "grants"}}aria-current="page"{{end}}>{{icone "shield-check"}}<span class="nom">Autorisations</span></a>{{end}}
@@ -22,14 +23,17 @@
 <a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>{{icone "mail"}}<span class="nom">Réglages SMTP</span></a>{{end}}
 </div>
 <div class="me"><details class="profil"><summary title="{{.Me.Display}}, {{.Role}} : mon compte"><span class="avatar" aria-hidden="true">{{initiales .Me.Display}}</span><span class="nom"><b>{{.Me.Display}}</b><small>{{.Role}}</small><small>{{.Facteur}}</small></span>{{icone "chevron-up"}}</summary><div class="compte"><a href="/password">{{icone "lock"}}Mot de passe</a><a href="/profil">{{icone "fingerprint"}}Mes clés</a></div></details><form method="post" action="/logout"><button title="Se déconnecter" aria-label="Se déconnecter">{{icone "log-out"}}</button></form></div></nav>
-<main><header><div><h1>{{.Title}}</h1><p>{{.Sub}}</p></div>{{if eq .Nav "grants"}}{{if eq .Title "Autorisations"}}{{if ge .P.grants 2}}<a class="btn" href="/grants/0">{{icone "shield-check"}}Nouvelle autorisation</a>{{end}}{{end}}{{end}}</header>
+<div class="corps">{{if or .Cherche .Cloche}}<div class="haut">{{if .Cherche}}<form class="cherche" role="search" method="get" action="/recherche">{{icone "search"}}<input type="search" name="q" maxlength="64" minlength="2" required placeholder="Rechercher un équipement, un utilisateur, une session" aria-label="Recherche dans tout le bastion"></form>{{end}}{{with .Cloche}}<a class="cloche" href="/alertes" title="Centre d'alertes" aria-label="Centre d'alertes">{{icone "bell"}}{{template "compte" .}}</a>{{end}}</div>{{end}}
+<main><header><div><h1>{{.Title}}</h1>{{if eq .Nav "dashboard"}}<p>{{.D.Jour}} · <span id="fraicheur">actualisé à <span data-v="heure">{{.D.Heure}}</span></span></p>{{else}}<p>{{.Sub}}</p>{{end}}</div>{{if eq .Nav "grants" "dashboard"}}{{if eq .Title "Autorisations" "Tableau de bord"}}{{if ge .P.grants 2}}<a class="btn" href="/grants/0">{{icone "shield-check"}}Nouvelle autorisation</a>{{end}}{{end}}{{end}}</header>
 {{if .Alerte}}<div class="flash bad" role="status">{{.Alerte}}</div>{{end}}{{with .Flash}}<div class="flash {{if .Bad}}bad{{end}}" role="status">{{.Text}}</div>{{end}}{{end}}
 
-{{define "end"}}</main></div><script src="/static/menu.js" defer></script><script src="/static/idle.js" defer></script></body></html>{{end}}
+{{define "compte"}}<span class="nb"{{if not (and .Connu .N)}} hidden{{end}}><span data-v="a.n">{{.N}}</span><span class="lu"> alertes non vues</span></span>{{end}}
+
+{{define "end"}}</main></div></div><script src="/static/menu.js" defer></script><script src="/static/idle.js" defer></script></body></html>{{end}}
 
 {{define "once"}}{{if .}}<div class="panel once"><h2>Mot de passe provisoire de {{.Name}}</h2><span class="mono">{{.Password}}</span><p>Il s'affiche une seule fois et expire dans 24 heures. Transmettez-le de vive voix. La personne devra inscrire son TOTP puis changer ce mot de passe.</p></div>{{end}}{{end}}
 
-{{define "chain"}}{{if .At.IsZero}}<b>Vérification</b><span>journal en cours de contrôle</span>{{else if .OK}}<b class="good">Journal intact</b><span>{{.Lines}} lignes, vérifiées à {{.At.Format "15:04"}}</span>{{else}}<b class="wrong">Journal modifié</b><span>contrôle à {{.At.Format "15:04"}}</span>{{end}}{{end}}
+{{define "chain"}}{{if .At.IsZero}}<b>Vérification</b><span>journal en cours de contrôle</span>{{else if .OK}}<b class="good">Journal intact</b><span>{{.Lines}} lignes, vérifiées à {{.At.Format "15:04"}}</span>{{else}}<b class="wrong">Journal modifié</b><span>rupture à la ligne {{.Lines}}, contrôle à {{.At.Format "15:04"}}</span>{{end}}{{end}}
 
 {{define "login"}}{{template "head" "Connexion"}}<body>{{if .Fond}}<img class="fond" src="/fond-connexion" alt="" width="1920" height="1080"><div class="voile" aria-hidden="true"></div>{{end}}<div class="gate{{if .Fond}} avecfond{{end}}"><form class="panel" method="post" action="/login"><img class="brandmark" src="/static/logo.svg" alt=""><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
@@ -113,14 +117,78 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <script src="/static/webauthn.js" defer></script>
 {{template "end"}}{{end}}
 
-{{define "dashboard"}}{{template "top" .}}
-<div class="panel stats"><div><b>{{.D.Stats.open}}</b><span>sessions ouvertes</span></div><div><b>{{.D.Stats.blocked}}</b><span>blocages en cours</span></div><div><b>{{.D.Stats.users}}</b><span>utilisateurs actifs</span></div><div><b>{{.D.Stats.machines}}</b><span>cibles</span></div><div class="end">{{template "chain" .D.Chain}}</div></div>
-<div class="panel"><h2>Sessions en cours</h2>{{if .D.Open}}<table><tr><th>Utilisateur</th><th>Cible</th><th>Compte</th><th>Droits</th><th>Depuis</th><th></th></tr>
-{{range .D.Open}}<tr><td class="nw">{{.user_name}}<small>{{.ip}}</small></td><td>{{.machine_name}}</td><td class="mono">{{dash .account_name}}</td><td>{{if .web}}<span class="tag">Console web</span>{{end}}{{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td>{{ago .started}}</td><td class="r">{{if ge $.P.sessions 2}}<form method="post" action="/sessions"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Couper</button></form>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune session ouverte.</p>{{end}}</div>
-{{if .P.audit}}<div class="panel"><h2>À surveiller</h2>{{if .D.Watch}}<table><tr><th>Quand</th><th>Qui</th><th>Événement</th><th>Détail</th></tr>{{range .D.Watch}}<tr><td class="nw">{{when .ts}}</td><td class="nw">{{.actor}}<small>{{.ip}}</small></td><td>{{template "event" .event}}</td><td>{{.detail}}</td></tr>{{end}}</table>{{else}}<p class="note">Rien à signaler.</p>{{end}}</div>{{end}}
+{{define "dashboard"}}{{template "top" .}}{{$v := .D.Vue}}
+<p id="perime" class="flash bad" role="status" hidden></p>
+<div class="cartes" id="tableau">
+<section class="panel carte"><h2>Sessions actives</h2><span class="ic acc">{{icone "monitor"}}</span><p class="gros" data-v="s.n">{{index $v.V "s.n"}}</p><p class="turq" data-v="s.proto">{{index $v.V "s.proto"}}</p><p class="pied"><a href="/sessions?e=encours" data-v="s.jour">{{index $v.V "s.jour"}}</a></p></section>
+{{if .P.targets}}<section class="panel carte"><h2>Équipements</h2><span class="ic turq">{{icone "server"}}</span><p class="gros" data-v="e.n">{{index $v.V "e.n"}}</p><p data-v="e.groupes">{{index $v.V "e.groupes"}}</p><p class="pied">{{if .P.users}}<a href="/users" data-v="e.users">{{index $v.V "e.users"}}</a>{{else}}<a href="/targets">Voir les équipements</a>{{end}}</p></section>{{else if .P.users}}<section class="panel carte"><h2>Utilisateurs</h2><span class="ic turq">{{icone "users"}}</span><p class="gros moyen" data-v="e.users">{{index $v.V "e.users"}}</p><p class="pied"><a href="/users">Voir les utilisateurs</a></p></section>{{end}}
+{{if .P.audit}}<section class="panel carte"><h2>Alertes de sécurité</h2><span class="ic bad">{{icone "triangle-alert"}}</span><p class="gros" data-v="a.n">{{index $v.V "a.n"}}</p><p class="{{index $v.C "a.texte"}}" data-v="a.texte" data-c="a.texte">{{index $v.V "a.texte"}}</p><p class="pied"><a href="/alertes" data-v="a.pied">{{index $v.V "a.pied"}}</a></p></section>{{end}}
+<section class="panel carte"><h2>Intégrité du journal</h2><span class="ic ok">{{icone "shield-check"}}</span><p class="gros moyen {{index $v.C "h.journal"}}" data-v="h.journal" data-c="h.journal">{{index $v.V "h.journal"}}</p><p>chaîne SHA-256</p><p class="pied" data-v="h.journal.n">{{index $v.V "h.journal.n"}}</p></section>
+</div>
+<div class="grille large">
+{{$a := .D.Activite}}<section class="panel" id="activite"><div class="tete"><h2>Activité récente</h2>
+<form class="filtre" method="get" role="search" aria-label="Filtrer l'activité">{{if $a.F}}<input type="hidden" name="f" value="{{$a.F}}">{{end}}<input type="search" name="q" value="{{$a.Q}}" maxlength="64" placeholder="Filtrer…" aria-label="Filtrer l'activité par utilisateur ou équipement"><select name="par" aria-label="Lignes par page"><option value="5" {{if eq $a.Par 5}}selected{{end}}>5 lignes</option><option value="10" {{if eq $a.Par 10}}selected{{end}}>10 lignes</option><option value="25" {{if eq $a.Par 25}}selected{{end}}>25 lignes</option></select><button class="btn s sm">Filtrer</button></form>{{template "puces" $a.Filtres}}</div>
+<table class="actu"><thead><tr><th>Session</th><th>Heure</th><th>Utilisateur</th><th>Équipement</th><th>Protocole</th><th>Statut</th><th><span class="lu">Actions</span></th></tr></thead><tbody data-liste="activite">{{range index $v.Listes "activite"}}{{template "l-activite" .}}{{end}}</tbody></table>
+<template data-modele="activite">{{template "l-activite" ligneVide}}</template>
+{{if not (index $v.Listes "activite")}}<p class="note" data-vide="activite">Aucune ligne ne correspond.</p>{{end}}
+<div class="pied"><span class="note" data-v="l.compte">{{index $v.V "l.compte"}}</span>{{template "pages" $a}}</div></section>
+<section class="panel" id="sante"><div class="tete"><h2>Santé du bastion</h2><span class="note" data-v="h.bilan">{{index $v.V "h.bilan"}}</span></div>
+<dl class="etats">{{range .D.Points}}{{template "point" .}}{{end}}</dl><p><a href="/supervision">Ouvrir la page Santé</a></p></section>
+</div>
+{{with .D.G}}<div class="grille" id="graphes">
+<section class="panel"><div class="tete"><h2>{{.Titre}}</h2>{{template "puces" .Periodes}}</div>
+<ol class="barres n{{.Jours}}">{{range .Barres}}<li{{if .Courant}} class="courant"{{end}}><span class="val">{{.N}}</span><svg viewBox="0 0 10 100" preserveAspectRatio="none" role="img" aria-label="{{.Titre}} : {{.N}} sessions"><title>{{.Titre}} : {{.N}} sessions, SSH {{index .Par 0}}, VNC {{index .Par 1}}, Web {{index .Par 2}}{{if index .Par 3}}, non connu {{index .Par 3}}{{end}}</title><rect x="0" y="0" width="10" height="100" class="fondbarre"></rect><rect x="0" y="{{.Haut}}" width="10" height="{{.Hauteur}}" class="barre"></rect></svg><span class="nombarre{{if .Repere}} repere{{end}}">{{.Nom}}</span></li>{{end}}</ol>
+<details class="valeurs"><summary>Voir les valeurs</summary><table><tr><th>Quand</th><th>Total</th><th>SSH</th><th>VNC</th><th>Web</th><th>Non connu</th></tr>{{range .Barres}}<tr><td>{{.Titre}}</td><td>{{.N}}</td>{{range .Par}}<td>{{.}}</td>{{end}}</tr>{{end}}</table></details>
+<p class="note">Comptées à leur ouverture, à l'heure du serveur. Calculé à {{$.D.Heure}}.</p></section>
+<section class="panel"><div class="tete"><h2>Répartition par protocole</h2><span class="note">{{.Total}} sessions · {{if eq .Jours 1}}24 h{{else}}{{.Jours}} j{{end}}</span></div>
+{{if .Total}}<div class="repartition"><svg viewBox="0 0 120 120" role="img" aria-label="Répartition des {{.Total}} sessions par protocole, détaillée dans la légende">{{range .Parts}}{{if .N}}<circle cx="60" cy="60" r="48" pathLength="100" class="{{.Classe}}" stroke-dasharray="{{.Trait}} 100" stroke-dashoffset="{{.Debut}}" transform="rotate(-90 60 60)"><title>{{.Nom}} : {{.N}} sessions, {{.Pct}} %</title></circle>{{end}}{{end}}<text x="60" y="60" text-anchor="middle" dominant-baseline="central">{{.Total}}</text></svg>
+<ul>{{range .Parts}}<li><span class="pastille {{.Classe}}" aria-hidden="true"></span>{{.Nom}} <b>{{.N}}</b> <span class="note">{{.Pct}} %</span></li>{{end}}</ul></div>{{else}}<p class="note">Aucune session sur cette période.</p>{{end}}</section>
+</div>{{end}}
+<div class="grille trois">
+<section class="panel"><div class="tete"><h2>Intégrité des journaux</h2><span class="note">distinct des services</span></div>{{template "integrite" .}}</section>
+{{if .P.audit}}<section class="panel"><div class="tete"><h2>Centre d'alertes</h2></div>
+<ul class="alertes" data-liste="alertes">{{range index $v.Listes "alertes"}}{{template "l-alerte" .}}{{end}}</ul>
+<template data-modele="alertes">{{template "l-alerte" ligneVide}}</template>
+{{if not (index $v.Listes "alertes")}}<p class="note" data-vide="alertes">Rien à signaler sur 24 h.</p>{{end}}
+<p><a href="/alertes">Ouvrir le centre d'alertes</a></p></section>{{end}}
+{{if .P.targets}}<section class="panel"><div class="tete"><h2>Équipements</h2>{{if ge .P.targets 2}}<a class="btn s sm" href="/targets">{{icone "plus"}}Ajouter</a>{{end}}</div>
+{{if .D.Groupes}}<table class="simple">{{range .D.Groupes}}<tr><td>{{.name}}</td><td class="r note">{{accord .n "équipement" "équipements"}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucun groupe.</p>{{end}}<p><a href="/targets">Gérer les équipements</a></p></section>{{end}}
+</div>
+<script src="/static/tableau.js" defer></script>
 {{template "end"}}{{end}}
 
-{{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec") (eq . "acces.refuse")}}bad{{else if eq . "connexion.administrateur_complet"}}warn{{end}}">{{.}}</span>{{end}}
+{{define "puces"}}<div class="puces">{{range .}}<a href="{{.URL}}"{{if .Actif}} aria-current="true"{{end}}>{{.Nom}}</a>{{end}}</div>{{end}}
+
+{{define "pages"}}{{if gt .Pages 1}}<div class="pages" role="navigation" aria-label="Pages">{{if .Prec}}<a href="{{.Prec}}" rel="prev" aria-label="Page précédente">{{icone "chevron-left"}}</a>{{end}}{{range .Liens}}{{if .URL}}<a href="{{.URL}}"{{if .Actif}} aria-current="page"{{end}}>{{.Nom}}</a>{{else}}<span>{{.Nom}}</span>{{end}}{{end}}{{if .Suiv}}<a href="{{.Suiv}}" rel="next" aria-label="Page suivante">{{icone "chevron-right"}}</a>{{end}}</div>{{end}}{{end}}
+
+{{define "l-activite"}}<tr><td class="mono nw" data-t="num">{{index .T "num"}}</td><td class="nw" data-t="heure">{{index .T "heure"}}</td><td data-t="qui">{{index .T "qui"}}</td><td><b data-t="quoi">{{index .T "quoi"}}</b></td><td><span class="tag {{index .C "proto"}}" data-t="proto" data-c="proto">{{index .T "proto"}}</span></td><td><span class="tag {{index .C "statut"}}" data-t="statut" data-c="statut">{{index .T "statut"}}</span><small data-t="note">{{index .T "note"}}</small></td><td class="r"><a class="btn d sm" href="{{index .H "couper"}}" data-h="couper"{{if not (index .H "couper")}} hidden{{end}}>Couper</a><a class="detail" href="{{index .H "detail"}}" data-h="detail">Détail{{icone "chevron-right"}}</a></td></tr>{{end}}
+
+{{define "l-alerte"}}<li class="{{index .C "bord"}}" data-c="bord"><b data-t="titre">{{index .T "titre"}}</b><span data-t="detail">{{index .T "detail"}}</span><small><span data-t="quand">{{index .T "quand"}}</span> <span class="mono" data-t="evenement">{{index .T "evenement"}}</span> <span data-t="vue">{{index .T "vue"}}</span></small></li>{{end}}
+
+{{define "point"}}<div><dt>{{.Nom}}</dt><dd><span class="tag {{.Etat}}" data-v="h.{{.Cle}}" data-c="h.{{.Cle}}">{{.Texte}}</span><small data-v="h.{{.Cle}}.n">{{.Note}}</small></dd></div>{{end}}
+
+{{define "integrite"}}{{$c := .D.Chain}}<div class="chaine {{if $c.At.IsZero}}{{else if $c.OK}}ok{{else}}bad{{end}}">{{if and (not $c.At.IsZero) (not $c.OK)}}{{icone "shield-alert"}}{{else}}{{icone "shield-check"}}{{end}}<div>{{template "chain" $c}}</div></div>
+{{if .D.Premiere}}<p class="note">Première ligne : {{when .D.Premiere}}</p>{{end}}{{if .D.Empreinte}}<p class="note">Dernière empreinte : <span class="mono empreinte" title="{{.D.Empreinte}}">{{.D.Empreinte}}</span></p>{{end}}
+{{with .D.Stock}}<p class="note">Enregistrements : {{accord (entier .Nombre) "fichier" "fichiers"}}, {{if .Manquants}}<b class="wrong">{{accord (entier .Manquants) "manquant" "manquants"}}</b>{{else}}aucun manquant{{end}}, relevé à {{.Quand.Format "15:04"}}</p>{{else}}<p class="note">Enregistrements : indisponible, la passerelle n'a pas donné ses chiffres.</p>{{end}}
+{{if .P.audit}}<form method="post" action="/audit/verifier"><input type="hidden" name="retour" value="/{{.Nav}}"><button class="btn s">{{icone "refresh-cw"}}Vérifier maintenant</button></form>{{end}}{{end}}
+
+{{define "alertes"}}{{template "top" .}}
+<div class="puces"><a href="/alertes"{{if eq .D.J 1}} aria-current="true"{{end}}>24 h</a><a href="/alertes?j=7"{{if eq .D.J 7}} aria-current="true"{{end}}>7 jours</a></div>
+<div class="panel"><div class="tete"><h2>{{accord (entier .D.N) "alerte" "alertes"}} à voir</h2><span class="note">{{accord .D.Bloques "blocage" "blocages"}} de connexion en cours</span></div>
+{{if .D.Alertes}}<ul class="alertes">{{range .D.Alertes}}<li class="{{if not .Vue}}{{.Etat}}{{end}}"><div><b>{{.Titre}}</b>{{if .Vue}} <span class="tag">Vue</span>{{else if eq .Etat "bad"}} <span class="tag bad">À traiter</span>{{else}} <span class="tag warn">À surveiller</span>{{end}}<span>{{.Detail}}</span><small>{{when .Quand}}{{if .Evenement}} <span class="mono">{{.Evenement}}</span>{{end}}{{if .Vue}}, vue par {{.VuPar}} le {{when .VuLe}}{{end}}{{if .Verrou}}, reste affichée tant que la chaîne est rompue{{end}}</small></div>
+<div class="r"><a class="btn s sm" href="{{.Lien}}">Voir<span class="lu"> le détail : {{.Titre}}, {{.Qui}}</span></a>{{if and $.D.Voir (not .Vue) (not .Verrou)}} <form method="post" action="/alertes{{if eq $.D.J 7}}?j=7{{end}}"><input type="hidden" name="cle" value="{{.Cle}}"><input type="hidden" name="fait" value="{{.Fait}}"><button class="btn s sm">{{icone "check"}}Vu<span class="lu"> : {{.Titre}}, {{.Qui}}</span></button></form>{{end}}</div></li>{{end}}</ul>{{else}}<p class="note">Rien à signaler.</p>{{end}}
+<p class="note">« Vu » n'efface rien : l'alerte et le journal restent, et un fait nouveau la fait reparaître. Un état qui dure (disque, service, certificat) est rappelé chaque jour.{{if not .D.Sante}} Les services, le disque et les certificats demandent le droit de lire la page Santé.{{end}}</p></div>
+<div class="panel"><h2>Derniers événements sensibles</h2>{{if .D.Derniers}}<table><tr><th>Quand</th><th>Qui</th><th>Événement</th><th>Détail</th></tr>{{range .D.Derniers}}<tr><td class="nw">{{when .ts}}</td><td class="nw">{{.actor}}<small>{{.ip}}</small></td><td>{{template "event" .event}}</td><td>{{.detail}}</td></tr>{{end}}</table>{{else}}<p class="note">Rien à signaler.</p>{{end}}<p class="note">Refus, échecs, changements de droits et commandes de la console du serveur. Les plus anciens : <a href="/audit">journal d'audit</a>.</p></div>
+{{template "end"}}{{end}}
+
+{{define "recherche"}}{{template "top" .}}
+<form class="filter" method="get" action="/recherche"><input type="search" name="q" value="{{.D.Q}}" maxlength="64" aria-label="Rechercher"><button class="btn s">Rechercher</button></form>
+{{if .D.Court}}<div class="panel"><p class="note">Écrivez au moins deux caractères : un nom, une adresse, ou un numéro de session.</p></div>{{end}}
+{{range .D.Listes}}<div class="panel"><div class="tete"><h2>{{.Titre}}</h2><a href="{{.Tout}}">Voir la page</a></div>{{if .Lignes}}<table class="simple">{{range .Lignes}}<tr><td><a href="{{.URL}}">{{.Nom}}</a><small>{{.Detail}}</small></td></tr>{{end}}</table>{{else}}<p class="note">{{.Vide}}</p>{{end}}</div>{{end}}
+{{if not .D.Court}}<p class="note">Cinq résultats au plus par catégorie. Seules les catégories que vous pouvez ouvrir sont interrogées.</p>{{end}}
+{{template "end"}}{{end}}
+
+{{define "event"}}<span class="tag {{if or (eq . "connexion.refusee") (eq . "session.refusee") (eq . "session.echec") (eq . "acces.refuse") (eq . "session.ssh.refusee") (eq . "session.ssh.echec") (eq . "session.web.refusee")}}bad{{else if or (eq . "connexion.administrateur_complet") (eq . "acces.debloque")}}warn{{end}}">{{.}}</span>{{end}}
 
 {{define "access"}}{{template "top" .}}
 <form class="filter" method="get" role="search"><input type="search" name="q" value="{{.D.Filtre.Get "q"}}" placeholder="Nom, adresse ou groupe" aria-label="Rechercher un équipement">{{range $k, $v := .D.Filtre}}{{if ne $k "q"}}<input type="hidden" name="{{$k}}" value="{{index $v 0}}">{{end}}{{end}}<button class="btn s">{{icone "search"}}Rechercher</button></form>
@@ -217,10 +285,40 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <link rel="stylesheet" href="/static/xterm/xterm.css">
 <script src="/static/xterm/xterm.js"></script><script src="/static/xterm/addon-fit.js"></script><script type="module" src="/static/terminal.js"></script></body></html>{{end}}
 
-{{define "sessions"}}{{template "top" .}}
-<div class="panel">{{if .D.Rows}}<table><tr><th>N°</th><th>Utilisateur</th><th>Cible</th><th>Droits</th><th>Début</th><th>Fin</th><th></th></tr>
-{{range .D.Rows}}<tr><td class="nw">{{.id}}</td><td class="nw">{{.user_name}}<small>{{.ip}}</small></td><td>{{.machine_name}}<small>{{dash .account_name}}{{if .reason}}, « {{.reason}} »{{end}}</small></td><td>{{if .web}}<span class="tag">Console web</span>{{end}}{{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td class="nw">{{when .started}}</td><td class="nw">{{if .ended}}{{when .ended}}<small>{{.end_reason}}</small>{{else}}<span class="tag ok">En cours</span>{{end}}</td>
-<td class="r">{{if .ended}}{{if and .web $.P.recordings}}<a class="btn s sm" href="/releve?id={{.id}}">Relevé</a>{{end}}{{if .recording}}{{if $.P.recordings}}<a class="btn s sm" href="/replay?id={{.id}}" target="_blank" rel="noopener">Relire</a>{{end}}{{if or (ge $.P.sessions 2) (ge $.P.recordings 2)}}{{if .hold}}<span class="tag warn">Gelé</span> <form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{.id}}"><button class="btn s sm">Dégeler</button></form>{{else}}<form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{.id}}"><input type="hidden" name="hold" value="1"><button class="btn s sm">Geler</button></form>{{end}}{{end}}{{end}}{{else if ge $.P.sessions 2}}<form method="post" action="/sessions"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm">Couper</button></form>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune session.</p>{{end}}</div>
+{{define "sessions"}}{{template "top" .}}{{$g := .D.Page}}
+<div class="panel"><div class="tete">{{template "puces" .D.Etats}}{{template "puces" $g.Filtres}}
+<form class="filtre" method="get" role="search" aria-label="Filtrer les sessions">{{if $g.F}}<input type="hidden" name="f" value="{{$g.F}}">{{end}}{{if $g.E}}<input type="hidden" name="e" value="{{$g.E}}">{{end}}<input type="search" name="q" value="{{$g.Q}}" maxlength="64" placeholder="Filtrer…" aria-label="Filtrer par utilisateur, équipement, compte, motif ou numéro"><button class="btn s sm">Filtrer</button></form></div>
+{{if .D.Rows}}<table><tr><th>N°</th><th>Utilisateur</th><th>Équipement</th><th>Droits</th><th>Début</th><th>Fin</th><th></th></tr>
+{{range .D.Rows}}<tr><td class="nw"><a href="/sessions/{{.id}}" aria-label="Fiche de la session n° {{.id}}">{{.id}}</a></td><td class="nw">{{.user_name}}<small>{{.ip}}</small></td><td>{{.machine_name}}<small>{{dash .account_name}}{{if .reason}}, « {{.reason}} »{{end}}</small></td><td>{{if .web}}<span class="tag p-web">Console web</span>{{else if .protocole}}<span class="tag p-{{.protocole}}">{{if eq .protocole "ssh"}}SSH{{else}}VNC{{end}}</span>{{else}}<span class="tag">Non connu</span>{{end}} {{range features .features}}<span class="tag acc">{{.}}</span> {{end}}</td><td class="nw">{{when .started}}</td><td class="nw">{{if .ended}}{{when .ended}}<small>{{.end_reason}}</small>{{else}}<span class="tag ok">En cours</span>{{end}}</td>
+<td class="r">{{template "actionsession" (actions . $.P)}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune session.</p>{{end}}
+<div class="pied"><span class="note">{{if $g.Total}}{{milliers $g.De}} à {{milliers $g.A}} sur {{milliers $g.Total}}{{end}}</span>{{template "pages" $g}}</div></div>
+{{template "end"}}{{end}}
+
+{{define "actionsession"}}{{$s := .S}}{{if $s.ended}}{{if and $s.web .P.recordings}}<a class="btn s sm" href="/releve?id={{$s.id}}">Relevé</a>{{end}}{{if $s.recording}}{{if .P.recordings}}<a class="btn s sm" href="/replay?id={{$s.id}}" target="_blank" rel="noopener">Relire</a>{{end}}{{if or (ge .P.sessions 2) (ge .P.recordings 2)}}{{if $s.hold}}<span class="tag warn">Gelé</span> <form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{$s.id}}"><button class="btn s sm">Dégeler</button></form>{{else}}<form method="post" action="/sessions/hold"><input type="hidden" name="id" value="{{$s.id}}"><input type="hidden" name="hold" value="1"><button class="btn s sm">Geler</button></form>{{end}}{{end}}{{end}}{{else if ge .P.sessions 2}}<a class="btn d sm" href="/sessions/{{$s.id}}/couper">Couper</a>{{end}}{{end}}
+
+{{define "infosession"}}<dl class="fiche"><div><dt>Utilisateur</dt><dd>{{.user_name}}</dd></div><div><dt>Équipement</dt><dd>{{.machine_name}}</dd></div><div><dt>Protocole</dt><dd><span class="tag p-{{.proto}}">{{.protonom}}</span></dd></div><div><dt>Compte cible</dt><dd>{{dash .account_name}}</dd></div><div><dt>Motif saisi</dt><dd>{{dash .reason}}</dd></div><div><dt>Adresse source</dt><dd>{{.ip}}</dd></div>{{end}}
+
+{{define "session"}}{{template "top" .}}{{$s := .D.S}}
+<div class="actions entete"><a class="btn s sm" href="/sessions">{{icone "chevron-left"}}Toutes les sessions</a>{{template "actionsession" (actions $s .P)}}</div>
+<div class="grille"><section class="panel"><h2>Informations</h2>{{template "infosession" $s}}
+<div><dt>Autorisation</dt><dd>{{$s.grant_name}}</dd></div>
+<div><dt>Droits</dt><dd>{{range features $s.features}}<span class="tag acc">{{.}}</span>{{else}}Aucune fonction particulière{{end}}</dd></div>
+<div><dt>Début</dt><dd>{{when $s.started}}</dd></div>
+<div><dt>Fin</dt><dd>{{if $s.ended}}{{when $s.ended}}<small>{{$s.end_reason}}</small>{{else}}<span class="tag ok">En cours</span>{{end}}</dd></div>
+<div><dt>Durée</dt><dd>{{$s.duree}}{{if not $s.ended}}<small>à {{.D.Mesure}}</small>{{end}}</dd></div>
+<div><dt>Enregistrement</dt><dd>{{if $s.recording}}{{if .D.Manque}}<span class="tag bad">Manquant</span>{{else}}Oui{{end}}{{if $s.hold}} <span class="tag warn">Gelé</span>{{end}}<small>{{.D.Taille}}</small>{{else if $s.web}}Relevé au journal<small>L'écran d'une console web n'est pas filmé.</small>{{else}}Aucun fichier<small>Session non enregistrée, ou enregistrement supprimé après la durée de conservation.</small>{{end}}</dd></div></dl></section>
+<section class="panel"><div class="tete"><h2>Chronologie de la session</h2><span class="note">depuis le journal d'audit</span></div>
+{{if .D.VoitChrono}}{{if .D.Chrono}}<ol class="chrono">{{range .D.Chrono}}<li class="{{.Etat}}"><time>{{instant .Quand}}</time><div><b>{{.Titre}}</b>{{if .Detail}}<span>{{.Detail}}</span>{{end}}</div></li>{{end}}</ol>{{else}}<p class="note">Aucune ligne au journal ne porte ce numéro de session.</p>{{end}}
+{{if .D.Suite}}<p class="note">Seules les premières lignes sont montrées.</p>{{end}}
+{{if $s.web}}<p class="note">Les actions et les réponses de l'équipement sont dans le relevé de la console, disponible à sa fermeture.</p>{{end}}
+<p class="note">Seuls les événements inscrits avec le numéro de cette session y figurent.{{if .D.Journal}} <a href="{{.D.Journal}}">Chercher ce numéro dans le journal</a>{{else}} Leur détail demande le droit de lire le journal.{{end}}</p>{{else}}<p class="note">La chronologie demande le droit de lire le journal ou les enregistrements.</p>{{end}}</section></div>
+{{template "end"}}{{end}}
+
+{{define "couper"}}{{template "top" .}}{{$s := .D.S}}
+<div class="panel narrow">{{template "infosession" $s}}<div><dt>Ouverte depuis</dt><dd>{{$s.duree}}<small>{{when $s.started}}</small></dd></div></dl>
+{{if $s.ended}}<p class="flash bad" role="status">Cette session est déjà terminée. Il n'y a rien à couper.</p><div class="actions"><a class="btn s" href="/sessions/{{$s.id}}">Voir la fiche</a></div>
+{{else}}<p>La personne perd la main en quelques secondes, sans avertissement. Un travail non enregistré sur l'équipement peut être perdu. La coupure est inscrite au journal à votre nom.</p>
+<div class="actions"><form method="post" action="/sessions"><input type="hidden" name="id" value="{{$s.id}}"><button class="btn d">{{icone "x"}}Couper la session</button></form><a class="btn s" href="/sessions/{{$s.id}}">Annuler</a></div>{{end}}</div>
 {{template "end"}}{{end}}
 
 {{define "releve"}}{{template "top" .}}{{$s := .D.S}}
@@ -231,30 +329,30 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <p class="note">Les pages affichées, les paramètres et ce qui a été saisi n'y figurent pas. Compléter au besoin par le journal de l'équipement.</p></div>
 {{template "end"}}{{end}}
 
-{{define "supervision"}}{{template "top" .}}
-<div class="panel"><h2>État des services</h2><table>
-<tr><td>Portail web</td><td><span class="tag ok">actif</span></td></tr>
-<tr><td>Passerelle (socket interne)</td><td>{{if .D.GwOK}}<span class="tag ok">joignable</span>{{else}}<span class="tag bad">injoignable</span>{{end}}</td></tr>
-<tr><td>Base de données</td><td>{{if .D.BaseOK}}<span class="tag ok">lecture et écriture</span>{{else}}<span class="tag bad">en défaut</span>{{end}}</td></tr>
-<tr><td>Journal (chaîne d'intégrité)</td><td>{{template "chain" .D.Chain}}</td></tr>
-{{range .D.Serveur}}<tr><td>{{.Nom}}</td><td>{{if eq .Etat "ok"}}<span class="tag ok">bon</span>{{else if eq .Etat "info"}}<span class="tag">information</span>{{else if eq .Etat "defaut"}}<span class="tag bad">à corriger</span>{{else}}<span class="tag warn">à surveiller</span>{{end}}{{if $.P.full}} <small>{{.Constat}}</small>{{end}}</td></tr>{{end}}
-</table><p class="note">Portail, passerelle, base et journal : mesurés à l'instant par le portail, la chaîne du journal étant revérifiée périodiquement. {{if .D.ServeurAt}}Services et heure : contrôlés sur le serveur le {{when .D.ServeurAt}}.{{else}}Services et heure : aucun contrôle récent du serveur, leur état est inconnu.{{end}}{{if .P.full}} Heure, sauvegarde, dépendances et autres contrôles du serveur : <a href="/maj#verifications">vérifications du bastion</a>.{{end}}</p></div>
-{{if or .D.Version .D.MajConnu}}<div class="panel"><table>
-{{if .D.Version}}<tr><td>Version installée</td><td>{{.D.Version}}{{if .D.Installe}}, le {{when .D.Installe}}{{end}}</td></tr>{{end}}
-{{if .D.Controle}}<tr><td>Dernier contrôle de sécurité</td><td>{{when .D.Controle}}{{if .D.Verdict}} ({{.D.Verdict}}){{end}}</td></tr>{{end}}
-{{if .D.MajConnu}}<tr><td>Correctifs Ubuntu en attente</td><td>{{.D.MajSecurite}} de sécurité, {{.D.MajTotal}} au total{{if .D.MajCalcule}}, au {{when .D.MajCalcule}}{{end}}</td></tr>{{end}}
-</table></div>{{end}}
-{{if .D.OK}}<div class="panel"><table>
-<tr><td>Enregistrements conservés</td><td>{{.D.Nombre}}</td></tr>
-<tr><td>Espace occupé par les enregistrements</td><td>{{.D.Taille}}</td></tr>
-<tr><td>Espace disque libre</td><td>{{.D.Libre}}</td></tr>
-<tr><td>Conservation</td><td>{{if .D.Purge}}{{.D.Jours}} jours, puis suppression automatique{{else}}illimitée (suppression automatique désactivée){{end}}</td></tr>
-</table><p class="note">Un enregistrement gelé sur la page Sessions n'est jamais supprimé, quelle que soit son ancienneté. Le journal et les empreintes SHA-256 d'un enregistrement supprimé sont conservés.</p></div>
-{{else}}<div class="panel"><div class="flash bad" role="status">{{.D.Err}}</div><p class="note">Réessayez dans un instant. Si le problème persiste, la passerelle est peut-être arrêtée.</p></div>{{end}}
-{{if or .D.CertBastionProche .D.CertsExpirants}}<div class="panel"><h2>Certificats à renouveler (sous 30 jours ou expirés)</h2><table><tr><th>Quoi</th><th>Expire le</th></tr>
-{{if .D.CertBastionProche}}<tr><td>Certificat TLS du bastion</td><td>{{when .D.CertBastion}}</td></tr>{{end}}
-{{range .D.CertsExpirants}}<tr><td>Cible {{.machine}} <small class="mono">{{.fingerprint}}</small></td><td>{{when .expire}}</td></tr>{{end}}
-</table><p class="note">Renouvelez ces certificats avant leur expiration. Pour une cible, réinspectez puis réépinglez l'empreinte après renouvellement.</p></div>{{end}}
+{{define "supervision"}}{{template "top" .}}{{$p := .D.P}}
+<div class="grille"><section class="panel"><h2>État des services</h2><dl class="etats">{{template "point" $p.portail}}{{template "point" $p.passerelle}}{{template "point" $p.base}}{{template "point" $p.services}}</dl>
+{{range .D.Serveur}}{{if and $.P.full (eq .Nom "Services")}}<p class="note">{{.Constat}}</p>{{end}}{{end}}
+<p class="note">Portail, passerelle et base : mesurés par le portail, au plus trente secondes avant l'affichage. {{if .D.ServeurAt}}Services et heure : contrôlés sur le serveur le {{when .D.ServeurAt}}.{{else}}Services et heure : aucun contrôle récent du serveur, leur état est inconnu.{{end}}{{if .P.full}} Sauvegarde, dépendances et autres contrôles du serveur : <a href="/maj#verifications">vérifications du bastion</a>.{{end}}</p></section>
+<section class="panel"><h2>Stockage</h2><dl class="etats">{{template "point" $p.stockage}}</dl>
+{{with .D.Stock}}<meter min="0" max="100" low="85" high="95" optimum="0" value="{{.Utilise}}" aria-label="Espace disque utilisé">{{.Utilise}} %</meter><dl class="fiche"><div><dt>Enregistrements conservés</dt><dd>{{.Nombre}}</dd></div>
+<div><dt>Enregistrements manquants</dt><dd>{{if .Manquants}}<span class="tag bad">{{.Manquants}}</span><small>{{range .Sessions}}<a href="/sessions/{{.}}">n° {{.}}</a> {{end}}</small>{{else}}<span class="tag ok">Aucun</span>{{end}}</dd></div>
+<div><dt>Espace occupé par les enregistrements</dt><dd>{{$.D.Taille}}</dd></div><div><dt>Espace disque libre</dt><dd>{{$.D.Libre}} sur {{$.D.Total}}</dd></div>
+<div><dt>Conservation</dt><dd>{{if .Jours}}{{.Jours}} jours, puis suppression automatique{{else}}illimitée (suppression automatique désactivée){{end}}</dd></div></dl>
+<p class="note">Relevé à {{.Quand.Format "15:04:05"}}. Un enregistrement gelé sur la page Sessions n'est jamais supprimé, quelle que soit son ancienneté. Le journal et les empreintes SHA-256 d'un enregistrement supprimé sont conservés.</p>
+{{else}}<div class="flash bad" role="status">{{.D.Err}}</div><p class="note">Réessayez dans un instant. Si le problème persiste, la passerelle est peut-être arrêtée.</p>{{end}}</section>
+<section class="panel"><h2>Certificats</h2><dl class="etats">{{template "point" $p.certificat}}</dl>
+{{if or .D.CertsExpirants (eq $p.certificat.Etat "warn") (eq $p.certificat.Etat "bad")}}<h3>Certificats à renouveler (sous 30 jours ou expirés)</h3><table class="simple"><tr><th>Quoi</th><th>Expire le</th></tr>
+{{if or (eq $p.certificat.Etat "warn") (eq $p.certificat.Etat "bad")}}<tr><td>Certificat TLS du bastion</td><td>{{when .D.CertBastion}}</td></tr>{{end}}
+{{range .D.CertsExpirants}}<tr><td>Équipement {{.machine}} <small class="mono">{{.fingerprint}}</small></td><td>{{when .expire}}</td></tr>{{end}}
+</table><p class="note">Renouvelez ces certificats avant leur expiration. Pour un équipement, réinspectez puis réépinglez l'empreinte après renouvellement.</p>{{else}}<p class="note">Aucun certificat d'équipement épinglé n'expire sous 30 jours.</p>{{end}}</section>
+<section class="panel"><h2>Heure du serveur</h2><dl class="etats">{{template "point" $p.heure}}</dl>{{range .D.Serveur}}{{if and $.P.full (eq .Nom "Heure du serveur")}}<p class="note">{{.Constat}}</p>{{end}}{{end}}
+<p class="note">Une heure fausse fait refuser les codes TOTP et trompe les plages horaires.</p></section>
+<section class="panel"><div class="tete"><h2>Intégrité des journaux</h2><span class="note">distinct des services</span></div>{{template "integrite" .}}<p class="note">La chaîne est revérifiée toutes les dix minutes.</p></section>
+{{if or .D.Version .D.MajConnu}}<section class="panel"><h2>Version et correctifs</h2><dl class="fiche">
+{{if .D.Version}}<div><dt>Version installée</dt><dd>{{.D.Version}}{{if .D.Installe}}, le {{when .D.Installe}}{{end}}</dd></div>{{end}}
+{{if .D.Controle}}<div><dt>Dernier contrôle de sécurité</dt><dd>{{when .D.Controle}}{{if .D.Verdict}} ({{.D.Verdict}}){{end}}</dd></div>{{end}}
+{{if .D.MajConnu}}<div><dt>Correctifs Ubuntu en attente</dt><dd>{{.D.MajSecurite}} de sécurité, {{.D.MajTotal}} au total{{if .D.MajCalcule}}, au {{when .D.MajCalcule}}{{end}}</dd></div>{{end}}
+</dl></section>{{end}}</div>
 {{template "end"}}{{end}}
 
 {{define "maj"}}{{template "top" .}}

@@ -46,8 +46,14 @@ FIGES = [
             "74314e0dc25299cbc6257b415ef494a179cb18bfe5e0bca35db32dde1bc2cd7c",
         "icones/award.svg":
             "1480557ae79113d5a71decd09885a1364d8543406a46478bd56c4fb2150822e4",
+        "icones/bell.svg":
+            "88394153b6a5d1c2116a783d6058ac813032f514e164421a3b511c8d3ddfbef0",
         "icones/check.svg":
             "ae6a57dfbc8eee47f2a5d5bcebd2ac5473a88377113f90f22faba57900ad8ecf",
+        "icones/chevron-left.svg":
+            "add5d5b23f4bb85ce5cd3acbb1bf69c7cc383e3e8b44a57ee49ccee68596cfd6",
+        "icones/chevron-right.svg":
+            "83bfb5bb521d0c35b55a1b7f3b7c986ec8d2d65fa0edcd60e9f21c760639f5f0",
         "icones/chevron-up.svg":
             "88f79fd726110592d00ea31e2a3d0ea89f78f19a7e74cd11ed2d3ab2d7f31ec5",
         "icones/chevrons-left.svg":
@@ -88,6 +94,8 @@ FIGES = [
             "7a602cd07baa2675eb0e03aaf22010a5ea5ad3deb37112918d293969c8f0b7bb",
         "icones/play.svg":
             "34c9d4f00fd8705a006a463dd15ae12cae605f53fe5d936c60b19ab6b597706c",
+        "icones/plus.svg":
+            "bc8fd28a54460338cc14b617885d19dc2bb05f61efe0b146745a675ea5f94d45",
         "icones/power.svg":
             "0bb2d2894729543f76f957e269bfd644f9cc4a3321e124ad4b48813694db2da4",
         "icones/refresh-cw.svg":
@@ -114,6 +122,8 @@ FIGES = [
             "7155e30507f45228740ab64186d7a2a5cc2ec9d67a1cd8e655cd2db5711e5840",
         "icones/users.svg":
             "ef7ed0599dffc6ade1fd6cc427d5cbce70e31975d65db2bf711b50796be25c75",
+        "icones/x.svg":
+            "914c971692b68aa89e9970fc1d493572f71fe5f6a0f621898f0b7759916c6b7a",
     }),
 ]
 

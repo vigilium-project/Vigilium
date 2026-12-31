@@ -80,7 +80,13 @@ type Portal struct {
 	flash   map[string]flash
 	noms    map[string]nomConnu // réponses DNS récentes (voir console_adresse.go)
 	chain   chainState
-	guarded []string // routes protégées, relues par les tests
+	mesure  mesure                 // dernier contrôle de la passerelle et de la base (voir etat.go)
+	vusJ    map[int]alertesJournal // alertes tirées du journal, par période (voir alertes.go)
+	guarded []string               // routes protégées, relues par les tests
+
+	mesureMu sync.Mutex // une seule mesure à la fois
+	verifMu  sync.Mutex // une seule relecture de la chaîne à la fois ; garde aussi verifLe
+	verifLe  time.Time  // dernière relecture demandée par une personne
 }
 
 type flash struct {
@@ -109,16 +115,12 @@ func New(d *sql.DB, host, socket string) (*Portal, error) {
 // Watch vérifie régulièrement la chaîne du journal.
 func (p *Portal) Watch(ctx context.Context) {
 	for {
-		n, err := audit.Verify(ctx, p.db)
-		if ctx.Err() != nil {
+		p.verifMu.Lock()
+		err := p.controlerChaine(ctx)
+		p.verifMu.Unlock()
+		if err != nil {
 			return
 		}
-		if err != nil {
-			slog.Error("journal", "err", err)
-		}
-		p.mu.Lock()
-		p.chain = chainState{err == nil, n, time.Now()}
-		p.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
@@ -184,6 +186,13 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /profil/webauthn/finish", "", 0, p.profilWebauthnFinish)
 	on("POST /profil/webauthn/suppr", "", 0, p.profilWebauthnSuppr)
 	on("GET /dashboard", "sessions", 1, p.dashboard)
+	// Actualisation du tableau de bord : hors de need(), pour ne JAMAIS prolonger la session.
+	p.guarded = append(p.guarded, "GET /tableau/etat")
+	m.HandleFunc("GET /tableau/etat", p.sansProlonger("sessions", access.View, p.tableauEtat))
+	on("GET /alertes", "audit", 1, p.alertesPage)
+	on("POST /alertes", "audit", 1, p.alerteVue)              // demande en plus « sessions » en édition
+	on("POST /audit/verifier", "audit", 1, p.verifierJournal) // relit la chaîne, n'écrit rien
+	on("GET /recherche", "", 0, p.recherche)                  // chaque catégorie demande son propre droit
 	on("GET /access", "connect", 2, p.accessPage)
 	on("POST /favori", "connect", 2, p.favori) // favori purement visuel : même garde que la page des accès, aucun droit accordé
 	on("GET /vnc", "connect", 2, p.vncPage)
@@ -195,6 +204,8 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /breakglass", "connect", 2, p.breakGlassPage)
 	on("POST /breakglass", "connect", 2, p.breakGlassPost)
 	on("GET /sessions", "", 0, p.sessionsPage)
+	on("GET /sessions/{id}", "", 0, p.sessionPage)               // droit vérifié dans le gestionnaire (sessions ou recordings)
+	on("GET /sessions/{id}/couper", "sessions", 2, p.couperPage) // demande confirmation, ne coupe rien
 	on("POST /sessions", "sessions", 2, p.kill)
 	on("POST /sessions/hold", "", 0, p.hold) // droit vérifié dans le gestionnaire (sessions ou recordings, édition)
 	on("GET /supervision", "", 0, p.supervision)
@@ -457,6 +468,29 @@ func (p *Portal) need(perm string, level int, h handler) http.HandlerFunc {
 		}
 		if err == nil {
 			auth.Touch(r.Context(), p.db, c.s.Hash)
+			err = h(c)
+		}
+		p.finish(w, r, c, err)
+	}
+}
+
+// sansProlonger sert une lecture demandée par un script, pas par une personne : mêmes contrôles que need,
+// mais la session n'est jamais prolongée. Sinon, un onglet oublié resterait connecté sans fin. Une session
+// morte rend 401, pour que le script ramène à la connexion.
+func (p *Portal) sansProlonger(perm string, level int, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := p.load(w, r)
+		if err == nil && (c == nil || c.s.Stage != auth.StageFull) {
+			reply(w, http.StatusUnauthorized, map[string]string{"error": "Session expirée, reconnectez-vous."})
+			return
+		}
+		if err == nil {
+			c.perms, err = perms(r.Context(), p.db, c.s.UserID)
+		}
+		if err == nil && c.perms[perm] < level {
+			err = errForbidden
+		}
+		if err == nil {
 			err = h(c)
 		}
 		p.finish(w, r, c, err)
@@ -793,6 +827,8 @@ type page struct {
 	Flash           *flash
 	Role, Facteur   string // affichage du profil, en bas du menu
 	Replie          bool   // menu réduit à ses icônes, choix d'affichage de la personne
+	Cherche         bool   // barre de recherche : au moins une catégorie est permise
+	Cloche          *cloche
 	D               map[string]any
 }
 
@@ -827,6 +863,7 @@ func (c *req) render(tpl, nav, title, sub string, d map[string]any) error {
 	if c.perms["roles"] >= access.Edit {
 		pg.Alerte = c.p.alerteMaj()
 	}
+	pg.Cherche, pg.Cloche = c.peutChercher(), c.cloche()
 	c.p.mu.Lock()
 	if f, ok := c.p.flash[c.s.Hash]; ok {
 		pg.Flash = &f
@@ -1057,7 +1094,13 @@ var funcs = template.FuncMap{
 		n, _ := f.(int64)
 		return access.Features(n).Has(bit)
 	},
-	"features": func(f int64) []string { return features(access.Features(f)) },
+	"features":  func(f int64) []string { return features(access.Features(f)) },
+	"milliers":  func(n int) string { return milliers(int64(n)) },
+	"actions":   func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
+	"instant":   func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },
+	"accord":    accord,
+	"entier":    func(n int) int64 { return int64(n) },
+	"ligneVide": func() ligne { return ligne{} },
 	"dash": func(v any) any {
 		if v == nil || v == "" {
 			return "Aucun"
