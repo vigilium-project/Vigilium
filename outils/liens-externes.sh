@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 morts=0
 # Sont écartés : les blocs de code, les adresses d'exemple ou privées, et les modèles à compléter.
+# shellcheck disable=SC2016 # accents graves litteraux, voulus
 while read -r url; do
 	code="$(curl -sS -L -o /dev/null -w '%{http_code}' --connect-timeout 15 --max-time 40 --retry 2 "$url" 2>/dev/null)"
 	case "$code" in
@@ -15,7 +16,6 @@ while read -r url; do
 		morts=$((morts + 1))
 		;;
 	esac
-# shellcheck disable=SC2016 # accents graves littéraux
 done < <(git ls-files '*.md' ':!internal' | while read -r f; do
 	awk '/^ *```/ { code = !code; next } !code' "$f"
 done | sed 's/`[^`]*`//g' | grep -oE 'https://[A-Za-z0-9./?=&%_#~+:-]*[A-Za-z0-9/_#=-]' |
