@@ -108,22 +108,40 @@ func versCible(h http.Header, console, cible string) {
 	}
 }
 
+// renvoi est une redirection hors de l'équipement, dite à la personne au lieu d'être suivie : elle ferait
+// quitter le bastion, sans contrôle ni trace.
+type renvoi string
+
+func (r renvoi) Error() string { return string(r) }
+
 // versConsole ramène une redirection vers l'équipement à l'adresse de la console. Toute autre redirection
-// est laissée telle quelle.
-func versConsole(res *http.Response, console string) {
+// est arrêtée, avec un message qui dit comment déclarer la cible. Le chemin visé, qui peut porter un
+// jeton, n'est jamais montré.
+func versConsole(res *http.Response, console string) error {
 	loc := res.Header.Get("Location")
 	if loc == "" {
-		return
+		return nil
 	}
 	ici := res.Request.URL
 	u, err := ici.Parse(loc)
-	if err != nil || u.Scheme != ici.Scheme || !memeAdresse(u, ici) {
-		return
+	if err == nil && u.Scheme == ici.Scheme && memeAdresse(u, ici) {
+		// Adresse complète : un chemin commençant par « // » désignerait sinon un autre serveur.
+		u.User = nil
+		u.Scheme, u.Host = "https", console
+		res.Header.Set("Location", u.String())
+		return nil
 	}
-	// Adresse complète : un chemin commençant par « // » désignerait sinon un autre serveur.
-	u.User = nil
-	u.Scheme, u.Host = "https", console
-	res.Header.Set("Location", u.String())
+	if res.StatusCode < 300 || res.StatusCode > 399 {
+		res.Header.Del("Location") // simple indication (réponse 201, par exemple) : inutilisable ici
+		return nil
+	}
+	switch {
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || len(u.Host) > 253:
+		return renvoi("L'équipement renvoie vers une adresse qui n'est pas une page web.")
+	case strings.EqualFold(u.Hostname(), ici.Hostname()) && u.Scheme == "https" && ici.Scheme == "http":
+		return renvoi("L'équipement n'accepte que HTTPS : déclarer la cible en HTTPS, port " + portDe(u) + ", puis épingler son certificat.")
+	}
+	return renvoi("L'équipement renvoie vers une autre adresse, " + u.Scheme + "://" + u.Host + " : déclarer la cible avec cette adresse si c'est bien le même équipement.")
 }
 
 func portDe(u *url.URL) string {

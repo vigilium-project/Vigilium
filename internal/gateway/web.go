@@ -164,11 +164,13 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 			versCible(pr.Out.Header, "https://"+pr.In.Host, scheme+"://"+cible)
 		},
 		ModifyResponse: func(res *http.Response) error {
+			if res.StatusCode == http.StatusMisdirectedRequest {
+				return RaisonParNom
+			}
 			bocal.garder(res)
 			// Cet en-tête effacerait aussi les cookies du portail, qui est du même site.
 			res.Header.Del("Clear-Site-Data")
-			versConsole(res, r.Host)
-			return nil
+			return versConsole(res, r.Host)
 		},
 		Transport: &http.Transport{
 			// HTTPS : la seule façon de joindre la cible est une connexion TLS épinglée anti-SSRF.
@@ -197,7 +199,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("relais web", "machine", p.mName, "err", err)
-			direWeb(w, http.StatusBadGateway, "Console web arrêtée. "+raisonWeb(err).Texte())
+			direWeb(w, http.StatusBadGateway, "Console web arrêtée. "+messageWeb(err))
 		},
 	}
 	sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}

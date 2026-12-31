@@ -19,8 +19,10 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/vigilium-project/vigilium/internal/access"
@@ -100,6 +102,9 @@ func (p *Portal) consolePost(c *req) error {
 // consolePermise vérifie le droit, la plage horaire et le type de la cible. La passerelle refait ces
 // contrôles à chaque requête : ceux-ci servent à dire clairement ce qui bloque.
 func (c *req) consolePermise(r row) (*access.Grant, error) {
+	if net.ParseIP(strings.Trim(c.p.host, "[]")) != nil {
+		return nil, bad("Les consoles web demandent que le bastion ait un nom, et il est installé avec une adresse IP. Sur le serveur : sudo bash /opt/bastion/changer-nom.sh")
+	}
 	g, err := access.Check(c.ctx(), c.p.db, c.s.UserID, r["grant_id"].(int64), r["machine_id"].(int64), time.Now())
 	switch {
 	case errors.Is(err, access.ErrHours):

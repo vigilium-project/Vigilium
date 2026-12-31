@@ -72,6 +72,8 @@ type Gateway struct {
 	MajDisponible, MajDemande, MajResultat string
 	majMu                                  sync.Mutex
 
+	resoudre func(ctx context.Context, reseau, nom string) ([]netip.Addr, error) // résolution DNS, remplacée en test ; nil = celle du système
+
 	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
@@ -459,7 +461,11 @@ func (g *Gateway) dial(ctx context.Context, p *plan) (net.Conn, error) {
 func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bool) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", p.host)
+	resoudre := g.resoudre
+	if resoudre == nil {
+		resoudre = net.DefaultResolver.LookupNetIP
+	}
+	ips, err := resoudre(ctx, "ip", p.host)
 	if err != nil {
 		return nil, refusCible{rfb.Refused{Msg: "nom de machine introuvable"}, RaisonNom}
 	}

@@ -1,14 +1,18 @@
 package gateway
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/confiance"
 )
 
 // envoieWeb passe par Handler, comme le portail, avec le nom des consoles que voit le navigateur.
@@ -131,13 +135,75 @@ func TestWebRedirections(t *testing.T) {
 		{"suite?x=1#bas", "https://console.bastion.test/dossier/suite?x=1#bas"},
 		{"http://CIBLE/accueil", "https://console.bastion.test/accueil"},
 		{"http://CIBLE//pirate.test/", "https://console.bastion.test//pirate.test/"},
-		{"http://ailleurs.exemple.lan/", "http://ailleurs.exemple.lan/"},
-		{"//ailleurs.exemple.lan/", "//ailleurs.exemple.lan/"},
 	} {
 		vers = c[0]
 		w := g.envoieWeb(jeton, "GET", "/web/dossier/page")
 		if obtenu := w.Header().Get("Location"); w.Code != 302 || obtenu != c[1] {
 			t.Errorf("%s : %d %q, attendu %q", c[0], w.Code, obtenu, c[1])
+		}
+	}
+	// Hors de l'équipement : arrêtée, avec l'adresse à déclarer mais sans le chemin.
+	for _, c := range [][2]string{
+		{"http://ailleurs.exemple.lan/x?jeton=secret", "http://ailleurs.exemple.lan :"},
+		{"//ailleurs.exemple.lan/", "http://ailleurs.exemple.lan :"},
+		{"https://127.0.0.1:4443/secret", "déclarer la cible en HTTPS, port 4443"},
+		{"javascript:secret", "pas une page web"},
+	} {
+		vers = c[0]
+		w := g.envoieWeb(jeton, "GET", "/web/dossier/page")
+		if w.Code != 502 || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), c[1]) || strings.Contains(w.Body.String(), "secret") {
+			t.Errorf("%s : %d %q %s", c[0], w.Code, w.Header().Get("Location"), w.Body)
+		}
+	}
+}
+
+// Une réponse 421 dit de déclarer la cible par son nom.
+func TestWebReponse421(t *testing.T) {
+	g, jeton, _ := consoleEssai(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMisdirectedRequest) })
+	if w := g.envoieWeb(jeton, "GET", "/web/"); w.Code != 502 || !strings.Contains(w.Body.String(), "déclarer la cible par son nom") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// Une cible se déclare par adresse IP ou par nom, en HTTP ou en HTTPS.
+func TestWebQuatreCas(t *testing.T) {
+	cert, feuille := certAutoSigne(t)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "vu par "+r.Host) })
+	clair := httptest.NewServer(h)
+	defer clair.Close()
+	chiffre := httptest.NewUnstartedServer(h)
+	chiffre.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	chiffre.StartTLS()
+	defer chiffre.Close()
+	for scheme, srv := range map[string]*httptest.Server{"http": clair, "https": chiffre} {
+		for _, host := range []string{"127.0.0.1", "equipement.exemple.lan"} {
+			port := srv.Listener.Addr().(*net.TCPAddr).Port
+			g, jeton, _ := consoleEssai(t, page)
+			g.pinCert(t, 1, confiance.Calculer(feuille))
+			resolus := 0
+			g.resoudre = func(_ context.Context, _, nom string) ([]netip.Addr, error) {
+				if nom != host {
+					t.Errorf("nom demandé %q", nom)
+				}
+				// Un DNS malveillant répondrait autre chose à une seconde question : elle ne doit pas avoir lieu.
+				if resolus++; resolus > 1 {
+					return []netip.Addr{netip.MustParseAddr("127.0.0.99")}, nil
+				}
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			g.exec(t, `UPDATE machines SET host=?,scheme=? WHERE id=1`, host, scheme)
+			g.exec(t, `UPDATE machine_web SET port=?`, port)
+			w := g.envoieWeb(jeton, "GET", "/web/")
+			if w.Code != 200 || w.Body.String() != fmt.Sprintf("vu par %s:%d", host, port) || resolus != 1 {
+				t.Errorf("%s %s : %d %s (%d résolution(s))", scheme, host, w.Code, w.Body, resolus)
+			}
+			// Le même nom qui mène hors des réseaux permis est refusé : c'est l'adresse obtenue qui compte.
+			g.resoudre = func(context.Context, string, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil
+			}
+			if w := g.envoieWeb(jeton, "GET", "/web/"); w.Code != 502 || !strings.Contains(w.Body.String(), RaisonHorsCompte.Texte()) {
+				t.Errorf("%s %s hors des réseaux : %d %s", scheme, host, w.Code, w.Body)
+			}
 		}
 	}
 }

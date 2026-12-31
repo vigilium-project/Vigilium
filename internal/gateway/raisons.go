@@ -58,7 +58,7 @@ var raisons = map[Raison]string{
 	RaisonPasTLS:        "L'équipement ne répond pas en HTTPS sur ce port : vérifier le port, ou déclarer la cible en HTTP.",
 	RaisonTLS:           "L'équipement refuse la liaison HTTPS proposée. Le bastion exige TLS 1.2 au minimum.",
 	RaisonCoupee:        "L'équipement a fermé la connexion sans répondre : vérifier HTTP ou HTTPS et le port, puis réessayer.",
-	RaisonParNom:        "L'équipement refuse l'adresse employée (réponse 421) : déclarer la cible par son nom DNS, et non par son adresse IP.",
+	RaisonParNom:        "L'équipement refuse l'adresse employée (réponse 421) : déclarer la cible par son nom, celui que l'équipement attend, et non par son adresse IP.",
 	RaisonIncomprise:    "L'équipement ne répond pas comme prévu : vérifier HTTP ou HTTPS, et le port.",
 	RaisonEnvoiCourriel: "L'envoi du code par e-mail a échoué : prévenir l'administrateur.",
 }
@@ -126,6 +126,15 @@ func raisonWeb(err error) Raison {
 		return RaisonDelai
 	}
 	return RaisonIncomprise
+}
+
+// messageWeb rend le texte à montrer quand une requête de console échoue.
+func messageWeb(err error) string {
+	var ailleurs renvoi
+	if errors.As(err, &ailleurs) {
+		return string(ailleurs)
+	}
+	return raisonWeb(err).Texte()
 }
 
 // direWeb répond au navigateur, dans la console, par un texte simple jamais gardé en cache.
