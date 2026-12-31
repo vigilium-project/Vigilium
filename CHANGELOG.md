@@ -7,7 +7,7 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
-## v0.10.0 (en préparation)
+## v0.10.0 (2026-12-31)
 
 Consoles web, installation et sessions VNC. La base passe à la version 18, qui ajoute deux tables.
 
