@@ -28,6 +28,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/courriel"
+	"github.com/vigilium-project/vigilium/internal/echange"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -567,6 +568,8 @@ func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
 	}
 	ctxEnvoi, fin := context.WithTimeout(ctx, 20*time.Second)
 	defer fin()
+	obtenu := ""
+	cfg.Echange = func(e string) { obtenu = e }
 	echec := g.envoyeur(cfg).Envoyer(ctxEnvoi, dest, "Essai d'envoi du bastion",
 		"Ce message confirme que le bastion peut envoyer des e-mails avec les réglages enregistrés.\n")
 	resultat := "envoyé"
@@ -588,7 +591,7 @@ func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
 	if err := auth.Clear(ctx, g.DB, cle); err != nil {
 		slog.Error("compteur d'essais SMTP", "err", err)
 	}
-	reply(w, 200, map[string]bool{"ok": true})
+	reply(w, 200, map[string]any{"ok": true, "echange": echange.Phrase(obtenu)})
 }
 
 // emailNotice envoie un avis à une adresse e-mail. Réservé à l'administration des comptes (droit 'users'

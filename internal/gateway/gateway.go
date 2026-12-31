@@ -77,6 +77,7 @@ type Gateway struct {
 
 	resoudre func(ctx context.Context, reseau, nom string) ([]netip.Addr, error) // résolution DNS, remplacée en test ; nil = celle du système
 
+	echanges   sync.Map     // dernier échange de clés vu, par équipement (voir noterEchange)
 	codeMu     sync.Mutex   // une pose de code e-mail à la fois (voir codeEnvoyer)
 	repMu      sync.RWMutex // protège rep (voir reperes.go)
 	rep        reperes
@@ -413,6 +414,7 @@ type plan struct {
 	machineAccount    int64
 	max               time.Duration
 	web               jetonWeb // console web seulement
+	anciens           bool     // algorithmes SSH en SHA-1 acceptés pour cet équipement
 	sansCompte        bool     // aucun compte cible
 	plage             *string  // plage des équipements, opposée en plus des réseaux du compte ; nil : non opposée
 }
@@ -452,8 +454,8 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		return p, access.ErrDenied
 	}
 	p.machine, p.reason = a.machine, a.motif
-	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0) FROM machines WHERE id=?`, p.machine).
-		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount); err != nil {
+	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0),ssh_anciens FROM machines WHERE id=?`, p.machine).
+		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount, &p.anciens); err != nil {
 		return p, err
 	}
 	if p.grant, err = g.droits(ctx, s.UserID, a.grant, p.machine); err != nil {
@@ -1052,6 +1054,8 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 			msg = e.Msg
 		} else if t := texteCle(err); t != "" {
 			msg = t
+		} else if t := ssh.SansAccord(err); t != "" {
+			msg = t
 		} else {
 			slog.Warn("ssh", "machine", p.mName, "err", err)
 		}
@@ -1098,6 +1102,8 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		User:       p.user,
 		MotDePasse: string(p.secret),
 		Audit:      func(ev, det string) { audit.Log(context.WithoutCancel(ctx), g.DB, name, ip, ev, det) },
+		Anciens:    p.anciens,
+		Echange:    func(e string) { g.noterEchange(ctx, p.machine, p.mName, name, ip, e) },
 		Colonnes:   cols,
 		Lignes:     lignes,
 	})

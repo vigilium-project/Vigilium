@@ -241,8 +241,8 @@ func (g *Gateway) cleDebut(w http.ResponseWriter, r *http.Request, in *cleDemand
 		return nil, 0, false
 	}
 	p := &plan{sess: s, machine: in.Machine}
-	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,s.port,a.networks FROM machines m JOIN machine_ssh s ON s.machine_id=m.id JOIN accounts a ON a.id=m.account_id
- WHERE m.id=? AND m.kind='ssh'`, in.Machine).Scan(&p.mName, &p.host, &p.port, &p.networks)
+	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,s.port,a.networks,m.ssh_anciens FROM machines m JOIN machine_ssh s ON s.machine_id=m.id JOIN accounts a ON a.id=m.account_id
+ WHERE m.id=? AND m.kind='ssh'`, in.Machine).Scan(&p.mName, &p.host, &p.port, &p.networks, &p.anciens)
 	if errors.Is(err, sql.ErrNoRows) {
 		refusAcces(w, "Enregistrez d'abord les identifiants de cette cible SSH : ils donnent le réseau où elle peut être jointe.")
 		return nil, 0, false
@@ -266,10 +266,14 @@ func (g *Gateway) clePresentee(w http.ResponseWriter, r *http.Request, p *plan) 
 		refusAcces(w, "Inspection impossible : "+texte+".")
 		return nil, false
 	}
-	cle, err := ssh.LireCle(up, p.host)
+	cle, err := ssh.LireCle(up, p.host, p.anciens)
 	if err != nil {
 		slog.Warn("inspection de clé SSH", "machine", p.mName, "err", err)
-		refusAcces(w, "Inspection impossible : la cible n'a pas présenté de clé SSH.")
+		texte := ssh.SansAccord(err)
+		if texte == "" {
+			texte = "la cible n'a pas présenté de clé SSH"
+		}
+		refusAcces(w, "Inspection impossible : "+texte+".")
 		return nil, false
 	}
 	return cle, true

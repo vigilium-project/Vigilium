@@ -28,6 +28,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/echange"
 	"github.com/vigilium-project/vigilium/internal/fido"
 	"github.com/vigilium-project/vigilium/internal/fond"
 	"github.com/vigilium-project/vigilium/internal/gateway"
@@ -682,7 +683,11 @@ func (c *req) smtpTester() error {
 	if code != http.StatusOK {
 		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
 	} else {
-		c.say("Message d'essai accepté par le serveur SMTP. Vérifiez votre boîte de réception, et les indésirables.", false)
+		texte := "Message d'essai accepté par le serveur SMTP. Vérifiez votre boîte de réception, et les indésirables."
+		if e, _ := out["echange"].(string); e != "" {
+			texte += " Connexion : " + e + "."
+		}
+		c.say(texte, false)
 	}
 	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
 	return nil
@@ -1081,7 +1086,7 @@ var funcs = template.FuncMap{
 	"initiales": initiales,
 	"opts":      func(l []row, sel any) options { return options{l, sel} },
 	"newmachine": func() row {
-		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "dossier": ""}
+		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "ssh_anciens": int64(0), "dossier": ""}
 	},
 	"when": func(ts any) string {
 		n, _ := ts.(int64)
@@ -1101,13 +1106,14 @@ var funcs = template.FuncMap{
 		n, _ := f.(int64)
 		return access.Features(n).Has(bit)
 	},
-	"features":  func(f int64) []string { return features(access.Features(f)) },
-	"milliers":  func(n int) string { return milliers(int64(n)) },
-	"actions":   func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
-	"instant":   func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },
-	"accord":    accord,
-	"entier":    func(n int) int64 { return int64(n) },
-	"ligneVide": func() ligne { return ligne{} },
+	"features":      func(f int64) []string { return features(access.Features(f)) },
+	"milliers":      func(n int) string { return milliers(int64(n)) },
+	"actions":       func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
+	"instant":       func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },
+	"accord":        accord,
+	"entier":        func(n int) int64 { return int64(n) },
+	"ligneVide":     func() ligne { return ligne{} },
+	"phraseEchange": func(v any) string { return echange.Phrase(fmt.Sprint(v)) },
 	"dash": func(v any) any {
 		if v == nil || v == "" {
 			return "Aucun"

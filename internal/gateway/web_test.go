@@ -96,7 +96,7 @@ func gwWeb(t *testing.T) (*Gateway, *plan) {
 		t.Fatal(err)
 	}
 	g := &Gateway{DB: d, AllowLoopback: true}
-	p := &plan{machine: 1, host: "127.0.0.1", networks: "127.0.0.1/32"}
+	p := &plan{sess: &auth.Session{Name: "alex"}, machine: 1, host: "127.0.0.1", networks: "127.0.0.1/32"}
 	return g, p
 }
 

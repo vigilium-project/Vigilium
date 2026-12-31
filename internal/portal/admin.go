@@ -457,7 +457,7 @@ func (p *Portal) userPost(c *req) error {
 // ---- Cibles
 
 func (p *Portal) targetsPage(c *req) error {
-	ms, err := c.rows(`SELECT m.id AS id,m.name AS name,m.host AS host,m.port AS port,m.auth AS auth,m.allow_weak AS allow_weak,m.kind AS kind,m.scheme AS scheme,m.ultravnc AS ultravnc,
+	ms, err := c.rows(`SELECT m.id AS id,m.name AS name,m.host AS host,m.port AS port,m.auth AS auth,m.allow_weak AS allow_weak,m.kind AS kind,m.scheme AS scheme,m.ultravnc AS ultravnc,m.ssh_anciens AS ssh_anciens,
  coalesce((SELECT group_concat(g.name,', ') FROM mgroup_members x JOIN mgroups g ON g.id=x.group_id WHERE x.machine_id=m.id),'') AS groups FROM machines m ORDER BY m.name`)
 	if err != nil {
 		return err
@@ -475,6 +475,7 @@ type machine struct {
 	port                           int64
 	weak                           bool
 	ultravnc                       bool
+	anciens                        bool // algorithmes SSH en SHA-1 acceptés
 }
 
 // machine lit et valide une cible depuis le formulaire. Le TYPE (vnc, ssh ou web) décide des champs :
@@ -504,7 +505,7 @@ func (c *req) machine() (m machine, err error) {
 		// MS-Logon implique déjà UltraVNC, donc le drapeau est surtout utile pour l'auth 'vnc'.
 		m.ultravnc = c.on("ultravnc") || m.auth == "mslogon"
 	case "ssh":
-		m.auth = "none"
+		m.auth, m.anciens = "none", c.on("ssh_anciens")
 	case "web":
 		m.auth, m.scheme = "none", c.f("scheme")
 		if m.scheme != "http" && m.scheme != "https" {
@@ -549,8 +550,8 @@ func (p *Portal) targetsPost(c *req) error {
 			if mid, err = numeroMachine(c.ctx(), tx); err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier); err != nil {
+			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,dossier) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier); err != nil {
 				return err
 			}
 			// Le port de service vit aussi dans la table par protocole, que la passerelle lit.
@@ -644,7 +645,7 @@ func (p *Portal) targetPage(c *req) error { return c.target(nil) }
 // target affiche la page d'une cible. extra ajoute des valeurs ponctuelles au gabarit (p. ex. une
 // empreinte tout juste inspectée à proposer à l'épinglage).
 func (c *req) target(extra map[string]any) error {
-	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
+	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,echange,echange_le,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -892,8 +893,11 @@ func (p *Portal) targetPost(c *req) error {
 	if m.dossier != "" {
 		detail += ", dossier de transfert : " + m.dossier
 	}
+	if m.anciens {
+		detail += ", anciens algorithmes SSH acceptés"
+	}
 	if err := c.change("cible.modifiee", detail, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,dossier=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier, c.id()); err != nil {
+		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,ssh_anciens=?,dossier=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, c.id()); err != nil {
 			return err
 		}
 		// Garder le port de service de la table par protocole en phase avec celui de la cible.

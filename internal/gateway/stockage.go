@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vigilium-project/vigilium/internal/access"
+	"github.com/vigilium-project/vigilium/internal/echange"
 )
 
 const (
@@ -167,7 +168,7 @@ func (g *Gateway) stockage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, map[string]any{"octets": l.octets, "nombre": l.nombre, "manquants": l.manquants, "sessions_manquantes": l.sessions,
-		"releve": l.quand.Unix(), "libres": libres, "total": total, "jours": g.KeepDays, "tailles": tailles})
+		"releve": l.quand.Unix(), "libres": libres, "total": total, "jours": g.KeepDays, "tailles": tailles, "affaibli": echange.Affaibli(os.Getenv("GODEBUG"))})
 }
 
 // espace rend l'espace libre et l'espace total utilisables, en octets, comme df : la part que le système

@@ -74,7 +74,8 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 	// La cible, son port SSH, et le compte relié par le lien DIRECT machines.account_id.
 	var name, host string
 	var acc int64
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,host,coalesce(account_id,0) FROM machines WHERE id=?`, in.Machine).Scan(&name, &host, &acc); err != nil {
+	var anciens bool
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,host,coalesce(account_id,0),ssh_anciens FROM machines WHERE id=?`, in.Machine).Scan(&name, &host, &acc, &anciens); err != nil {
 		reply(w, 400, map[string]string{"error": "cible inconnue"})
 		return
 	}
@@ -155,6 +156,7 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 		Adresse:    fmt.Sprintf("%s:%d", host, sshPort),
 		Nom:        name,
 		MachineID:  in.Machine,
+		Anciens:    anciens,
 		Store:      store,
 		User:       username,
 		Commande:   rotation.Chpasswd(username),

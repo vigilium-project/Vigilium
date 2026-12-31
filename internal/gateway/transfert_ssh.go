@@ -37,7 +37,7 @@ func (g *Gateway) connecterSFTP(v *vivante, p *plan, dossier string) (distant, n
 	defer stop()
 	c, fermer, err := ssh.ConnecterSFTP(v.ctx, ssh.Config{
 		Conn: up, Adresse: fmt.Sprintf("%s:%d", p.host, port), Nom: p.mName, MachineID: p.machine,
-		Store: magasinCles{g}, User: p.user, MotDePasse: string(p.secret),
+		Anciens: p.anciens, Store: magasinCles{g}, User: p.user, MotDePasse: string(p.secret),
 		Audit: func(ev, det string) { audit.Log(context.WithoutCancel(v.ctx), g.DB, p.sess.Name, v.ip, ev, det) },
 	})
 	if err != nil {

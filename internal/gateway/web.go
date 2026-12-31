@@ -30,6 +30,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/confiance"
+	"github.com/vigilium-project/vigilium/internal/echange"
 	"github.com/vigilium-project/vigilium/internal/webproxy"
 )
 
@@ -325,6 +326,7 @@ func (g *Gateway) webDial(ctx context.Context, p *plan, port int, annonces ...st
 		raw.Close()
 		return nil, err
 	}
+	g.noterEchange(ctx, p.machine, p.mName, p.sess.Name, "", echange.TLS(tc.ConnectionState()))
 	return tc, nil
 }
 

@@ -110,14 +110,16 @@ func (s DBStore) Pin(ctx context.Context, machineID int64, algo string, key []by
 // LireCle rend la clé d'hôte que présente la cible, puis raccroche : aucun identifiant n'est envoyé, et la clé
 // n'est ni acceptée ni retenue. conn est fermée dans tous les cas. Les algorithmes sont ceux d'une session,
 // pour que ce soit la clé qu'une session verrait.
-func LireCle(conn net.Conn, adresse string) (gossh.PublicKey, error) {
+func LireCle(conn net.Conn, adresse string, anciens bool) (gossh.PublicKey, error) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(DelaiHandshake))
 	var lue gossh.PublicKey
-	_, _, _, err := gossh.NewClientConn(conn, adresse, &gossh.ClientConfig{HostKeyCallback: func(_ string, _ net.Addr, k gossh.PublicKey) error {
+	cfg := &gossh.ClientConfig{HostKeyCallback: func(_ string, _ net.Addr, k gossh.PublicKey) error {
 		lue = k
 		return errors.New("clé lue")
-	}})
+	}}
+	Regler(cfg, anciens)
+	_, _, _, err := gossh.NewClientConn(conn, adresse, cfg)
 	if lue == nil {
 		return nil, fmt.Errorf("clé d'hôte non reçue : %w", err)
 	}
