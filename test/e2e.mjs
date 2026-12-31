@@ -295,6 +295,31 @@ await chef.fill('[name=reseaux]', '0.0.0.0/0'); await chef.fill('[name=code]', '
 ok('plage totale refusée', /trop large/.test(await flash(chef)));
 await chef.fill('[name=reseaux]', '127.0.0.1/32'); await chef.fill('[name=code]', await code('chef')); await chef.click('#plage .actions button');
 ok('plage enregistrée avec un code', /enregistrée : 127\.0\.0\.1\/32/.test(await flash(chef)) && /définie sur cette page/.test(await chef.textContent('main')));
+
+// ---- Fond de la page de connexion : code exigé, image servie avant la connexion, remise par défaut
+execFileSync('convert', ['-size', '2400x1500', 'gradient:#0b2f3a-#4fb3bf', `${W}/fond.png`]);
+const reglerFond = async (fichier, c, bouton) => {
+  await go(chef, '/fond');
+  if (fichier) await chef.setInputFiles('[name=fichier]', fichier);
+  await chef.fill('[name=motif]', 'Essai du fond'); await chef.fill('[name=code]', c);
+  await chef.getByRole('button', { name: bouton }).click();
+  return flash(chef);
+};
+const visiteur = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })).newPage();
+visiteur.on('console', m => { if (m.type() === 'error') errors.push(`connexion: ${m.text()}`); });
+ok('fond refusé sans code valable', /pas été changé/.test(await reglerFond(`${W}/fond.png`, '000000', 'Enregistrer le fond')));
+await go(visiteur, '/login');
+ok('page de connexion inchangée après un refus', await visiteur.locator('img.fond').count() === 0);
+ok('fond enregistré avec un code', /enregistré/.test(await reglerFond(`${W}/fond.png`, await code('chef'), 'Enregistrer le fond')));
+await go(visiteur, '/login');
+ok('fond affiché avant la connexion, réduit et réencodé', await visiteur.locator('img.fond').evaluate(i => i.complete && i.naturalWidth === 1920));
+ok('formulaire de connexion utilisable par-dessus le fond', await visiteur.locator('main button, form button').first().click({ trial: true, timeout: 3000 }).then(() => true, () => false));
+await visiteur.screenshot({ path: `${SHOTS}/connexion-fond.png` });
+await go(chef, '/fond'); await chef.screenshot({ path: `${SHOTS}/fond.png`, fullPage: true });
+ok('fond remis par défaut, sans image à fournir', /remis par défaut/.test(await reglerFond(null, await code('chef'), 'Remettre le fond par défaut')));
+await go(visiteur, '/login');
+ok('page de connexion d\'origine retrouvée', await visiteur.locator('img.fond').count() === 0);
+await visiteur.context().close();
 await web.reload();
 ok('console web ouverte après motif et TOTP', await web.getByText('Équipement prêt').waitFor({ timeout: 5000 }).then(() => true, () => false), web.url());
 ok('console web : aucun cookie du bastion envoyé à l\'équipement', recu.length > 0 && recu.every(l => l.endsWith(' ')), recu.join(' | '));

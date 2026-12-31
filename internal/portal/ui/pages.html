@@ -361,7 +361,7 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{template "end"}}{{end}}
 {{define "fond"}}{{template "top" .}}
 <form class="panel narrow" method="post" action="/fond" enctype="multipart/form-data"><h2>Fond de la page de connexion</h2>
-<p class="note">PNG, JPEG ou WebP, {{.D.Max}} Mio et 16 millions de pixels au plus. L'image est vérifiée, réduite si elle est grande et réenregistrée sans ses métadonnées. Elle est visible par toute personne qui atteint la page de connexion : n'y mettre aucune information interne.</p>
+<p class="note">PNG, JPEG ou WebP, {{.D.Max}} Mio au plus, jusqu'à la 4K (3840 × 2160). L'image est vérifiée, réduite si elle est grande et réenregistrée sans ses métadonnées. Elle est visible par toute personne qui atteint la page de connexion : n'y mettre aucune information interne.</p>
 {{if .D.Present}}<p>Un fond personnalisé est en place.</p>{{else}}<p>Le fond par défaut est affiché.</p>{{end}}
 <label class="t" for="ffich">Image</label><input id="ffich" type="file" name="fichier" accept="image/png,image/jpeg,image/webp" required>
 <label class="t" for="fmot">Motif</label><input id="fmot" type="text" name="motif" maxlength="150" required>

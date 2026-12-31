@@ -23,12 +23,12 @@ import (
 )
 
 const (
-	MaxFichier = 8 << 20    // octets acceptés pour l'image d'origine
-	MaxCote    = 8000       // plus grande dimension d'origine acceptée (pixels)
-	MaxPixels  = 16_000_000 // largeur × hauteur d'origine acceptés : un décodage tient dans la mémoire du portail (512 Mio)
-	MaxRendu   = 1920       // plus grand côté de l'image conservée
-	MaxSortie  = 1 << 20    // au-delà de cette taille en PNG, on réencode en JPEG
-	decodages  = 1          // un seul décodage à la fois ; un de plus est refusé, sans file d'attente
+	MaxFichier = 8 << 20   // octets acceptés pour l'image d'origine
+	MaxCote    = 8000      // plus grande dimension d'origine acceptée (pixels)
+	MaxPixels  = 9_000_000 // pixels d'origine acceptés (une image 4K) : un décodage tient dans la mémoire du portail
+	MaxRendu   = 1920      // plus grand côté de l'image conservée
+	MaxSortie  = 1 << 20   // au-delà de cette taille en PNG, on réencode en JPEG
+	decodages  = 1         // un seul décodage à la fois ; un de plus est refusé, sans file d'attente
 )
 
 var sem = make(chan struct{}, decodages)

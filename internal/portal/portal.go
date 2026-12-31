@@ -535,10 +535,14 @@ func (p *Portal) smtpPage(c *req) error {
 // smtpPost relaie les réglages SMTP à la passerelle, qui seule les écrit (mot de passe scellé par le
 // coffre) et exige un facteur frais (action sensible). Le portail ne manipule jamais le mot de passe scellé.
 func (p *Portal) smtpPost(c *req) error {
+	port := c.num("port")
+	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
+		return bad("Port invalide.")
+	}
 	in := map[string]any{
 		"Enabled":     c.on("enabled"),
 		"Host":        c.f("host"),
-		"Port":        int(c.num("port")),
+		"Port":        int(port),
 		"Security":    c.f("security"),
 		"Sender":      c.f("sender"),
 		"Username":    c.f("username"),
