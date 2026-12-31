@@ -7,27 +7,46 @@ Ce que le bastion contrôle lui-même, ce qu'il ne voit pas, et par où commence
 | À surveiller | Où | Alerte à prévoir |
 | --- | --- | --- |
 | Services, heure, sauvegarde, certificat, dépendances | Page **Mise à jour** ou `verifier-bastion.sh` | Code de sortie 1 du script |
-| Portail, passerelle, base, services, heure, espace disque, version | Page **Supervision** | Moins de 2 Gio libres |
+| Portail, passerelle, base, services, heure, espace disque, version | Page **Santé du bastion** | Moins de 2 Gio libres |
+| Échecs de connexion, refus, déblocages, défauts du bastion | Page **Centre d'alertes** | Sur le collecteur distant : cette page n'envoie rien |
 | Base et journal d'audit | Vérifications automatiques, `audit-verify` | Chaîne rompue |
 | Accès et actions sensibles | [Événements à surveiller](logs.md#journal-daudit) | Sur le collecteur distant |
 | Serveur éteint ou injoignable, processeur, mémoire | **Outil extérieur** : Vigilium ne les mesure pas | Port 443 muet, serveur saturé |
 
-Vigilium n'envoie pas d'alerte de lui-même : ses pages et son journal les montrent. Les alertes se règlent sur le collecteur
+**Vigilium n'envoie aucune alerte à l'extérieur** : ses pages et son journal les montrent, il faut les ouvrir. Les alertes se règlent sur le collecteur
 de journaux ou sur l'outil de supervision.
 
-## Page Supervision
+## Page Santé du bastion
 
 Ouverte à qui peut voir les sessions ou les enregistrements. Elle distingue ce qu'elle mesure à l'instant de ce qu'elle
 relit :
 
 | Ligne | Source |
 | --- | --- |
-| Portail, passerelle, base de données | Mesurés à l'affichage ; la base par une écriture d'essai, annulée aussitôt |
+| Portail, passerelle, base de données | Mesurés depuis 30 secondes au plus ; la base par une écriture d'essai, annulée aussitôt |
+| Stockage | Chiffres de la passerelle. À surveiller à partir de 85 % ou sous 2 Gio libres, en défaut à partir de 95 % |
+| Enregistrements manquants | Fichiers attendus et absents du dossier |
+| Certificats | Celui du portail, et ceux des équipements qui expirent dans les 30 jours |
 | Services, heure du serveur | Dernier [contrôle automatique](#vérifications-automatiques), avec sa date. Passé 45 minutes, leur état est dit inconnu |
-| Journal | Chaîne revérifiée périodiquement |
+| Journal | Chaîne revérifiée toutes les 10 minutes, ou avec *Vérifier maintenant* |
 
 Le détail d'un défaut (nom d'un service, source de temps) n'est montré qu'à l'administrateur complet. Les autres voient l'état
 seul. Aucun chemin ni secret n'y figure.
+
+Le **tableau de bord** reprend ces points et s'actualise seul, sans prolonger la session. Si l'actualisation échoue, il le dit et grise
+l'état affiché : une ancienne valeur n'est jamais présentée comme actuelle.
+
+## Centre d'alertes
+
+Ouvert à qui peut lire le journal. Il réunit, sur 24 heures ou 7 jours :
+
+- les échecs de connexion répétés, les accès refusés, les déblocages exceptionnels et les connexions d'un administrateur complet ;
+- pour qui voit aussi la page **Santé du bastion** : passerelle ou base en défaut, disque, enregistrements manquants, certificats,
+  services et heure du serveur ;
+- un journal modifié, signalé tant que sa chaîne est rompue.
+
+*Vu* retire l'alerte du compteur **pour tout le monde**, sans rien effacer : elle reste affichée avec le nom de la personne, et
+l'action est inscrite au journal. Un fait nouveau la fait reparaître. Un défaut qui dure est rappelé chaque jour.
 
 ## Vérifications automatiques
 
@@ -82,7 +101,7 @@ journalctl -u bastion-gateway -u bastion-portal --since today
 
 ## Espace disque
 
-La page **Supervision** montre l'espace occupé et libre. Pour en gagner : réduire `BASTION_REC_KEEP_DAYS`, ou
+La page **Santé du bastion** montre l'espace occupé et libre. Pour en gagner : réduire `BASTION_REC_KEEP_DAYS`, ou
 agrandir le disque. Ne pas supprimer de fichiers à la main dans `recordings`.
 
 ## Trouver la cause

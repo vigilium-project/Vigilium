@@ -17,6 +17,7 @@ Rejoués sur chaque pull request, chaque fusion et chaque lundi. Une pull reques
 | Scripts et mise à jour | Scripts, documentation fidèle au code, mise à jour, refus et retour arrière, installation en collant les guides, archive reproductible | `bash deploy/scripts/test-maj.sh`, `bash outils/verifier-doc.sh` |
 | Failles connues et secrets | Failles publiées dans les dépendances appelées, secrets dans tout l'historique | govulncheck et gitleaks, voir `.github/workflows/controles.yml` |
 | Parcours complet dans un navigateur | Comptes, droits, sessions VNC, SSH et web, transferts de fichiers, conditions par groupe, déblocage, relecture, journal | `bash test/lancer.sh` |
+| Droits des pages de contrôle | Tableau de bord, alertes, recherche, fiche de session et export : chaque rôle ne reçoit que ce qu'il peut lire ; empreinte de l'export, formules neutralisées | `go test ./internal/portal` |
 
 ## Contrôles de sécurité
 
@@ -33,7 +34,7 @@ Un rapport d'audit brut n'est pas publié : il peut décrire une faille non corr
 Avant une version, ou après un changement dans les protocoles :
 
 ```bash
-# Entrées malformées ; idem FuzzFilter et FuzzRecevoirFichier
+# Entrées malformées ; idem FuzzFilter et FuzzRecevoir
 go test ./internal/rfb -run '^$' -fuzz '^FuzzConnect$' -fuzztime=30s
 
 # Endurance, avec test/env.sh lancé dans <dossier>
@@ -62,5 +63,6 @@ go run ./test/endurance -dossier <dossier> -pannes
 - Les équipements réels : voir la [compatibilité](compatibility.md).
 - Le transfert de fichiers avec un vrai poste UltraVNC : poste simulé et x11vnc seulement.
 - La fenêtre du navigateur qui choisit un dossier du poste : l'essai la remplace par un dossier privé du navigateur.
+- L'affichage dans Firefox et Safari, et la lecture par un lecteur d'écran : le parcours automatique utilise Chromium.
 - La résistance à une saturation volontaire du réseau.
 - La configuration de chaque installation : pare-feu, segmentation, annuaire, messagerie.

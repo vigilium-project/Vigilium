@@ -1,7 +1,7 @@
 # Utiliser Vigilium
 
 Guide pour les techniciens, les administrateurs et les auditeurs. Chacun ne voit dans le menu que ce que ses
-[rôles](docs/administration/users-and-roles.md) lui permettent.
+[rôles](docs/administration/users-and-roles.md) lui permettent. L'interface dit « équipement » ; les guides disent aussi « cible ».
 
 ## Première connexion
 
@@ -11,20 +11,24 @@ Guide pour les techniciens, les administrateurs et les auditeurs. Chacun ne voit
 3. Choisir un mot de passe d'au moins 14 caractères. Une phrase convient.
 
 Ensuite, chaque connexion demande le mot de passe puis un code. Si le compte accepte les deux, *Recevoir un code par
-e-mail à la place* remplace l'application TOTP. **Mes clés** permet d'ajouter une clé de sécurité
+e-mail à la place* remplace l'application TOTP. **Mes clés**, en cliquant sur son nom en bas du menu, permet d'ajouter une clé de sécurité
 FIDO2 à utiliser à la place du code ; le code reste le secours. La session se ferme après 10 minutes d'inactivité.
 
 ## Ouvrir une cible
 
-![Page « Mes accès » : liste des cibles autorisées](docs/images/screenshots/mes-acces.png)
+![Page « Mes accès » : une carte par équipement autorisé](docs/images/screenshots/mes-acces.png)
 
-**Mes accès** liste les cibles autorisées. L'étoile place une cible en tête de liste.
+**Mes accès** montre une carte par équipement autorisé : disponibilité, plage horaire, fonctions permises, motif ou code demandé.
+L'étoile place un équipement en tête et dans le filtre *Favoris*. Les autres filtres portent sur le groupe et le type (SSH, VNC, Web).
+*Conditions appliquées* résume les règles qui valent pour ces accès.
 
-| Type | Bouton | Ce qui s'ouvre |
-| --- | --- | --- |
-| Poste (VNC) | *Se connecter* | L'écran du poste |
-| Serveur (SSH) | *Terminal SSH* | Un terminal |
-| Équipement (Web) | *Console web* | La page de l'équipement, où l'on saisit ses propres identifiants |
+*Se connecter* ouvre un nouvel onglet :
+
+| Type | Ce qui s'ouvre |
+| --- | --- |
+| Poste (VNC) | L'écran du poste |
+| Serveur (SSH) | Un terminal |
+| Équipement (Web) | La page de l'équipement, où l'on saisit ses propres identifiants |
 
 Selon l'autorisation, un motif ou un nouveau code est demandé. Le motif est inscrit au journal : écrire une raison
 utile, par exemple un numéro de ticket.
@@ -45,7 +49,7 @@ Il ouvre deux listes : cet ordinateur à gauche, la cible à droite.
 1. *Choisir un dossier* sur cet ordinateur. Le navigateur demande la permission. S'il n'offre pas cette fonction, choisir des
    fichiers ou un dossier à envoyer.
 2. À droite, ouvrir le dossier de destination. On ne sort pas du dossier autorisé par l'administrateur.
-3. Cocher des fichiers ou des dossiers, puis *Envoyer vers la cible* ou *Récupérer sur cet ordinateur*.
+3. Cocher des fichiers ou des dossiers, puis *Envoyer vers l'équipement* ou *Récupérer sur cet ordinateur*.
 
 Si un fichier existe déjà, l'explorateur demande de le garder ou de le remplacer. *Annuler* arrête l'opération en cours ; les
 fichiers déjà passés restent. L'original n'est jamais supprimé. Chaque transfert est inscrit au journal, et l'explorateur se
@@ -68,7 +72,7 @@ l'onglet ne suffit pas, la console reste comptée jusqu'à sa coupure pour inact
 
 ## Accès hors plage horaire
 
-Si l'autorisation le permet, *Débloquer exceptionnellement* apparaît sur les cibles fermées. Saisir un motif et un
+Si l'autorisation le permet, *Déblocage exceptionnel* apparaît sur les équipements hors plage. Saisir un motif et un
 **nouveau** code (TOTP, ou e-mail si l'administrateur l'a permis) : l'accès s'ouvre pour 60 minutes. La session est enregistrée et le déblocage est inscrit au
 journal, au nom de la personne.
 
@@ -79,13 +83,13 @@ Une console web n'est pas filmée : chaque page et chaque action sont inscrites 
 
 ### Déclarer une cible
 
-1. **Cibles et groupes**, *Nouvelle cible* : type, nom, adresse, port.
+1. **Équipements et groupes**, *Nouvel équipement* : type, nom, adresse, port.
 2. Identifiants de la cible :
    - **SSH** : identifiant et mot de passe ;
    - **VNC** : compte Windows (MS-Logon) ou mot de passe VNC ;
    - **Web** : aucun, l'utilisateur se connecte lui-même.
 3. Si la cible est déclarée par un nom DNS, indiquer son réseau autorisé, le plus étroit possible.
-4. L'ajouter à un groupe de cibles.
+4. L'ajouter à un groupe d'équipements. Sans groupe ni autorisation, il n'est ouvert à personne.
 
 Utiliser sur la cible un compte réservé au bastion, avec les seuls droits utiles. Pour changer son mot de passe :
 [maintenance](docs/administration/maintenance.md#mot-de-passe-dune-cible).
@@ -101,7 +105,7 @@ Après une réinstallation du serveur, la connexion est refusée jusqu'au rempla
 
 ![Fiche d'une autorisation](docs/images/screenshots/autorisation.png)
 
-1. Placer les personnes dans un groupe d'utilisateurs, les cibles dans un groupe de cibles.
+1. Placer les personnes dans un groupe d'utilisateurs, les équipements dans un groupe d'équipements.
 2. Choisir ou créer une **plage horaire**.
 3. **Autorisations**, *Nouvelle autorisation* : relier les deux groupes, cocher les fonctions et les conditions.
 4. Relire la phrase en haut de la fiche : elle résume l'accès donné.
@@ -121,16 +125,31 @@ Facultatif. **Réglages SMTP**, réservé à l'administrateur complet, déclare 
 
 ![Page « Sessions »](docs/images/screenshots/sessions.png)
 
-Le **tableau de bord** et la page **Sessions** montrent les sessions VNC, SSH et les consoles web ouvertes. *Couper* en
-ferme une en quelques secondes. *Geler* protège un enregistrement de la suppression automatique.
+Le **tableau de bord** et la page **Sessions** montrent les sessions VNC, SSH et les consoles web. **Sessions** se filtre
+par état, type et texte.
+*Couper* demande une confirmation, puis ferme la session en quelques secondes : la personne n'est pas prévenue et un travail non enregistré
+peut être perdu. *Geler* protège un enregistrement de la suppression automatique.
+
+Le numéro d'une session ouvre sa **fiche** : personne, équipement, motif, autorisation, durée, enregistrement, et une chronologie tirée du
+journal pour qui peut le lire ou relire les enregistrements.
+
+![Fiche d'une session](docs/images/screenshots/fiche-session.png)
 
 Une console web n'est pas filmée. *Relevé* montre chaque page demandée et chaque action envoyée, d'après le journal,
 aux mêmes rôles que la relecture des enregistrements.
 
 ### Superviser
 
-**Supervision** montre l'état du portail, de la passerelle, de la base, des services et de l'heure, la version, les correctifs Ubuntu en attente, l'espace disque et les
+**Centre d'alertes** réunit les échecs de connexion répétés, les accès refusés, les déblocages et les défauts du bastion. La cloche en haut
+de page en donne le nombre sur 24 heures. *Vu* retire une alerte du compteur pour tout le monde, sans rien effacer. Rien n'est envoyé par
+e-mail : il faut ouvrir la page ([détail](docs/administration/monitoring.md#centre-dalertes)).
+
+![Centre d'alertes](docs/images/screenshots/alertes.png)
+
+**Santé du bastion** montre l'état du portail, de la passerelle, de la base, des services et de l'heure, la version, les correctifs Ubuntu en attente, l'espace disque et les
 certificats qui expirent dans les 30 jours.
+
+La **recherche** en haut de page trouve un équipement, un utilisateur ou une session, dans la limite des droits de chacun.
 
 **Mise à jour**, réservée à l'administrateur complet, annonce la dernière version publiée et liste les
 [vérifications du bastion](docs/administration/monitoring.md#vérifications-automatiques) : heure, services,
@@ -138,9 +157,12 @@ sauvegarde, dépendances, certificat. Chaque défaut est suivi de ce qu'il faut 
 
 ## Contrôler et auditer
 
-![Page « Journal »](docs/images/screenshots/journal.png)
+![Page « Journal d'audit »](docs/images/screenshots/journal.png)
 
-- **Journal** : recherche par personne, cible ou événement. En haut, l'état de la chaîne : « Journal intact ».
+- **Journal d'audit** : recherche par personne, équipement ou événement, filtres par période et par famille. Cliquer sur un événement montre
+  la ligne entière. En haut, l'état de la chaîne : « Chaîne intacte », et *Vérifier maintenant*.
+- *Exporter en CSV* : reprend les filtres choisis. L'export est inscrit au journal avec l'empreinte du fichier, qui permet de
+  [contrôler une copie](docs/administration/logs.md#chercher-et-exporter).
 - **Sessions**, *Relire* : relecture d'une session enregistrée, en lecture seule. La relecture est elle-même
   inscrite au journal.
 

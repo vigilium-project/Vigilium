@@ -15,13 +15,22 @@ V = voir, M = modifier ou exercer.
 | Permission | Administrateur des accès | Responsable sécurité | Auditeur | Utilisateur | Administrateur complet |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Utilisateurs et groupes | M | V | V | | M |
-| Cibles et groupes, identifiants compris | M | V | V | | M |
+| Équipements et groupes, identifiants compris | M | V | V | | M |
 | Autorisations et plages | M | V | V | | M |
 | Sessions (voir, couper, geler) | M | M | | | M |
 | Enregistrements (relire) | | V | V | | M |
 | Journal d'audit | V | V | V | | M |
 | Rôles | | M | V | | M |
 | Ouvrir des sessions | | | | M | M |
+
+Pages communes à plusieurs permissions :
+
+| Page ou action | Permission demandée |
+| --- | --- |
+| Centre d'alertes, export du journal | Journal d'audit, voir. L'état du bastion n'y figure que pour qui voit aussi les sessions ou les enregistrements |
+| Marquer une alerte comme vue | Journal d'audit, voir, et Sessions, modifier |
+| Santé du bastion, fiche d'une session | Sessions ou Enregistrements, voir |
+| Recherche en haut de page | Chaque catégorie suit sa propre permission : équipements, utilisateurs, sessions |
 
 D'autres rôles se créent dans **Rôles**. L'administrateur complet se donne et se retire seulement depuis la
 console du serveur.
@@ -33,7 +42,7 @@ console du serveur.
 - Personne ne modifie ses propres rôles.
 
 L'administrateur complet échappe aux deux premières règles. Chacune de ses connexions est signalée au tableau de
-bord et au journal. Le bastion prévient aussi quand il n'y a aucun administrateur complet, ou plus de deux.
+bord, au centre d'alertes et au journal. Le bastion prévient aussi quand il n'y a aucun administrateur complet, ou plus de deux.
 
 ## Ajouter une personne
 
@@ -95,7 +104,7 @@ il ouvre la session. Suspendre ou modifier une autorisation coupe les sessions c
 
 ### Conditions par groupe de cibles
 
-Dans **Cibles et groupes**, un groupe peut exiger le **motif** ou un **nouveau code** pour toutes ses cibles, par exemple un
+Dans **Équipements et groupes**, un groupe peut exiger le **motif** ou un **nouveau code** pour toutes ses cibles, par exemple un
 groupe « Serveurs critiques ». Ces conditions s'ajoutent à celles des autorisations, et la plus stricte l'emporte :
 
 | L'autorisation exige | Un groupe de la cible exige | Résultat |
