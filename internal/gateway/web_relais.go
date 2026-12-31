@@ -10,6 +10,8 @@ package gateway
 //     sens : sans cela, une connexion ferait quitter le bastion, ou serait refusée par l'équipement.
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -22,15 +24,16 @@ import (
 
 // Un équipement ne doit pas pouvoir remplir la mémoire de la passerelle.
 const (
-	maxCookies = 100  // cookies gardés par console
-	maxCookie  = 4096 // octets, nom et valeur
+	maxCookies      = 100  // cookies gardés par console, un même nom comptant autant de fois que de chemins
+	maxCookie       = 4096 // octets, nom et valeur
+	maxCheminCookie = 1024 // octets
 )
 
 // bocal garde les cookies d'un équipement le temps d'une console.
 type bocal struct {
 	jar  http.CookieJar
 	mu   sync.Mutex
-	noms map[string]bool
+	noms map[string]bool // nom et chemin des cookies gardés
 }
 
 // bocal rend le bocal de la console, créé à la première requête. finirWeb le jette.
@@ -68,10 +71,15 @@ func (b *bocal) garder(res *http.Response) {
 		if strings.EqualFold(c.Name, WebCookie) || strings.EqualFold(c.Name, Cookie) || len(c.Name)+len(c.Value) > maxCookie {
 			continue
 		}
-		if !b.noms[c.Name] && len(b.noms) >= maxCookies {
+		chemin := c.Path
+		if !strings.HasPrefix(chemin, "/") { // le bocal prend alors le dossier de la page
+			chemin = res.Request.URL.Path[:strings.LastIndex(res.Request.URL.Path, "/")+1]
+		}
+		cle := c.Name + "\x00" + chemin
+		if len(chemin) > maxCheminCookie || !b.noms[cle] && len(b.noms) >= maxCookies {
 			continue
 		}
-		b.noms[c.Name] = true
+		b.noms[cle] = true
 		c.Domain = ""
 		b.jar.SetCookies(res.Request.URL, []*http.Cookie{c})
 		if c.HttpOnly {
@@ -160,3 +168,16 @@ func memeAdresse(a, b *url.URL) bool {
 
 // cheminWeb est le chemin demandé à l'équipement. Le portail ajoute « /web » devant (portal.Handler).
 func cheminWeb(r *http.Request) string { return strings.TrimPrefix(r.URL.Path, "/web") }
+
+// abreger raccourcit un chemin long pour le journal, qui coupe chaque ligne : sans cela, un chemin allongé
+// exprès cacherait sa fin, puis le code de réponse ou l'empreinte du fichier. Le début, la fin et l'empreinte
+// du chemin entier restent.
+func abreger(chemin string) string {
+	const debut, fin = 120, 100
+	r := []rune(chemin)
+	if len(r) <= debut+fin {
+		return chemin
+	}
+	somme := sha256.Sum256([]byte(chemin))
+	return fmt.Sprintf("%s[...]%s (chemin de %d caractères, SHA-256 %x)", string(r[:debut]), string(r[len(r)-fin:]), len(r), somme[:8])
+}

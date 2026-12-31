@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path"
+	"strings"
 
 	"github.com/pkg/sftp"
 
@@ -59,7 +62,7 @@ func (g *Gateway) connecterSFTP(v *vivante, p *plan, dossier string) (distant, n
 
 // posteSFTP est l'explorateur d'une cible SSH.
 type posteSFTP struct {
-	c      *sftp.Client
+	c      *ssh.SFTP
 	fermer func()
 	racine string
 	fin    context.Context
@@ -115,12 +118,12 @@ func (s *posteSFTP) Lister(l []string) ([]entree, error) {
 	}
 	ctx, cancel := context.WithTimeout(s.fin, fichierTimeout)
 	defer cancel()
-	fis, err := s.c.ReadDirContext(ctx, ici)
+	fis, err := s.c.LireDossier(ctx, ici, maxEntrees)
+	if errors.Is(err, ssh.ErrTropDeNoms) {
+		return nil, errTropEntrees
+	}
 	if err != nil {
 		return nil, traduireSFTP(err)
-	}
-	if len(fis) > maxEntrees {
-		return nil, errTropEntrees
 	}
 	out := make([]entree, 0, len(fis))
 	for _, fi := range fis {
@@ -133,6 +136,8 @@ func (s *posteSFTP) Lister(l []string) ([]entree, error) {
 			x.Bloque = bloqueLien
 		case !m.IsDir() && !m.IsRegular():
 			x.Bloque = "fichier spécial"
+		case x.Taille < 0:
+			x.Bloque, x.Taille = "taille annoncée impossible", 0
 		}
 		out = append(out, x)
 	}
@@ -209,10 +214,23 @@ func (s *posteSFTP) Envoyer(ctx context.Context, l []string, taille int64, f *os
 	if _, ok := s.c.HasExtension("posix-rename@openssh.com"); ok {
 		return traduireSFTP(s.c.PosixRename(provisoire, cible))
 	}
-	if err := s.c.Remove(cible); err != nil {
+	// Sans remplacement en une fois, l'ancien fichier est mis de côté et ne disparaît qu'une fois le nouveau
+	// en place : un échec ne doit laisser perdus ni l'un ni l'autre.
+	secours := strings.TrimSuffix(provisoire, ".partiel") + ".ancien"
+	if err := s.c.Rename(cible, secours); err != nil {
 		return traduireSFTP(err)
 	}
-	return traduireSFTP(s.c.Rename(provisoire, cible))
+	if err := s.c.Rename(provisoire, cible); err != nil {
+		if r := s.c.Rename(secours, cible); r != nil {
+			slog.Error("fichier remplacé non remis en place", "cible", cible, "sous", secours, "err", r)
+			return refusTransfert{http.StatusBadGateway, "remplacement impossible ; l'ancien fichier est gardé sous le nom « " + path.Base(secours) + " »"}
+		}
+		return traduireSFTP(err)
+	}
+	if err := s.c.Remove(secours); err != nil {
+		slog.Warn("ancienne copie non effacée sur la cible", "fichier", secours, "err", err)
+	}
+	return nil
 }
 
 // lecteurAnnulable s'arrête avec la requête ou avec la session.
@@ -245,7 +263,7 @@ func (s *posteSFTP) Recevoir(ctx context.Context, l []string, w io.Writer, max i
 		return 0, errLien
 	case !fi.Mode().IsRegular():
 		return 0, errPasFichier
-	case fi.Size() > max:
+	case fi.Size() < 0 || fi.Size() > max:
 		return 0, tropGrand(max)
 	}
 	f, err := s.c.Open(cible)

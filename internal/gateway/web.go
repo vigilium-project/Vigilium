@@ -78,23 +78,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	p, err := g.webAutoriser(ctx, r)
 	if err != nil {
-		texte := "accès refusé"
-		var fin finWeb
-		var raison Raison
-		switch {
-		case errors.As(err, &fin) && p.web.session != 0:
-			g.finirWeb(ctx, p.web.session, string(fin))
-			texte = "Console fermée : " + string(fin) + ". Rouvrez-la depuis « Mes accès »."
-		case errors.As(err, &fin) && p.sess != nil:
-			audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+string(fin))
-			texte = "Console refusée : " + string(fin) + "."
-		case errors.As(err, &raison) && p.sess != nil:
-			audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+raison.Texte())
-			texte = "Console refusée. " + raison.Texte()
-		case !errors.Is(err, access.ErrDenied):
-			slog.Error("autorisation web", "err", err)
-		}
-		direWeb(w, http.StatusForbidden, texte)
+		g.refuserWeb(ctx, w, p, ip, err)
 		return
 	}
 	var port, enabled int
@@ -113,6 +97,11 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		return // le navigateur est parti pendant l'attente
 	}
 	defer liberer()
+	// La requête a pu attendre son tour : entre-temps la console a pu être coupée, ou un droit retiré.
+	if p, err = g.webAutoriser(ctx, r); err != nil {
+		g.refuserWeb(ctx, w, p, ip, err)
+		return
+	}
 	err = g.ouvrirWeb(ctx, p, ip)
 	if errors.As(err, &plein) {
 		g.refuserPlein(w, r, p, plein)
@@ -129,7 +118,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	// peut toujours, sur certains équipements, déclencher une action : voir SECURITY.md, limites connues.
 	if !p.grant.Features.Has(access.Input) && !lectureWebSeule(r) {
 		if err := audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.lecture_seule",
-			fmt.Sprintf("n° %d, %s : %s %s refusé (lecture seule)", p.web.session, p.mName, r.Method, cheminWeb(r))); err != nil {
+			fmt.Sprintf("n° %d, %s : %s %s refusé (lecture seule)", p.web.session, p.mName, r.Method, abreger(cheminWeb(r)))); err != nil {
 			slog.Error("journal de console web", "id", p.web.session, "err", err)
 		}
 		direWeb(w, http.StatusForbidden, "Accès en lecture seule : seules les consultations (GET, HEAD) sont permises.")
@@ -201,7 +190,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
-	chemin, debut := cheminWeb(r), time.Now()
+	chemin, debut := abreger(cheminWeb(r)), time.Now()
 	// En différé : le relais abandonne par une panique quand la réponse est coupée en route.
 	defer func() {
 		volume := fmt.Sprintf("%d o", sw.n)
@@ -215,6 +204,28 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	proxy.ServeHTTP(sw, r)
+}
+
+// refuserWeb répond à une requête qui n'a plus le droit d'être relayée : la console est close si elle était
+// ouverte, et le refus est au journal.
+func (g *Gateway) refuserWeb(ctx context.Context, w http.ResponseWriter, p *plan, ip string, err error) {
+	texte := "accès refusé"
+	var fin finWeb
+	var raison Raison
+	switch {
+	case errors.As(err, &fin) && p.web.session != 0:
+		g.finirWeb(ctx, p.web.session, string(fin))
+		texte = "Console fermée : " + string(fin) + ". Rouvrez-la depuis « Mes accès »."
+	case errors.As(err, &fin) && p.sess != nil:
+		audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+string(fin))
+		texte = "Console refusée : " + string(fin) + "."
+	case errors.As(err, &raison) && p.sess != nil:
+		audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.refusee", p.mName+" : "+raison.Texte())
+		texte = "Console refusée. " + raison.Texte()
+	case !errors.Is(err, access.ErrDenied):
+		slog.Error("autorisation web", "err", err)
+	}
+	direWeb(w, http.StatusForbidden, texte)
 }
 
 // lectureWebSeule dit si une requête web est une simple consultation, permise même sans le droit

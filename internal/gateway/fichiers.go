@@ -58,6 +58,9 @@ func (d *depot) purger() error {
 
 // reserver retient n octets ; liberer les rend.
 func (d *depot) reserver(n int64) error {
+	if n < 0 { // taille annoncée par une cible : jamais crue
+		return errFichierTropGrand
+	}
 	if d.minLibre > 0 {
 		if libre, err := freeBytes(d.racine); err == nil && libre < d.minLibre+uint64(n) {
 			return errDisque
