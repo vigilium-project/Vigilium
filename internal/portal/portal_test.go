@@ -1422,7 +1422,7 @@ func TestConsoleOuverture(t *testing.T) {
 		t.Errorf("/web/_ouvrir sur l'hôte portail : code %d, attendu 404", w.Code)
 	}
 
-	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, redirige vers l'accueil de l'équipement.
+	// /web/_ouvrir sur l'hôte CONSOLE : consomme le passage, pose le cookie, mène à l'accueil de l'équipement.
 	open := func(t2 string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", prefixe+t2, nil)
 		r.AddCookie(&http.Cookie{Name: "RESTE", Value: "autre-equipement"})
@@ -1431,8 +1431,8 @@ func TestConsoleOuverture(t *testing.T) {
 		return rec
 	}
 	rec := open(tok)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
-		t.Fatalf("/web/_ouvrir : code %d loc %q", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusOK || rec.Header().Get("Refresh") != "0; url=/" {
+		t.Fatalf("/web/_ouvrir : code %d vers %q", rec.Code, rec.Header().Get("Refresh"))
 	}
 	var cookie *http.Cookie
 	for _, ck := range rec.Result().Cookies() {

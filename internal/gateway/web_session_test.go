@@ -297,7 +297,7 @@ func TestWebConnexionLongue(t *testing.T) {
 		}
 		t.Cleanup(func() { c.Close() })
 		c.SetDeadline(time.Now().Add(5 * time.Second))
-		fmt.Fprintf(c, "GET /web/kvm HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: %s=%s\r\n\r\n", WebCookie, jeton)
+		fmt.Fprintf(c, "GET /web/kvm HTTP/1.1\r\nHost: console.bastion.test\r\nOrigin: https://console.bastion.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: %s=%s\r\n\r\n", WebCookie, jeton)
 		b := bufio.NewReader(c)
 		res, err := http.ReadResponse(b, nil)
 		if err != nil || res.StatusCode != 101 {

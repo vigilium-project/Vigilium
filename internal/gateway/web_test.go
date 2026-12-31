@@ -155,6 +155,8 @@ func gwWebAutz(t *testing.T) (*Gateway, string, func(hashSess string, grant int6
 // session web (le jeton voyage par cookie, pas en query).
 func reqWeb(cookie, jeton string) *http.Request {
 	r := httptest.NewRequest("GET", "/web/", nil)
+	r.Host = "console.bastion.test"
+	r.Header.Set("Origin", "https://console.bastion.test")
 	r.AddCookie(&http.Cookie{Name: Cookie, Value: cookie})
 	r.AddCookie(&http.Cookie{Name: WebCookie, Value: jeton})
 	return r
@@ -318,6 +320,8 @@ func TestServeWebLectureSeule(t *testing.T) {
 	req := func(method string, ws bool) *http.Request {
 		r := httptest.NewRequest(method, "/web/", nil)
 		r.AddCookie(&http.Cookie{Name: Cookie, Value: cookie})
+		r.Host = "console.bastion.test"
+		r.Header.Set("Origin", "https://console.bastion.test")
 		r.AddCookie(&http.Cookie{Name: WebCookie, Value: jeton})
 		if ws {
 			r.Header.Set("Upgrade", "websocket")

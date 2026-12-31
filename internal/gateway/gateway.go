@@ -51,7 +51,7 @@ type Gateway struct {
 	RecDir        string
 	AllowLoopback bool          // essais locaux seulement
 	Rotation      bool          // rotation du mot de passe d'un compte cible SSH ; désactivée par défaut, verrou côté passerelle
-	ReseauxGlobal string        // plage(s) CIDR autorisées pour un accès web SANS compte cible (anti-SSRF)
+	ReseauxGlobal string        // BASTION_RESEAUX : plage des équipements tant qu'elle n'est pas réglée dans l'interface (voir plage.go)
 	Poll          time.Duration // fréquence de contrôle d'une session ouverte
 	MinFree       uint64        // octets libres requis sous RecDir pour ouvrir un enregistrement (0 = sans contrôle)
 	WarnFree      uint64        // octets libres sous lesquels une alarme disque est émise (0 = sans alarme)
@@ -71,6 +71,10 @@ type Gateway struct {
 	Version                                string
 	MajDisponible, MajDemande, MajResultat string
 	majMu                                  sync.Mutex
+
+	resoudre func(ctx context.Context, reseau, nom string) ([]netip.Addr, error) // résolution DNS, remplacée en test ; nil = celle du système
+
+	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
 
@@ -111,6 +115,8 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /email-code/send-sensible", g.emailSensibleSend)
 	m.HandleFunc("POST /email-notice", g.emailNotice)
 	m.HandleFunc("POST /smtp/save", g.smtpSave)
+	m.HandleFunc("POST /plage", g.plageLire)
+	m.HandleFunc("POST /plage/save", g.plageSave)
 	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
 	m.HandleFunc("POST /stockage", g.stockage)
 	m.HandleFunc("POST /fichier/envoi", g.fichierEnvoi)
@@ -342,6 +348,7 @@ type plan struct {
 	machineAccount    int64
 	max               time.Duration
 	web               jetonWeb // console web seulement
+	sansCompte        bool     // networks vient de la plage des équipements, pas d'un compte
 }
 
 // compteCible donne l'id du compte à utiliser pour cette session : celui relié à la cible
@@ -454,14 +461,24 @@ func (g *Gateway) dial(ctx context.Context, p *plan) (net.Conn, error) {
 func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bool) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", p.host)
-	if err != nil {
-		return nil, rfb.Refused{Msg: "nom de machine introuvable"}
+	resoudre := g.resoudre
+	if resoudre == nil {
+		resoudre = net.DefaultResolver.LookupNetIP
 	}
-	err = rfb.Refused{Msg: "adresse interdite : hors des réseaux du compte cible"}
+	ips, err := resoudre(ctx, "ip", p.host)
+	if err != nil {
+		return nil, refusCible{rfb.Refused{Msg: "nom de machine introuvable"}, RaisonNom}
+	}
+	err = refusCible{rfb.Refused{Msg: "adresse interdite : hors des réseaux du compte cible"}, RaisonInterdite}
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if !g.allowedEx(ip, p, enforceNet) {
+			if e, ok := err.(refusCible); ok && e.raison == RaisonInterdite && g.allowedEx(ip, p, false) {
+				if e.raison = RaisonHorsCompte; p.sansCompte {
+					e.raison = RaisonHorsPlage
+				}
+				err = e
+			}
 			continue
 		}
 		var d net.Dialer
@@ -470,7 +487,7 @@ func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bo
 			return c, nil
 		}
 		slog.Warn("connexion à la cible", "machine", p.mName, "err", e)
-		err = rfb.Refused{Msg: "machine injoignable"}
+		err = refusCible{rfb.Refused{Msg: "machine injoignable"}, raisonConnexion(e)}
 	}
 	return nil, err
 }

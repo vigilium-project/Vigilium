@@ -38,8 +38,9 @@ var ui embed.FS
 
 type Portal struct {
 	db          *sql.DB
-	host        string // nom DNS attendu du portail, sans port
-	consoleHost string // sous-domaine dédié servant UNIQUEMENT la console web (isolation d'origine)
+	host        string                                          // nom DNS attendu du portail, sans port
+	consoleHost string                                          // sous-domaine dédié aux consoles web (isolation d'origine) ; chaque équipement a « cN. » devant
+	resoudre    func(context.Context, string) ([]string, error) // DNS vu du serveur, remplaçable en test
 	gw          *http.Client
 	tr          *http.Transport
 	tpl         *template.Template
@@ -76,6 +77,7 @@ type Portal struct {
 
 	mu      sync.Mutex
 	flash   map[string]flash
+	noms    map[string]nomConnu // réponses DNS récentes (voir console_adresse.go)
 	chain   chainState
 	guarded []string // routes protégées, relues par les tests
 }
@@ -97,7 +99,7 @@ func New(d *sql.DB, host, socket string) (*Portal, error) {
 		return dl.DialContext(ctx, "unix", socket)
 	}}
 	h := strings.ToLower(host)
-	p := &Portal{db: d, host: h, consoleHost: "console." + h, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
+	p := &Portal{db: d, host: h, consoleHost: "console." + h, resoudre: resoudreSysteme, tr: tr, gw: &http.Client{Transport: tr}, flash: map[string]flash{}, ldapAuth: ldapauth.Authentifier}
 	t, err := template.New("").Option("missingkey=error").Funcs(funcs).ParseFS(ui, "ui/*.html")
 	p.tpl = t
 	return p, err
@@ -221,6 +223,8 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /maj", access.Full, access.View, p.majDemander)
 	on("GET /smtp", access.Full, access.View, p.smtpPage)
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
+	on("GET /parametres", access.Full, access.View, p.parametresPage)
+	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {
@@ -272,7 +276,7 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		onConsole := strings.EqualFold(host, p.consoleHost)
+		onConsole := p.hoteConsole(host)
 		if !onConsole && !strings.EqualFold(host, p.host) {
 			http.Error(w, "nom de serveur inconnu", http.StatusMisdirectedRequest)
 			return
@@ -472,6 +476,10 @@ func (c *req) frais() (map[string]any, error) {
 // JSON : appelé en fetch depuis la page de l'action (script /static/frais.js).
 func (p *Portal) mfaEmailSensible(c *req) error {
 	code, out, err := c.call("/email-code/send-sensible", map[string]any{})
+	if b := bad(""); errors.As(err, &b) { // page appelée en fetch : le message part en JSON
+		reply(c.w, http.StatusBadGateway, map[string]string{"error": string(b)})
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -834,6 +842,12 @@ func (c *req) callDelai(path string, in any, delai time.Duration) (int, map[stri
 		return 0, nil, err
 	}
 	if res.StatusCode >= 500 {
+		// Une raison connue est affichée avec le texte de la liste, jamais avec celui reçu. Le reste est
+		// technique : message générique, détail au journal du service.
+		code, _ := out["raison"].(string)
+		if texte := gateway.Raison(code).Texte(); texte != "" {
+			return 0, nil, bad(texte)
+		}
 		return 0, nil, fmt.Errorf("passerelle : %v", out["error"])
 	}
 	return res.StatusCode, out, nil
