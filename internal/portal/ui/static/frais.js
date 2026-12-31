@@ -34,6 +34,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
+      if (r.status === 401) { location.replace('/login'); return; } // session expirée : retour à la connexion (chemin fixe)
       let data = {};
       try { data = await r.json(); } catch (e) { /* réponse non JSON */ }
       if (!r.ok) throw new Error(data.error || 'Envoi du code impossible.');

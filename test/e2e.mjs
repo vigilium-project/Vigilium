@@ -361,6 +361,12 @@ ok('compte désactivé : accès coupé aussitôt', await status(alice, '/access'
 cli('full-admin-revoke', 'chef');
 ok('administrateur complet retiré par la console', await status(chef, '/users') === 303);
 ok('aucune erreur dans les navigateurs', errors.length === 0, errors.join('\n'));
+// Session expirée (compte désactivé plus haut) : « Se connecter » sur la page VNC ramène à la connexion
+// au lieu de rester sur le message. Placé après le contrôle des erreurs : le 401 attendu est journalisé.
+await ro.fill('#code', await code('alice'));
+await ro.click('#start button');
+const ramene = await ro.waitForURL(/\/login/, { timeout: 10000 }).then(() => true, () => false);
+ok('session expirée : Se connecter ramène à la connexion', ramene, ro.url());
 await browser.close();
 console.log(`${count - failed} / ${count} contrôles réussis`);
 process.exit(failed ? 1 : 0);

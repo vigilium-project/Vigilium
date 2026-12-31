@@ -76,6 +76,7 @@ $('form').addEventListener('submit', async e => {
   }
   try {
     const r = await fetch('/ticket', { method: 'POST', body: new URLSearchParams(new FormData(e.target)) });
+    if (r.status === 401) { location.replace('/login'); return; } // session expirée : retour à la connexion (chemin fixe)
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
     open(`/ws/vnc?ticket=${j.ticket}`);
@@ -170,6 +171,7 @@ async function ticketTransfert() {
   if (code) body.set('code', code);
   body.set('transfert', '1');
   const r = await fetch('/ticket', { method: 'POST', body });
+  if (r.status === 401) { location.replace('/login'); throw new Error('Session expirée, reconnexion en cours…'); }
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || 'Transfert refusé.');
   return j.ticket;
