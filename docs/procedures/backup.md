@@ -61,8 +61,23 @@ Une sauvegarde qui reste sur le bastion disparaît avec lui. La copier vers un a
 ## Vérifier
 
 `test-restauration.sh`, lancé par le script ci-dessus, contrôle l'intégrité de la copie et du journal sans toucher
-à la production. Il ne prouve pas que la **clé du coffre** conservée est la bonne : seule une
-[restauration complète](restore.md#essai-complet) le montre.
+à la production.
+
+**La clé du coffre** se contrôle à part, car elle n'a pas à rester sur le serveur de sauvegarde. À faire après l'installation, puis
+chaque trimestre, avec la clé **gardée hors ligne** et non celle du serveur. En root, coller ce bloc, puis la clé à la question :
+
+```bash
+(
+set -eu
+s="$(ls /var/backups/vigilium-quotidien/bastion-*.db | tail -n 1)"
+IFS= read -rsp "Clé du coffre (rien ne s'affiche) : " cle; echo
+printf '%s' "$cle" | /opt/bastion/test-restauration.sh "$s" /opt/bastion/bastion -
+)
+```
+
+Le contrôle réussit si la dernière partie dit « la clé ouvre tous les secrets de cette sauvegarde ». Il n'affiche que des
+nombres, et la clé n'est écrite ni sur le disque ni dans l'historique. « Ce n'est pas la bonne clé » : retrouver la bonne **avant** d'en avoir besoin. Seule une
+[restauration complète](restore.md#essai-complet) montre que tout le reste est là.
 
 ## Sauvegardes de mise à jour
 

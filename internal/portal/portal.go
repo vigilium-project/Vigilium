@@ -161,7 +161,7 @@ func (p *Portal) Handler() http.Handler {
 		c, _ := p.load(w, r)
 		reply(w, http.StatusOK, map[string]bool{"vivante": c != nil && c.s.Stage == auth.StageFull})
 	})
-	m.HandleFunc("GET /keepalive", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /keepalive", func(w http.ResponseWriter, r *http.Request) {
 		c, _ := p.load(w, r)
 		alive := c != nil && c.s.Stage == auth.StageFull
 		if alive {
@@ -191,6 +191,7 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /ticket", "connect", 2, p.ticket)
 	on("GET /console", "connect", 2, p.console)
 	on("POST /console", "connect", 2, p.consolePost)
+	on("POST /console/fermer", "connect", 2, p.consoleFermer)
 	on("GET /breakglass", "connect", 2, p.breakGlassPage)
 	on("POST /breakglass", "connect", 2, p.breakGlassPost)
 	on("GET /sessions", "", 0, p.sessionsPage)
@@ -272,7 +273,46 @@ func (p *Portal) Handler() http.Handler {
 			relaisWeb.ServeHTTP(w, r)
 		}
 	})
-	return p.guard(http.NewCrossOriginProtection().Handler(m), http.NewCrossOriginProtection().Handler(consoles))
+	return p.guard(memeOrigine(m), http.NewCrossOriginProtection().Handler(consoles))
+}
+
+// memeOrigine n'admet au portail que ce qui part de ses propres pages. Les consoles vivent sur des
+// sous-domaines, donc du même « site » pour le navigateur : ni SameSite ni « same-site » ne les arrêtent.
+//
+//   - un envoi doit s'annoncer de la même origine ; sans aucune annonce (Sec-Fetch-Site, sinon Origin) il est
+//     refusé, un navigateur en fournissant toujours une. Nos pages n'envoient pas de Referer, et le
+//     navigateur masque alors l'origine d'un formulaire (« null ») : seul Sec-Fetch-Site: same-origin,
+//     qu'aucune page ne peut écrire, la confirme ;
+//   - une lecture venue d'ailleurs n'est admise que pour ouvrir une page dans son onglet, par un lien ;
+//   - les écrans (WebSocket) exigent l'origine exacte, et les fichiers ne se récupèrent que d'ici.
+func memeOrigine(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !origineAdmise(r) {
+			slog.Warn("requête d'une autre origine refusée", "chemin", r.URL.Path, "site", r.Header.Get("Sec-Fetch-Site"), "origine", r.Header.Get("Origin"))
+			http.Error(w, "requête venue d'un autre site : refusée", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func origineAdmise(r *http.Request) bool {
+	site, origines := r.Header.Get("Sec-Fetch-Site"), r.Header.Values("Origin")
+	exacte := len(origines) == 1 && strings.EqualFold(origines[0], "https://"+r.Host)
+	if len(origines) > 0 && !exacte {
+		masquee := len(origines) == 1 && origines[0] == "null"
+		return masquee && site == "same-origin" && r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/ws/")
+	}
+	lecture := r.Method == http.MethodGet || r.Method == http.MethodHead
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/ws/"):
+		return exacte && (site == "" || site == "same-origin")
+	case !lecture:
+		return site == "same-origin" || site == "" && exacte
+	case site == "" || site == "same-origin" || site == "none":
+		return true
+	}
+	return !strings.HasPrefix(r.URL.Path, "/fichier/") && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
 func (p *Portal) guard(next, consoles http.Handler) http.Handler {
@@ -481,10 +521,20 @@ func (c *req) totpFrais(refus string) (string, error) {
 	if err != nil || code == http.StatusOK {
 		return "", err
 	}
-	if e, _ := out["error"].(string); code == http.StatusForbidden && e != "" {
-		return "Action refusée : " + e + ".", nil
+	return texteRefus(code, out, refus), nil
+}
+
+// texteRefus rend le message d'un refus de la passerelle : le sien quand il est fait pour être lu (409), sa
+// raison quand le compte ne peut pas présenter de facteur (403), et codeRefuse pour un mauvais code.
+func texteRefus(code int, out map[string]any, codeRefuse string) string {
+	e, _ := out["error"].(string)
+	switch {
+	case code == http.StatusConflict && e != "":
+		return e
+	case code == http.StatusForbidden && e != "":
+		return "Action refusée : " + e + "."
 	}
-	return refus, nil
+	return codeRefuse
 }
 
 // frais renvoie, pour le compte courant, les facteurs frais qu'il peut présenter avant une action

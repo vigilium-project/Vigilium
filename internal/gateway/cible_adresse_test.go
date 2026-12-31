@@ -25,7 +25,7 @@ func prepRehome(t *testing.T) (*env, string) {
 // refusé en rejeu d'un code déjà utilisé dans la même fenêtre).
 func (e *env) rehome(secret string, champs map[string]string) (int, map[string]any) {
 	e.t.Helper()
-	e.exec(`UPDATE users SET totp_step=0 WHERE id=1`)
+	e.g.oublierCodes(e.t)
 	code, _ := totp.GenerateCode(secret, time.Now())
 	in := map[string]any{"Machine": 1, "Code": code, "Motif": "changement d'adresse"}
 	for k, v := range champs {

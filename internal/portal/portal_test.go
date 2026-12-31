@@ -68,6 +68,9 @@ func (s *site) do(tok, method, path, form string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "https://bastion.test"+path, strings.NewReader(form))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if method != "GET" || strings.HasPrefix(path, "/ws/") {
+		r.Header.Set("Origin", "https://bastion.test")
+	}
 	if tok != "" {
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: tok})
 	}
@@ -137,7 +140,7 @@ func TestSessionAndKeepalive(t *testing.T) {
 		t.Fatalf("/session a prolongé la session : %d != %d", seen, old)
 	}
 
-	s.do(tok, "GET", "/keepalive", "")
+	s.do(tok, "POST", "/keepalive", "")
 	if err := s.d.QueryRow(`SELECT last_seen FROM web_sessions WHERE hash=?`, h).Scan(&seen); err != nil {
 		t.Fatal(err)
 	}
@@ -734,7 +737,8 @@ func TestDeblocageExceptionnel(t *testing.T) {
 	if w := s.do(u, "GET", "/breakglass?grant=1&machine=1", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `name="code"`) {
 		t.Fatalf("page de déblocage : %d %s", w.Code, w.Body)
 	}
-	// Motif obligatoire (contrôle avant tout appel passerelle).
+	s.vraiePasserelle()
+	// Motif obligatoire.
 	s.do(u, "POST", "/breakglass", "grant=1&machine=1&reason=&code=000000")
 	if msg := s.flash(u); !strings.Contains(msg, "motif") {
 		t.Fatalf("motif non exigé : %q", msg)
@@ -1357,7 +1361,7 @@ func TestConsoleOuverture(t *testing.T) {
 
 	// Page des accès : une cible Web propose la console web, pas le bouton VNC.
 	acc := s.do(u, "GET", "/access", "").Body.String()
-	if !strings.Contains(acc, `href="/console?grant=1&amp;machine=1"`) {
+	if !strings.Contains(acc, `action="/console?grant=1&amp;machine=1"`) {
 		t.Error("bouton « Console web » absent pour une cible Web")
 	}
 	if strings.Contains(acc, `href="/vnc?grant=1&amp;machine=1"`) {
@@ -1371,13 +1375,14 @@ func TestConsoleOuverture(t *testing.T) {
 	}
 	s.exec(`UPDATE machines SET kind='web' WHERE id=1`)
 
-	// /console (hôte portail) avec le droit : crée un passage et redirige vers l'hôte console dédié.
-	w := s.do(u, "GET", "/console?grant=1&machine=1", "")
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("/console : code %d, attendu 303", w.Code)
+	// /console (hôte portail) avec le droit : obtient un passage et mène à l'hôte console dédié.
+	s.vraiePasserelle()
+	w := s.do(u, "POST", "/console", "grant=1&machine=1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("/console : code %d, attendu 200", w.Code)
 	}
 	const prefixe = "https://console.bastion.test/web/_ouvrir?t="
-	loc := w.Header().Get("Location")
+	loc := strings.TrimPrefix(w.Header().Get("Refresh"), "0; url=")
 	if !strings.HasPrefix(loc, prefixe) {
 		t.Fatalf("/console : redirection %q, attendue vers l'hôte console", loc)
 	}
@@ -1617,6 +1622,7 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 	envoi := func(taille int) *httptest.ResponseRecorder {
 		recu = -1
 		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?s=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
+		r.Header.Set("Origin", "https://bastion.test")
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
 		w := httptest.NewRecorder()
 		p.Handler().ServeHTTP(w, r)
@@ -1639,6 +1645,7 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 	})
 	t.Run("la limite de 64 Kio reste sur les autres routes", func(t *testing.T) {
 		r := httptest.NewRequest("POST", "https://bastion.test/login", bytes.NewReader(make([]byte, 200<<10)))
+		r.Header.Set("Origin", "https://bastion.test")
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
 		w := httptest.NewRecorder()
 		p.Handler().ServeHTTP(w, r)

@@ -17,8 +17,12 @@ import (
 	"time"
 )
 
+// grosEnvoi est la taille au-delà de laquelle un envoi n'a plus de délai de réponse.
+const grosEnvoi = 1 << 20
+
 // transportWeb prépare le transport d'une requête. L'appelant appelle fermer quand elle est finie.
-func (g *Gateway) transportWeb(p *plan, port int, act *activiteWeb, continu bool) (rt http.RoundTripper, fermer func()) {
+func (g *Gateway) transportWeb(p *plan, port int, act *activiteWeb, r *http.Request) (rt http.RoundTripper, fermer func()) {
+	continu := r.Header.Get("Upgrade") != ""
 	protocoles, annonces := &http.Protocols{}, []string{"http/1.1"}
 	protocoles.SetHTTP1(true)
 	if !continu {
@@ -54,6 +58,11 @@ func (g *Gateway) transportWeb(p *plan, port int, act *activiteWeb, continu bool
 		Protocols: protocoles,
 		// Pas de DisableKeepAlives, qui enverrait « Connection: close » : fermer s'en charge.
 		IdleConnTimeout: 5 * time.Second,
+	}
+	// Un gros envoi (mise à jour d'un équipement) peut demander un long traitement avant la réponse : il
+	// n'est pas borné ici. Le corps d'une réponse commencée ne l'est jamais.
+	if r.ContentLength >= 0 && r.ContentLength <= grosEnvoi {
+		t.ResponseHeaderTimeout = g.LimitesWeb.effectives().Reponse
 	}
 	return rejoue{t, act}, func() { t.CloseIdleConnections(); act.fermer() }
 }

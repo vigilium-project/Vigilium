@@ -292,6 +292,8 @@ async function explorateur(natif) {
   return p;
 }
 const x = await explorateur(true);
+const nonValidee = p => p.locator('.tag', { hasText: 'Clé SSH jamais validée' }).count();
+ok('clé SSH jamais validée : signalée, sans bloquer', await nonValidee(x) === 1);
 ok('explorateur : contenu du dossier autorisé', (await listeCible(x)).join('|').includes('rapports') && (await listeCible(x)).join('|').includes('notes.txt'), await x.textContent('#ftmsg'));
 ok('explorateur : lien symbolique non sélectionnable', await x.locator('#ftcible li', { hasText: 'lien.txt' }).locator('input').isDisabled());
 await x.evaluate(async () => {
@@ -337,8 +339,17 @@ ok('rien ne reste sur le bastion', readdirSync(`${W}/data`, { recursive: true })
 ok('rien ne reste de provisoire sur la cible', !readdirSync(D, { recursive: true }).some(n => /partiel/.test(n)));
 await x.click('[data-ferme=files]'); await x.click('#end'); await sleep(500); if (!x.isClosed()) await x.close();
 
+// Clé SSH comparée et validée par un administrateur : plus d'avertissement à la connexion suivante.
+await go(chef, '/targets'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('a').click();
+await chef.locator('#cle-ssh button', { hasText: 'Inspecter' }).click(); await chef.waitForSelector('#clemotif');
+await chef.screenshot({ path: `${SHOTS}/cle-ssh.png`, fullPage: true });
+await chef.fill('#clemotif', 'Comparée sur la cible'); await chef.fill('#cle-ssh [name=code]', await code('chef'));
+await chef.locator('#cle-ssh button', { hasText: 'valider cette clé' }).click();
+ok('clé SSH validée après comparaison', /Clé SSH validée/.test(await flash(chef)), await flash(chef));
+
 // Navigateur sans accès aux dossiers du poste : choix de fichiers et téléchargements ordinaires.
 const y = await explorateur(false);
+ok('clé SSH validée : plus d\'avertissement', await nonValidee(y) === 0);
 await y.setInputFiles('#ftfichiers', { name: 'simple.txt', mimeType: 'text/plain', buffer: Buffer.from('envoi simple') });
 await y.click('#ftenvoyer');
 ok('sans accès aux dossiers : envoi', await message(y, /1 fichier\(s\) envoyé/) && lu(`${D}/partage/simple.txt`).toString() === 'envoi simple', await y.textContent('#ftmsg'));
@@ -476,7 +487,7 @@ await chef.locator('[name=timeframe]').selectOption({ label: 'Fermée' }); await
 await chef.locator('main button', { hasText: 'Enregistrer' }).first().click(); await flash(chef);
 await go(alice, '/access');
 const acces = alice.locator('tr', { hasText: 'CONSOLE-01' });
-ok('console web fermée hors plage, déblocage proposé', /Hors plage/.test(await acces.textContent()) && await acces.locator('a[href^="/console"]').count() === 0);
+ok('console web fermée hors plage, déblocage proposé', /Hors plage/.test(await acces.textContent()) && await acces.locator('a[href^="/console"], form[action^="/console"]').count() === 0);
 await acces.locator('a', { hasText: 'Débloquer' }).click();
 await alice.fill('[name=reason]', 'Astreinte'); await alice.fill('[name=code]', await code('alice')); await alice.click('main form button');
 ok('déblocage accordé', /Accès débloqué/.test(await flash(alice)), await flash(alice));
@@ -516,12 +527,19 @@ ok('relecture complète', /fin de l'enregistrement/.test(await rp.textContent('#
 await go(carl, '/audit');
 await carl.screenshot({ path: `${SHOTS}/journal.png`, fullPage: true });
 const log = await carl.textContent('main');
-for (const e of ['session.fichiers_ouverts', 'session.fichier', 'groupe_cibles.conditions', 'session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'autorisation.modifiee', 'plage.modifiee'])
+for (const e of ['session.fichiers_ouverts', 'ssh.cle_non_validee', 'cible.cle_ssh_validee', 'session.fichier', 'groupe_cibles.conditions', 'session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'autorisation.modifiee', 'plage.modifiee'])
   ok(`journal : ${e}`, log.includes(e));
 await go(carl, '/audit?q=connexion.administrateur_complet'); // trop ancien pour la première page
 ok('journal : recherche d\'un événement ancien', await carl.locator('main tr', { hasText: 'connexion.administrateur_complet' }).count() > 0);
 ok('journal : requête d\'une console vers une autre arrêtée par la passerelle', log.includes('Requête partie d\'une autre page'));
 ok('journal intact', /journal intact/.test(cli('audit-verify')));
+
+// ---- Sauvegarde et clé du coffre : elles vont ensemble, une autre clé est dite mauvaise
+cli('backup', `${W}/sauvegarde.db`);
+const restaure = cle => { try { return execFileSync('bash', [new URL('../deploy/scripts/test-restauration.sh', import.meta.url).pathname, `${W}/sauvegarde.db`, `${W}/bastion`, '-'], { env, input: cle, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { return `refus ${e.stdout}${e.stderr}`; } };
+const bilan = restaure(readFileSync(`${W}/key`));
+ok('sauvegarde restaurable avec la clé du coffre', /ouvre tous les secrets/.test(bilan) && !bilan.includes(readFileSync(`${W}/vncpass`, 'utf8').trim()), bilan);
+ok('sauvegarde : autre clé refusée', /^refus[^]*pas la bonne clé/.test(restaure(cli('genkey'))));
 
 for (const pg of ['grants', 'grants/1', 'users', 'targets', 'roles', 'timeframes/2'])
   ok(`page ${pg}`, (await go(chef, '/' + pg)).status() === 200 && !!await chef.screenshot({ path: `${SHOTS}/${pg.replace('/', '-')}.png`, fullPage: true }));

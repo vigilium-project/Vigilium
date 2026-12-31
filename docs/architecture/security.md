@@ -8,7 +8,7 @@ Ce que Vigilium protège, contre qui, les règles que toute évolution du code d
 | Situation | Protection | Ce qui reste possible |
 | --- | --- | --- |
 | Mot de passe d'un utilisateur volé | Second facteur toujours exigé, essais freinés | Vol de la session d'un poste déjà compromis |
-| Portail compromis | Il n'a pas la clé du coffre ; la passerelle revérifie chaque accès | Agir au nom des utilisateurs connectés, écrire dans la base partagée |
+| Portail compromis | Il n'a pas la clé du coffre ; la passerelle vérifie elle-même le code et scelle chaque accès | Agir au nom des utilisateurs connectés là où aucun code n'est exigé, modifier comptes, rôles et autorisations dans la base partagée |
 | Vol de la base ou d'une sauvegarde | Secrets chiffrés, clé conservée à part | Lecture des noms, des adresses, des droits et du journal |
 | Équipement malveillant ou remplacé | Empreinte épinglée en SSH et HTTPS, chaque console web sous sa propre origine | En VNC et HTTP, l'identité de la cible n'est pas vérifiée |
 | Utilisateur légitime qui abuse | Droits limités, session enregistrée, journal, coupure | Ce que ses droits lui permettent, mais tracé |
@@ -32,14 +32,20 @@ pull request.
    les cas.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
    d'hôte SSH : refus d'un équipement modifié. En HTTPS, un équipement inconnu est refusé tant qu'un administrateur n'a
-   pas épinglé son certificat. En SSH, la première clé vue est épinglée ([limite connue](#6-limites-connues)). La
+   pas épinglé son certificat. En SSH, la première clé vue est retenue. Tant que
+   personne ne l'a validée, chaque connexion le signale, à l'écran et au journal, **sans la bloquer** : c'est un choix
+   ([limite connue](#6-limites-connues)). Une clé différente de la clé retenue est refusée. La validation est scellée par la passerelle. La
    vérification TLS ou SSH n'est jamais désactivée.
 4. **Origine séparée pour les consoles web.** Chaque équipement a la sienne, `cN.console.<hôte>`, et le passage qui ouvre
    une console ne vaut que pour cette adresse. Sans DNS ou certificat pour ces noms, toutes partagent `console.<hôte>`. Le portail refuse
    `/web/` sous son propre nom, et n'expose aucune de ses fonctions sous celui des consoles : tout chemin y part
    vers l'équipement, sauf `/web/_ouvrir`, qui ouvre la console avec un passage à usage unique. Aucun cookie du
    navigateur n'est transmis à un équipement. Les siens sont gardés par la passerelle, à part pour chaque console.
-5. **Décision d'accès côté passerelle.** Chaque session passe par `access.Check` : rôle, groupe, autorisation
+   Le portail et chaque console n'admettent que ce qui part de leurs propres pages (`Origin`, `Sec-Fetch-Site`), et suivre un
+   lien vers le portail ne change rien.
+5. **Décision d'accès côté passerelle.** La passerelle vérifie elle-même le code et le motif, puis scelle sa décision avec
+   la clé du coffre : personne, session du portail, cible, autorisation, motif et durée. Un ticket, une console ou un déblocage sans ce sceau est refusé, et un code accepté ne
+   ressert pas. Chaque session passe par `access.Check` : rôle, groupe, autorisation
    active et plage horaire, plus le facteur frais (TOTP ou code e-mail, selon la configuration du compte), le
    motif et les durées exigés par l'autorisation. Le motif et le facteur frais peuvent aussi être exigés par un groupe de
    la cible : la règle la plus stricte l'emporte. Il n'y a pas d'approbation par un tiers. Le déblocage
@@ -131,7 +137,8 @@ Faits établis à la lecture du code, à prendre en compte avant de déployer.
 | **Consoles web** : seuls les cookies posés par le serveur de l'équipement lui sont rendus | Un équipement dont la page crée elle-même son cookie de connexion ne garde pas la connexion | Administrer cet équipement autrement |
 | **VNC** : l'image et les frappes ne sont pas chiffrées entre le bastion et le poste, et l'identité du poste n'est pas vérifiée | Lecture ou usurpation possible par qui contrôle ce réseau | Réseau d'administration isolé |
 | **Web en HTTP** : même situation | Mot de passe de l'équipement lisible sur ce réseau | Préférer HTTPS |
-| **SSH** : la première clé d'hôte vue est acceptée | Interception possible lors de la toute première connexion | Comparer l'empreinte inscrite au journal avec celle du serveur |
+| **SSH** : une clé jamais validée est signalée, pas refusée | Interception possible lors de la première connexion, tant que personne n'a comparé la clé | Valider la clé de chaque cible sur sa fiche ; surveiller `ssh.cle_non_validee` au journal |
+| **Portail compromis** : comptes, rôles et autorisations restent écrits par le portail, sans sceau | Qui contrôle le portail peut s'accorder une autorisation sans code. Il ne lit pas les secrets et n'élargit pas les réseaux | Exiger un code sur les autorisations sensibles ; envoyer le journal vers un autre serveur |
 | **SSH** : identification par mot de passe seulement | Pas de clé SSH vers les cibles | Mot de passe long, propre à chaque cible |
 | Mots de passe des cibles : pas de changement périodique automatique ; à la demande pour SSH seulement, option désactivée par défaut | Rotation dépendante d'une procédure | Calendrier de changement |
 | **Rotation SSH** : le compte doit être root ou pouvoir lancer `chpasswd` par `sudo` | Qui a ce droit peut changer tout mot de passe de la cible, root compris | Ne l'accorder que si ce compte administre déjà la machine ; sinon, changer le mot de passe à la main |

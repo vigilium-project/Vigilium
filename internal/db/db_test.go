@@ -71,6 +71,7 @@ func TestMigrationV1VersV2(t *testing.T) {
 		`CREATE TABLE mgroup_members(group_id INTEGER NOT NULL, machine_id INTEGER NOT NULL, PRIMARY KEY(group_id,machine_id)) STRICT`,
 		`CREATE TABLE grants(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, mgroup_id INTEGER NOT NULL, account_id INTEGER, timeframe_id INTEGER NOT NULL DEFAULT 1) STRICT`,
 		`CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE) STRICT`,
+		`CREATE TABLE tickets(hash TEXT PRIMARY KEY, machine_id INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT`,
 		`PRAGMA user_version=1`,
 	} {
 		if _, err := raw.Exec(q); err != nil {

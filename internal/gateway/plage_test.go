@@ -40,7 +40,7 @@ func TestPlageEnregistrer(t *testing.T) {
 	secret := e.enrolTOTP(1)
 	quand := time.Now()
 	code := func() string { // chaque code ne sert qu'une fois : le pas précédent est oublié
-		e.exec(`UPDATE users SET totp_step=0 WHERE id=1`)
+		e.g.oublierCodes(t)
 		c, err := totp.GenerateCode(secret, quand)
 		if err != nil {
 			t.Fatal(err)

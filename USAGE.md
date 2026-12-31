@@ -61,6 +61,11 @@ console web n'accepte que les consultations. Une page de connexion par formulair
 Elle se ferme d'elle-même à la durée maximale, après inactivité, à la fin de la plage horaire, ou si un
 administrateur la coupe ou modifie les droits.
 
+### Consoles web ouvertes
+
+Cinq consoles web au plus par personne. **Mes accès** liste celles qui sont ouvertes, avec un bouton pour les fermer : fermer
+l'onglet ne suffit pas, la console reste comptée jusqu'à sa coupure pour inactivité.
+
 ## Accès hors plage horaire
 
 Si l'autorisation le permet, *Débloquer exceptionnellement* apparaît sur les cibles fermées. Saisir un motif et un
@@ -87,6 +92,10 @@ Utiliser sur la cible un compte réservé au bastion, avec les seuls droits util
 
 **Console web en HTTPS** : ouvrir la fiche, *Inspecter le certificat*, comparer l'empreinte affichée avec celle lue
 sur l'équipement lui-même, puis *Épingler cette empreinte*. Sans cela, l'accès reste refusé.
+
+**Serveur SSH** : ouvrir la fiche, *Inspecter la clé*, comparer l'empreinte avec celle lue sur le serveur lui-même, puis valider avec un
+motif et un nouveau code. Tant que ce n'est pas fait, la connexion reste possible, avec un avertissement et une ligne au journal.
+Après une réinstallation du serveur, la connexion est refusée jusqu'au remplacement de la clé, au même endroit.
 
 ### Donner un accès
 

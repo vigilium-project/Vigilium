@@ -111,7 +111,9 @@ func setup(t *testing.T) *env {
 
 func (e *env) ticket(machine int, req any) string {
 	k := auth.Token()
-	e.exec(`INSERT INTO tickets VALUES(?,?,?,1,?,'',0,?)`, auth.Hash(k), auth.Hash(e.tok), machine, req, time.Now().Unix()+15)
+	a := acces{hash: auth.Hash(k), session: auth.Hash(e.tok), machine: int64(machine), grant: 1, expire: time.Now().Unix() + 15}
+	e.exec(`INSERT INTO tickets(hash,web_hash,machine_id,grant_id,request_id,reason,mfa,expires,preuve) VALUES(?,?,?,1,?,'',0,?,?)`,
+		a.hash, a.session, machine, req, a.expire, e.g.sceller(e.g.contexteBref("ticket", a)))
 	return k
 }
 

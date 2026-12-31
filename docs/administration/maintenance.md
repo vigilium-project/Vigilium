@@ -108,8 +108,8 @@ d'abord, auprès de la personne qui l'administre, que le changement est voulu.
 
 - **Console web** : fiche de la cible, *Inspecter le certificat*, comparer l'empreinte, *Épingler*, puis retirer
   l'ancienne.
-- **SSH** : supprimer la cible et la recréer ; la nouvelle clé sera épinglée à la première connexion. L'historique
-  du journal est conservé.
+- **SSH** : fiche de la cible, *Inspecter la clé*, comparer l'empreinte avec celle lue sur le serveur lui-même, puis
+  *Remplacer la clé retenue par celle-ci*, avec un motif et un nouveau code. Le remplacement est inscrit au journal.
 
 ## Adresse d'une cible
 

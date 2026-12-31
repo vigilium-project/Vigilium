@@ -32,7 +32,7 @@
     if (!force && Date.now() - lastTouch < KEEPALIVE) return;
     sending = true;
     try {
-      const r = await fetch('/keepalive', { cache: 'no-store' });
+      const r = await fetch('/keepalive', { method: 'POST', cache: 'no-store' });
       const d = await r.json();
       if (d && d.vivante) {
         lastTouch = Date.now();

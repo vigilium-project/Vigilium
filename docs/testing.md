@@ -51,7 +51,9 @@ go run ./test/endurance -dossier <dossier> -pannes
 
 | Test | Commande | Limite |
 | --- | --- | --- |
-| Une sauvegarde se restaure et son journal est intact | `deploy/scripts/test-restauration.sh` avec le chemin de la sauvegarde | Ne contrôle ni la clé du coffre ni les enregistrements : faire l'[essai complet](procedures/restore.md#essai-complet) |
+| Une sauvegarde se restaure et son journal est intact | `deploy/scripts/test-restauration.sh` avec le chemin de la sauvegarde. Avec la [clé du coffre](procedures/backup.md#vérifier), contrôle aussi qu'elle ouvre tous les secrets | Ne contrôle pas les enregistrements : faire l'[essai complet](procedures/restore.md#essai-complet) |
+| Restauration réelle : base, clé et enregistrements remis sur un serveur neuf, puis code accepté, session SSH ouverte avec le mot de passe du coffre et enregistrement relu | `go test ./internal/gateway -run Restauration` | Cible SSH simulée |
+| Charge : 200 requêtes web en cours, une session VNC et une session SSH s'ouvrent et répondent | `go test ./internal/gateway -run Sature` | Une seule machine, cibles simulées |
 | Mise à jour, refus d'une version piégée, retour arrière | `bash deploy/scripts/test-maj.sh` | `systemctl` et `curl` sont simulés |
 | Guides d'installation et de mise à jour collés tels quels | `test/procedure.py`, **sur une machine jetable seulement** | GitHub est simulé ; la clé de signature est une clé d'essai |
 

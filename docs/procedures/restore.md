@@ -29,6 +29,12 @@ systemctl start bastion-gateway bastion-portal
 
 Laisser l'ancien fichier `-wal` à côté d'une base restaurée la corromprait : `bastion.db*` les déplace ensemble.
 
+**Avant de basculer**, contrôler que la clé du coffre ouvre cette sauvegarde :
+
+```bash
+/opt/bastion/bastion vault-verify "$S" /etc/bastion/vault-key
+```
+
 **Vérifier** : `bastion audit-verify`, connexion au portail, ouverture d'une session vers une cible. Cette dernière
 prouve que la clé du coffre correspond à la base.
 
@@ -52,7 +58,7 @@ Une base déjà migrée par la nouvelle version ne s'ouvre pas avec l'ancienne :
    ligne dans `/etc/bastion/vault-key`, en `0400` : `installer.sh` la garde au lieu d'en créer une. La version doit
    être la même que celle de la sauvegarde, ou plus récente.
 2. Remettre les unités systemd, leurs surcharges et le pare-feu sauvegardés.
-3. Restaurer la base comme ci-dessus.
+3. Restaurer la base comme ci-dessus, contrôle de la clé compris : elle doit ouvrir tous les secrets de la sauvegarde.
 4. Restaurer les enregistrements :
 
    ```bash

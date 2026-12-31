@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/rotation"
-	"github.com/vigilium-project/vigilium/internal/ssh"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -90,8 +90,11 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 
 	// Clé d'hôte déjà épinglée EXIGÉE : pas de première confiance au moment d'envoyer un nouveau mot
 	// de passe. L'administrateur ouvre d'abord une session SSH normale, qui épingle la clé.
-	store := ssh.DBStore{DB: g.DB}
-	if _, connue, err := store.Known(ctx, in.Machine); err != nil {
+	store := magasinCles{g}
+	if _, connue, err := store.Known(ctx, in.Machine); errors.Is(err, errCleAlteree) {
+		reply(w, 409, map[string]string{"error": texteCle(err)})
+		return
+	} else if err != nil {
 		g.fail(w, err)
 		return
 	} else if !connue {
@@ -159,6 +162,11 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		reply(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if _, err := g.avertirCle(ctx, in.Machine, name, s.Name, clientIP(r)); err != nil {
+		g.fail(w, err)
 		return
 	}
 
