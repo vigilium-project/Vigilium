@@ -45,10 +45,14 @@ func CreateUser(ctx context.Context, tx *sql.Tx, name, display, hash string) (in
 	return res.LastInsertId()
 }
 
-// ResetUser remet un compte à l'état initial : mot de passe provisoire et TOTP à refaire.
+// ResetUser remet un compte à l'état initial : mot de passe provisoire, TOTP à refaire, clés FIDO2
+// effacées (sinon l'ancien détenteur garderait un second facteur valide) et sessions ouvertes coupées.
 func ResetUser(ctx context.Context, tx *sql.Tx, id int64, hash string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET pw_hash=?,must_change=1,pw_expires=?,totp_ok=0,totp_enc=NULL WHERE id=?`,
 		hash, time.Now().Add(tempLife).Unix(), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM webauthn_creds WHERE user_id=?`, id); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM web_sessions WHERE user_id=?`, id)
