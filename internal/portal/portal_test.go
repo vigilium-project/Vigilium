@@ -1699,4 +1699,18 @@ func TestAdresseCibleSeulParPasserelle(t *testing.T) {
 	if host != "10.0.0.30" {
 		t.Fatalf("hôte modifié sans passerelle : %q", host)
 	}
+
+	// Une console web n'envoie aucun secret et son adresse est revérifiée à chaque ouverture : elle se
+	// corrige par le formulaire, faute de quoi elle ne pourrait plus l'être.
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(900,'web-adr','10.0.0.40',443,'none',0,'web','https')`)
+	s.do(admin, "POST", "/targets/900", "do=&name=web-adr&host=10.0.0.41&port=443&kind=web&scheme=https")
+	if n := s.nombre(`SELECT count(*) FROM machines WHERE id=900 AND host='10.0.0.41'`); n != 1 {
+		t.Error("adresse d'une console web impossible à corriger")
+	}
+	// Changer de type en même temps n'ouvre pas de détour vers une cible reliée à un compte.
+	s.exec(`UPDATE machines SET account_id=(SELECT account_id FROM machines WHERE id=?) WHERE id=900`, mid)
+	s.do(admin, "POST", "/targets/900", "do=&name=web-adr&host=10.0.0.42&port=22&kind=ssh")
+	if n := s.nombre(`SELECT count(*) FROM machines WHERE id=900 AND host='10.0.0.41'`); n != 1 {
+		t.Error("adresse changée en passant une cible reliée de web à SSH")
+	}
 }

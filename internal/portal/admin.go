@@ -612,7 +612,7 @@ func (c *req) target(extra map[string]any) error {
 }
 
 func (p *Portal) targetPost(c *req) error {
-	old, err := c.one(`SELECT name,host FROM machines WHERE id=?`, c.id())
+	old, err := c.one(`SELECT name,host,kind,(account_id IS NOT NULL) AS liee FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -771,8 +771,10 @@ func (p *Portal) targetPost(c *req) error {
 	if err != nil {
 		return err
 	}
-	if m.host != old["host"].(string) {
-		// Pas de changement d'adresse par ce formulaire : il ne passe pas par la passerelle.
+	if m.host != old["host"].(string) && old["liee"].(int64) == 1 && (old["kind"].(string) != "web" || m.kind != "web") {
+		// Un compte est relié : ses réseaux et son secret suivent l'adresse, et la passerelle seule peut les
+		// changer. Une cible sans compte, ou une console web (dont la passerelle n'envoie aucun secret et
+		// vérifie l'adresse à chaque ouverture), se corrige ici.
 		return bad("Pour changer l'adresse, utilisez le bloc « Changer l'adresse » (motif et code de validation exigés).")
 	}
 	l := c.ids("group")

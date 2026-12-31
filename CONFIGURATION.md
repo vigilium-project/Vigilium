@@ -3,7 +3,8 @@
 Vigilium se règle à deux endroits :
 
 - **les services**, par des variables d'environnement dans systemd : nom, certificat, réseaux, conservation ;
-- **le portail**, pour tout le reste : utilisateurs, cibles, droits, plages horaires, envoi des e-mails.
+- **le portail**, pour tout le reste : utilisateurs, cibles, droits, plages horaires, envoi des e-mails, plage des
+  équipements et fond de la page de connexion.
 
 ## Modifier un réglage
 
@@ -52,23 +53,26 @@ adresse IP, les clés FIDO2 sont désactivées : la norme exige un nom. Le TOTP 
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `BASTION_RESEAUX` | vide | Réseaux où se trouvent les consoles **web**. Vide : tout accès web est refusé |
+| `BASTION_RESEAUX` | vide | Ancien réglage de la [plage des équipements](#plage-des-équipements). Ne vaut que tant que rien n'est enregistré dans le portail |
 | `BASTION_REC_KEEP_DAYS` | `30` | Jours de conservation des enregistrements ; `0` pour tout garder |
 | `BASTION_REC_WARN_FREE` | `2048` | Alerte quand l'espace libre passe sous ce seuil, en Mio |
 | `BASTION_REC_MIN_FREE` | `512` | Sous ce seuil, en Mio, une session à enregistrer est refusée |
 | `BASTION_RECORDINGS` | `/var/lib/bastion/recordings` | Dossier des enregistrements |
-| `BASTION_FT_CAP` | `0` | Taille maximale d'un fichier transféré, en Mio. `0` : transfert désactivé |
+| `BASTION_FT_CAP` | `100` | Taille maximale d'un fichier transféré, en Mio. `0` coupe tout transfert. Le droit reste à donner dans chaque autorisation |
 | `BASTION_FT_QUOTA` | `2048` | Espace total des transferts, en Mio |
 | `BASTION_FT_DIR` | `/var/lib/bastion/transfert` | Dossier de passage des transferts |
 | `BASTION_KEY_FILE` | remis par systemd | Clé du coffre |
 | `BASTION_MAJ_DEMANDE` | `/run/bastion-maj/demande.json` | Demande de mise à jour transmise au service d'installation |
 
-`BASTION_RESEAUX` accepte plusieurs réseaux séparés par des virgules, **sans espace** : systemd couperait la
-valeur au premier. Indiquer les seuls réseaux d'administration, jamais `0.0.0.0/0`.
+### Plage des équipements
 
-```ini
-Environment=BASTION_RESEAUX=10.10.20.0/24,10.10.30.0/24
-```
+Elle limite les adresses que les consoles **web** peuvent atteindre. Elle se règle dans le portail, page **Paramètres**, par un
+administrateur complet, avec un nouveau code à chaque changement. **Vide, toutes les consoles web sont refusées.** Indiquer les
+seuls réseaux d'administration, par exemple `192.168.1.0/24`. Une plage plus large que `/8` est refusée.
+
+Dès qu'une plage est enregistrée dans le portail, `BASTION_RESEAUX` n'est plus lu. Un serveur mis à jour garde donc son
+réglage jusque-là. Pour cette variable, séparer les réseaux par des virgules, **sans espace** : systemd couperait la valeur au
+premier.
 
 ## Vérifications (`bastion-verifs`)
 

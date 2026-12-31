@@ -42,7 +42,7 @@ Les clients VNC et SSH d'un poste ne servent pas : la session s'ouvre dans le na
 | RDP | Non pris en charge |
 | SSH avec une clé au lieu d'un mot de passe | Non pris en charge |
 | Équipement web dont la page crée elle-même son cookie de connexion | La connexion ne tient pas |
-| Console web quand le bastion n'a qu'une adresse IP | Impossible : il faut un nom et `console.<nom>` |
+| Console web quand le bastion n'a qu'une adresse IP | Impossible : il faut un nom, `console.<nom>` et, pour en ouvrir plusieurs à la fois, `*.console.<nom>` |
 | Règles de pare-feu en IPv6 | À ajouter soi-même |
 
 Détail et précautions : [limites connues](architecture/security.md#6-limites-connues).

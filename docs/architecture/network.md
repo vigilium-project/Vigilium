@@ -57,8 +57,8 @@ et ses correctifs.
 | Utilisateur vers une cible, sans passer par le bastion | **Le réseau, à régler soi-même** ([segmentation](#segmentation-conseillée)). Vigilium ne peut pas l'empêcher |
 | Portail vers une cible | La conception : seule la passerelle ouvre les connexions vers les cibles |
 | Passerelle vers le serveur lui-même, le multicast ou une adresse de lien local | La passerelle, [dans tous les cas](#limiter-les-adresses-atteintes) |
-| Passerelle ou portail vers Internet | Le [pare-feu du serveur](#pare-feu-du-serveur) |
-| Un réseau vers un autre à travers le bastion | Le pare-feu du serveur : le bastion ne route rien |
+| Passerelle ou portail vers Internet | **Le [pare-feu](#pare-feu-du-serveur), à régler soi-même.** Les deux services n'en ont aucun besoin |
+| Un réseau vers un autre à travers le bastion | Le bastion ne route rien, sauf si le système a été réglé pour |
 | Portail en HTTP simple | Le portail n'écoute qu'en HTTPS |
 
 ### Selon le type de console
@@ -68,7 +68,7 @@ et ses correctifs.
 | Port habituel de la cible | TCP 5900 | TCP 22 | TCP 443, ou 80 en HTTP |
 | Protocole vers la cible | RFB | SSH | HTTPS (TLS 1.2 au minimum) ou HTTP |
 | Chiffré jusqu'à la cible | Non : réseau isolé nécessaire | Oui | En HTTPS seulement |
-| Nom DNS de plus | Non | Non | `console.<nom du bastion>` |
+| Nom DNS de plus | Non | Non | `console.<nom du bastion>` et `*.console.<nom du bastion>` |
 | À ouvrir pour l'utilisateur | TCP 443 vers le bastion | TCP 443 vers le bastion | TCP 443 vers le bastion |
 | À prévoir | Le transfert de fichiers UltraVNC utilise le même port de la cible | Contrôler l'empreinte de la première connexion | Épingler le certificat de l'équipement |
 
@@ -78,9 +78,12 @@ et ses correctifs.
 | --- | --- |
 | `bastion.exemple.lan` | Portail. C'est la valeur de `BASTION_HOST` ; toute requête à un autre nom est refusée |
 | `console.bastion.exemple.lan` | Consoles web. Nécessaire seulement si l'on déclare des cibles Web |
+| `*.console.bastion.exemple.lan` | Une adresse par équipement (`c1.console.`, `c2.console.`...), pour ouvrir plusieurs consoles à la fois sans rien partager |
 
-Les deux noms pointent vers le même serveur et **doivent figurer dans le certificat TLS**. Un certificat
-générique `*.exemple.lan` ne couvre pas `console.bastion.exemple.lan`, qui a un niveau de plus.
+Les trois noms pointent vers le même serveur et **doivent figurer dans le certificat TLS**. Un certificat générique
+`*.exemple.lan` ne couvre pas `console.bastion.exemple.lan`, qui a un niveau de plus. Le serveur du bastion doit lui aussi
+trouver ces noms : sans cela, ou sans certificat, il revient à une seule adresse pour toutes les consoles. La page
+**Paramètres** dit ce qui manque. `changer-nom.sh` refait un certificat auto-signé qui couvre les trois.
 
 ## Segmentation conseillée
 
@@ -91,8 +94,12 @@ générique `*.exemple.lan` ne couvre pas `console.bastion.exemple.lan`, qui a u
 
 ## Pare-feu du serveur
 
-[`deploy/bastion.nft`](../../deploy/bastion.nft) bloque tout par défaut, en entrée comme en sortie. L'installation y met les
-réseaux donnés en réponse à ses questions, et permet au compte `bastion-maj` de télécharger les versions. Éléments réglés :
+**Vigilium n'installe aucune règle de pare-feu et n'en modifie aucune.** Filtrer ce serveur, sur lui-même ou sur le pare-feu du
+réseau, revient à l'administrateur : c'est la première protection à mettre en place. Les flux à ouvrir sont ceux du
+[tableau](#flux), et rien d'autre. Un serveur installé avant la v0.10.0 garde ses règles.
+
+[`deploy/bastion.nft`](../../deploy/bastion.nft) est un modèle **facultatif** pour nftables. Il bloque tout par défaut, en entrée
+comme en sortie. À adapter avant de le charger :
 
 | Élément | À renseigner |
 | --- | --- |
@@ -108,28 +115,25 @@ serveur SMTP (587 ou 465) et la recherche de versions sur GitHub (443, compte `b
 compte, nftables refuse tout le fichier et le serveur démarre **sans pare-feu**, ce que signale la page **Mise à jour**.
 Les règles d'exemple sont en IPv4 : en IPv6, les flux utiles sont à ajouter.
 
-La mise en place, avec retour arrière automatique pour ne pas perdre l'accès SSH, est dans le
-[guide d'installation](../../INSTALLATION.md#réseaux-et-pare-feu).
+L'en-tête du modèle donne les commandes pour le charger, avec un retour automatique pour ne pas perdre l'accès SSH.
 
 ### Ajouter une règle
 
-Les règles en service sont dans `/etc/nftables.conf`. Après l'avoir modifié, par exemple pour retirer le `#` devant le flux
+Sur Ubuntu, les règles chargées au démarrage sont dans `/etc/nftables.conf`. Après l'avoir modifié, par exemple pour retirer le `#` devant le flux
 SMTP et y mettre l'adresse du serveur, contrôler puis charger :
 
 ```bash
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf && echo "RÉUSSI : règles chargées."
 ```
 
-`installer.sh --pare-feu` repart du modèle livré : une règle ajoutée ici est alors à remettre. L'état d'avant reste dans
-`/etc/bastion-precedent.nft`.
-
 ## Limiter les adresses atteintes
 
-Le pare-feu est complété par un contrôle dans la passerelle. L'adresse d'une cible est résolue une seule fois,
+Un contrôle dans la passerelle s'ajoute au pare-feu, et ne le remplace pas. L'adresse d'une cible est résolue une seule fois,
 vérifiée, puis utilisée telle quelle : un nom DNS ne peut pas être détourné entre le contrôle et la connexion.
 
 - **SSH et VNC avec identifiant** : l'adresse doit appartenir aux réseaux autorisés de la cible. Pour une cible
   déclarée par son adresse IP, c'est cette adresse seule.
-- **Web** : l'adresse doit appartenir aux réseaux de `BASTION_RESEAUX`. Variable vide : accès refusé.
+- **Web** : l'adresse doit appartenir à la [plage des équipements](../../CONFIGURATION.md#plage-des-équipements), réglée dans la page
+  **Paramètres**. Plage vide : accès refusé.
 - **VNC sans authentification** (essais seulement) : pas de réseau à comparer. Seule la règle suivante s'applique.
 - **Toujours** : la boucle locale, le multicast et les adresses de lien local sont refusés.

@@ -35,13 +35,14 @@ Toute modification doit préserver ces invariants (détaillés en section 2 de
    socket Unix.
 2. Anti-SSRF systématique : tout accès à une cible passe par `dialPort` / `InNetworks`,
    jamais relâché. Les réseaux viennent du compte cible ; pour un accès **web sans
-   compte**, ils viennent de la plage réseau globale de la passerelle (`BASTION_RESEAUX`),
-   jamais vide (échec fermé). La boucle locale et les adresses non « global unicast »
+   compte**, ils viennent de la plage des équipements, écrite et scellée par la seule passerelle (page
+   Paramètres), ou de `BASTION_RESEAUX` tant qu'elle n'a jamais été réglée ; un sceau faux vaut refus,
+   une plage vide aussi (échec fermé). La boucle locale et les adresses non « global unicast »
    restent bloquées dans tous les cas.
 3. Validation des cibles par épinglage d'empreinte (certificats des consoles web, clé d'hôte SSH) ;
    refus par défaut ; jamais de vérification TLS/SSH désactivée.
-4. Console web isolée sur un sous-domaine dédié ; aucune API du portail sous l'origine
-   console.
+4. Console web isolée sur un sous-domaine dédié, un par équipement (`cN.console.`) quand le DNS et le certificat
+   le permettent ; aucune API du portail sous l'origine console.
 5. Décision d'accès prise côté passerelle (`access.Check`) : rôle, groupe, autorisation
    active et plage horaire, plus le facteur frais (TOTP ou code e-mail selon la configuration
    du compte), le motif et les durées exigés par l'autorisation. Le facteur est tranché côté

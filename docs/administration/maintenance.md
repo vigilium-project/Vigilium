@@ -98,8 +98,8 @@ sudo install -m 0400 nouvelle-cle.pem       /etc/bastion/tls/key.pem
 sudo systemctl restart bastion-portal
 ```
 
-Le portail prévient 21 jours avant l'expiration. Ne pas oublier le nom `console.<bastion>` dans la demande de
-certificat.
+Le portail prévient 21 jours avant l'expiration. Ne pas oublier `console.<bastion>` et `*.console.<bastion>` dans la demande
+de certificat. Pour un certificat auto-signé, `/opt/bastion/changer-nom.sh` le refait.
 
 ## Certificat ou clé d'une cible
 
@@ -110,6 +110,12 @@ d'abord, auprès de la personne qui l'administre, que le changement est voulu.
   l'ancienne.
 - **SSH** : supprimer la cible et la recréer ; la nouvelle clé sera épinglée à la première connexion. L'historique
   du journal est conservé.
+
+## Adresse d'une cible
+
+Pour une cible SSH ou VNC qui a changé d'adresse : sa fiche, *Changer l'adresse*, avec un motif et un nouveau code. Il faut
+pouvoir modifier les cibles et leurs identifiants. Le mot de passe enregistré est gardé, et ne peut plus partir que vers la
+nouvelle adresse. En SSH, la clé d'hôte connue reste exigée. Pour une console web, modifier la fiche suffit.
 
 ## Mot de passe d'une cible
 

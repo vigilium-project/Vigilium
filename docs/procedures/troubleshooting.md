@@ -27,7 +27,7 @@ La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne vo
 
 | Symptôme | Cause probable | Correction |
 | --- | --- | --- |
-| Rien ne s'affiche | Pare-feu ou DNS | `getent hosts bastion.exemple.lan`, puis jeu `USERS` du pare-feu |
+| Rien ne s'affiche | Pare-feu ou DNS | `getent hosts bastion.exemple.lan`, puis TCP 443 ouvert entre le poste et le bastion |
 | « nom de serveur inconnu » | Adresse ouverte différente de `BASTION_HOST` | Utiliser le nom exact, ou corriger le réglage |
 | Échec TLS d'un vieux navigateur | TLS 1.3 exigé | Mettre le navigateur à jour |
 | « Trop d'essais » | Blocage temporaire | Attendre, ou `bastion user-unlock LOGIN` |
@@ -45,7 +45,7 @@ La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne vo
 | hors plage horaire | L'autorisation ne couvre pas cette heure | Modifier la plage, ou déblocage exceptionnel |
 | nom de machine introuvable | Le serveur ne résout pas le nom de la cible | DNS, ou adresse IP sur la fiche |
 | machine injoignable | Cible éteinte, port fermé, pare-feu | `nc -vz cible.exemple.lan 5900` depuis le bastion |
-| adresse interdite : hors des réseaux du compte cible | L'adresse a changé, ou réseau mal saisi | Corriger le réseau autorisé sur la fiche |
+| adresse interdite : hors des réseaux du compte cible | L'adresse a changé, ou réseau mal saisi | Fiche de la cible, *Changer l'adresse* |
 | aucun compte cible pour cette cible | Identifiants jamais saisis | Les saisir sur la fiche de la cible |
 | secret illisible | Clé du coffre différente, ou fiche modifiée | Ressaisir le mot de passe ; si toutes les cibles sont touchées, contrôler la clé du coffre |
 | mot de passe refusé | Mot de passe changé sur la cible | Le mettre à jour sur la fiche |
@@ -62,13 +62,22 @@ web, le message est « Accès en lecture seule » et le journal porte `session.w
 | Symptôme | Cause | Correction |
 | --- | --- | --- |
 | Le navigateur ne trouve pas `console.…` | Nom DNS absent | [Créer le nom](../architecture/network.md#noms-dns) |
-| Avertissement de certificat sur `console.…` | Nom absent du certificat | Demander un certificat avec les deux noms |
-| « accès refusé » pour toutes les consoles | `BASTION_RESEAUX` vide sur la passerelle | [Le renseigner](../../CONFIGURATION.md#passerelle-bastion-gateway) |
+| Avertissement de certificat sur `console.…` | Nom absent du certificat | Certificat auto-signé : `/opt/bastion/changer-nom.sh`. Sinon, en demander un avec les [trois noms](../architecture/network.md#noms-dns) |
+| « Aucune plage d'adresses » pour toutes les consoles | [Plage des équipements](../../CONFIGURATION.md#plage-des-équipements) vide | Page **Paramètres** |
+| « hors de la plage » pour un équipement | Son adresse n'est pas dans cette plage | Page **Paramètres**, si l'équipement est légitime |
+| Ouvrir une console ferme la précédente | Le DNS ou le certificat ne couvre pas `*.console.` | La page **Paramètres** dit ce qui manque |
 | « accès refusé » juste après l'ouverture | Bastion nommé sans domaine (`bastion` au lieu de `bastion.exemple.lan`) : le navigateur juge `console.bastion` étranger et n'envoie pas son cookie | Donner au bastion un nom complet |
 | « Console refusée : … » ou « Console fermée : … » | La raison est dans le message : durée, inactivité, plage horaire, coupure | Rouvrir depuis *Mes accès* |
 | Page blanche, sans mise en forme, ou connexion à l'équipement qui ne tient pas | Version antérieure à la v0.9.2 | [Mettre à jour](upgrade.md) |
 | « 421 » ou « Misdirected Request » | L'équipement refuse d'être appelé par son adresse IP | Mettre son nom DNS dans l'adresse de la cible |
-| « console web injoignable » | Certificat non épinglé, port fermé, cible éteinte | Fiche de la cible, *Inspecter le certificat* |
+| Le message donne la cause : nom introuvable, délai dépassé, connexion refusée, certificat | DNS, pare-feu, port fermé ou cible éteinte, certificat non épinglé | DNS : `/opt/bastion/regler-dns.sh`. Certificat : fiche de la cible, *Inspecter le certificat* |
+
+## Une session VNC s'affiche mal
+
+| Symptôme | Correction |
+| --- | --- |
+| Carreaux manquants ou anciens | *Rafraîchir*, dans la barre, redemande une image complète |
+| Transfert de fichiers refusé | Le message dit ce qui manque : le droit dans l'autorisation, la case *Poste UltraVNC* de la cible, ou `BASTION_FT_CAP` à 0 |
 
 ## Le journal est annoncé modifié
 
