@@ -29,8 +29,8 @@ func TestHoteConsole(t *testing.T) {
 func TestWebJetonLieALAdresse(t *testing.T) {
 	g, commun, session := consoleEssai(t, page)
 	for _, j := range []string{"c1.propre", "c5.voisin"} { // les deux ouvrent la cible n° 1
-		g.exec(t, `INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill,reason,mfa)
-			SELECT ?,?,machine_id,grant_id,started,expires,0,reason,mfa FROM web_tokens LIMIT 1`, auth.Hash(j), session)
+		g.exec(t, `INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill,reason,mfa,hote)
+			SELECT ?,?,machine_id,grant_id,started,expires,0,reason,mfa,? FROM web_tokens LIMIT 1`, auth.Hash(j), session, j[:2]+".console.bastion.test")
 	}
 	for _, c := range []struct {
 		hote, jeton string
@@ -59,8 +59,8 @@ func TestWebIsolationConsoles(t *testing.T) {
 	recues := 0
 	g, _, session := consoleEssai(t, func(http.ResponseWriter, *http.Request) { recues++ })
 	const jeton, moi = "c1.propre", "c1.console.bastion.test"
-	g.exec(t, `INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill,reason,mfa)
-		SELECT ?,?,machine_id,grant_id,started,expires,0,reason,mfa FROM web_tokens`, auth.Hash(jeton), session)
+	g.exec(t, `INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill,reason,mfa,hote)
+		SELECT ?,?,machine_id,grant_id,started,expires,0,reason,mfa,? FROM web_tokens`, auth.Hash(jeton), session, moi)
 	for _, c := range []struct {
 		nom, methode string
 		entetes      []string

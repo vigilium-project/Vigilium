@@ -37,7 +37,7 @@ func TestRotationCoupureGardeLAttente(t *testing.T) {
 	}
 	// La commande aboutit après coup : la rotation suivante retrouve l'accès par l'attente.
 	cm.regler(func() { cm.coupure, cm.pass = false, cm.recu })
-	e.exec(`UPDATE users SET totp_step=0`)
+	e.g.oublierCodes(t)
 	code, _ = totp.GenerateCode(secret, time.Now())
 	if st, out = e.postRotate(`{"Machine":1,"Code":"` + code + `","Motif":"reprise"}`); st != 200 || out["ok"] != true {
 		t.Fatalf("reprise attendue réussie, reçu %d %v", st, out)

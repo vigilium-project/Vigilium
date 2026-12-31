@@ -88,7 +88,8 @@ CREATE TABLE tickets(
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
   grant_id INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
   request_id INTEGER REFERENCES requests(id) ON DELETE CASCADE,
-  reason TEXT NOT NULL, mfa INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT;
+  reason TEXT NOT NULL, mfa INTEGER NOT NULL, expires INTEGER NOT NULL,
+  preuve BLOB) STRICT; -- sceau de la passerelle (internal/gateway/preuve.go) ; sans lui, la ligne ne vaut rien
 CREATE TABLE web_tokens(
   hash TEXT PRIMARY KEY, web_hash TEXT NOT NULL REFERENCES web_sessions(hash) ON DELETE CASCADE,
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
@@ -96,13 +97,16 @@ CREATE TABLE web_tokens(
   started INTEGER NOT NULL, expires INTEGER NOT NULL, kill INTEGER NOT NULL DEFAULT 0,
   -- motif et TOTP présentés à l'ouverture ; dernière activité ; ligne de vnc_sessions (0 = pas encore ouverte).
   reason TEXT NOT NULL DEFAULT '', mfa INTEGER NOT NULL DEFAULT 0,
-  last_seen INTEGER NOT NULL DEFAULT 0, session_id INTEGER NOT NULL DEFAULT 0) STRICT;
+  last_seen INTEGER NOT NULL DEFAULT 0, session_id INTEGER NOT NULL DEFAULT 0,
+  -- nom d'hôte exact où la console a été ouverte, et sceau de la passerelle.
+  hote TEXT NOT NULL DEFAULT '', preuve BLOB) STRICT;
 CREATE TABLE web_handoff(
   hash TEXT PRIMARY KEY, web_hash TEXT NOT NULL REFERENCES web_sessions(hash) ON DELETE CASCADE,
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
   grant_id INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
   expires INTEGER NOT NULL,
-  reason TEXT NOT NULL DEFAULT '', mfa INTEGER NOT NULL DEFAULT 0) STRICT;
+  reason TEXT NOT NULL DEFAULT '', mfa INTEGER NOT NULL DEFAULT 0,
+  preuve BLOB) STRICT;
 CREATE TABLE vnc_sessions(
   id INTEGER PRIMARY KEY, user_name TEXT NOT NULL, machine_name TEXT NOT NULL, account_name TEXT NOT NULL,
   grant_name TEXT NOT NULL, ip TEXT NOT NULL, features INTEGER NOT NULL, reason TEXT NOT NULL,
@@ -121,7 +125,9 @@ CREATE TABLE webauthn_creds(
   name TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL) STRICT;
 CREATE TABLE ssh_host_keys(
   machine_id INTEGER PRIMARY KEY REFERENCES machines(id) ON DELETE CASCADE,
-  algo TEXT NOT NULL, key BLOB NOT NULL, fingerprint TEXT NOT NULL, first_seen INTEGER NOT NULL) STRICT;
+  algo TEXT NOT NULL, key BLOB NOT NULL, fingerprint TEXT NOT NULL, first_seen INTEGER NOT NULL,
+  -- validation par une personne (valide_le = 0 : jamais), scellée par la passerelle.
+  valide_par TEXT NOT NULL DEFAULT '', valide_le INTEGER NOT NULL DEFAULT 0, sceau BLOB) STRICT;
 CREATE TABLE machine_web(
   machine_id INTEGER PRIMARY KEY REFERENCES machines(id) ON DELETE CASCADE,
   port INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0) STRICT;
@@ -151,7 +157,8 @@ CREATE TABLE breakglass(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   grant_id INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
-  reason TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT;
+  reason TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL,
+  preuve BLOB) STRICT;
 -- Réglages SMTP pour l'envoi du code e-mail (2e facteur). Ligne unique (id=1). Le mot de passe
 -- (password_enc) est SCELLÉ par le coffre (contexte vault.SMTPContext) : seule la passerelle peut
 -- l'ouvrir, le portail ne le lit jamais (invariant 1). Désactivé par défaut (enabled=0).
@@ -205,7 +212,7 @@ INSERT INTO plage_equipements(id) VALUES(1);
 CREATE TABLE fond_connexion(
   id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
   image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;
-PRAGMA user_version=19;
+PRAGMA user_version=20;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -240,7 +247,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 19
+const latestVersion = 20
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -360,6 +367,18 @@ CREATE TABLE fond_connexion(
 	18: `ALTER TABLE mgroups ADD COLUMN need_reason INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE mgroups ADD COLUMN need_mfa INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE machines ADD COLUMN dossier TEXT NOT NULL DEFAULT '';`,
+	// Sceau de la passerelle sur les tickets, passages, consoles et déblocages (une ligne sans sceau ne vaut
+	// plus rien : tickets et consoles sont déjà clos par le redémarrage, un déblocage en cours est à refaire),
+	// et validation des clés d'hôte SSH (les clés déjà épinglées restent exigées, « jamais validées »). Colonnes
+	// ajoutées seulement, réversible par restauration de la sauvegarde.
+	19: `ALTER TABLE tickets ADD COLUMN preuve BLOB;
+ALTER TABLE web_handoff ADD COLUMN preuve BLOB;
+ALTER TABLE web_tokens ADD COLUMN hote TEXT NOT NULL DEFAULT '';
+ALTER TABLE web_tokens ADD COLUMN preuve BLOB;
+ALTER TABLE breakglass ADD COLUMN preuve BLOB;
+ALTER TABLE ssh_host_keys ADD COLUMN valide_par TEXT NOT NULL DEFAULT '';
+ALTER TABLE ssh_host_keys ADD COLUMN valide_le INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ssh_host_keys ADD COLUMN sceau BLOB;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

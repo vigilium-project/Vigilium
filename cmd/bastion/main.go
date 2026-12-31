@@ -89,6 +89,8 @@ func main() {
 		err = backup(ctx, os.Args[2:])
 	case "audit-verify":
 		err = verify(ctx)
+	case "vault-verify":
+		err = coffreVerify(ctx, os.Args[2:], os.Stdin, os.Stdout)
 	case "portal":
 		err = runPortal(ctx)
 	case "user-add", "user-reset", "user-unlock", "user-disable", "user-enable", "full-admin-grant", "full-admin-revoke":
@@ -109,6 +111,7 @@ const usage = `usage :
   bastion version                     version du binaire
   bastion backup FICHIER              copie cohérente de la base (sans sqlite3)
   bastion audit-verify                contrôle du journal
+  bastion vault-verify FICHIER CLE    contrôle que la clé du coffre ouvre cette sauvegarde
   bastion user-add LOGIN "NOM"        crée un compte, sans aucun droit
   bastion user-reset LOGIN            nouveau mot de passe provisoire, TOTP à refaire
   bastion user-unlock LOGIN           efface les blocages après trop d'essais
@@ -169,7 +172,16 @@ func runGateway(ctx context.Context) error {
 		AllowLoopback: os.Getenv("BASTION_DEV_LOOPBACK") == "1",
 		// Rotation du mot de passe d'un compte cible SSH : désactivée par défaut. Le verrou est tenu
 		// côté passerelle (le portail n'en fait que l'affichage).
-		Rotation: envBool("BASTION_ROTATION")}
+		Rotation: envBool("BASTION_ROTATION"),
+		// Plafonds des consoles web ; 0 garde la valeur par défaut (internal/gateway/web_limites.go).
+		LimitesWeb: gateway.LimitesWeb{
+			ParPersonne: envInt("BASTION_WEB_CONSOLES_PAR_PERSONNE", 0),
+			Consoles:    envInt("BASTION_WEB_CONSOLES", 0),
+			Requetes:    envInt("BASTION_WEB_REQUETES_PAR_CONSOLE", 0),
+			Continues:   envInt("BASTION_WEB_CONTINUES_PAR_CONSOLE", 0),
+			Total:       envInt("BASTION_WEB_REQUETES", 0),
+			Reponse:     time.Duration(envInt("BASTION_WEB_DELAI_REPONSE", 0)) * time.Second,
+		}}
 	if g.AllowLoopback {
 		slog.Warn("mode essai : cibles locales autorisées, à ne jamais activer sur un serveur réel")
 	}

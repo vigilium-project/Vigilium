@@ -49,6 +49,8 @@ La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne vo
 | aucun compte cible pour cette cible | Identifiants jamais saisis | Les saisir sur la fiche de la cible |
 | secret illisible | Clé du coffre différente, ou fiche modifiée | Ressaisir le mot de passe ; si toutes les cibles sont touchées, contrôler la clé du coffre |
 | mot de passe refusé | Mot de passe changé sur la cible | Le mettre à jour sur la fiche |
+| ouverture non attestée par la passerelle | Accès demandé avant une mise à jour, ou base modifiée en dehors du bastion | Rouvrir depuis *Mes accès*. Si le message revient, examiner le journal |
+| clé SSH retenue altérée dans la base | Validation modifiée en dehors du bastion | À examiner d'abord ; puis fiche de la cible, *Inspecter la clé* |
 | clé d'hôte différente de la clé épinglée | Serveur réinstallé, **ou interception** | [Vérifier d'abord](../administration/maintenance.md#certificat-ou-clé-dune-cible) |
 | espace disque insuffisant pour l'enregistrement | Moins de 512 Mio libres | [Libérer de l'espace](../administration/monitoring.md#espace-disque) |
 
@@ -68,6 +70,8 @@ web, le message est « Accès en lecture seule » et le journal porte `session.w
 | Ouvrir une console ferme la précédente | Le DNS ou le certificat ne couvre pas `*.console.` | La page **Paramètres** dit ce qui manque |
 | « accès refusé » juste après l'ouverture | Bastion nommé sans domaine (`bastion` au lieu de `bastion.exemple.lan`) : le navigateur juge `console.bastion` étranger et n'envoie pas son cookie | Donner au bastion un nom complet |
 | « Console refusée : … » ou « Console fermée : … » | La raison est dans le message : durée, inactivité, plage horaire, coupure | Rouvrir depuis *Mes accès* |
+| « Vous avez déjà 5 consoles web ouvertes » | Plafond par personne, consoles d'onglets fermés comprises | *Mes accès*, *Vos consoles web ouvertes* : en fermer une |
+| « Trop de requêtes » ou « Le bastion a atteint son nombre maximal » | Un [plafond](../../CONFIGURATION.md#plafonds-des-consoles-web) est atteint ; le journal porte `session.web.plafond` | Réessayer ; si cela revient avec un équipement bavard, relever le plafond |
 | Page blanche, sans mise en forme, ou connexion à l'équipement qui ne tient pas | Version antérieure à la v0.9.2 | [Mettre à jour](upgrade.md) |
 | « 421 » ou « Misdirected Request » | L'équipement refuse d'être appelé par son adresse IP | Mettre son nom DNS dans l'adresse de la cible |
 | Le message donne la cause : nom introuvable, délai dépassé, connexion refusée, certificat | DNS, pare-feu, port fermé ou cible éteinte, certificat non épinglé | DNS : `/opt/bastion/regler-dns.sh`. Certificat : fiche de la cible, *Inspecter le certificat* |

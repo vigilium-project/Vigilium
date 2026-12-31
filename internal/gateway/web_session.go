@@ -45,48 +45,59 @@ type jetonWeb struct {
 	hash            string
 	session         int64 // ligne de vnc_sessions, 0 tant que rien n'est ouvert
 	debut, activite int64
+	hote            string // nom d'hôte où elle a été ouverte
 }
+
+// CoupureSoi est la valeur de vnc_sessions.kill quand la personne ferme elle-même sa console.
+const CoupureSoi = 2
 
 // webControle refait toutes les vérifications d'un jeton de console. Une erreur finWeb signifie que la
 // console ne vaut plus ; toute autre erreur est technique. Le plan rendu porte ce qui a pu être lu.
 func (g *Gateway) webControle(ctx context.Context, hash string) (*plan, error) {
 	p := &plan{web: jetonWeb{hash: hash}}
-	var portail, close string
-	var grantID, expires int64
-	var mfa, coupe, kill, fermee, active bool
-	err := g.DB.QueryRowContext(ctx, `SELECT t.web_hash,t.machine_id,t.grant_id,t.started,t.expires,t.kill,t.reason,t.mfa,t.last_seen,t.session_id,
+	var close string
+	a := acces{hash: hash}
+	var sceau []byte
+	var kill int
+	var coupe, fermee, active bool
+	err := g.DB.QueryRowContext(ctx, `SELECT t.web_hash,t.machine_id,t.grant_id,t.started,t.expires,t.kill,t.reason,t.mfa,t.last_seen,t.session_id,t.hote,t.preuve,
  coalesce(s.kill,0),s.ended IS NOT NULL,coalesce(s.end_reason,''),coalesce(m.enabled,1)
 FROM web_tokens t LEFT JOIN vnc_sessions s ON s.id=t.session_id LEFT JOIN machine_web m ON m.machine_id=t.machine_id WHERE t.hash=?`, hash).
-		Scan(&portail, &p.machine, &grantID, &p.web.debut, &expires, &coupe, &p.reason, &mfa, &p.web.activite, &p.web.session, &kill, &fermee, &close, &active)
+		Scan(&a.session, &a.machine, &a.grant, &a.debut, &a.expire, &coupe, &a.motif, &a.facteur, &p.web.activite, &p.web.session, &a.hote, &sceau, &kill, &fermee, &close, &active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, finWeb("session du portail terminée")
 	}
 	if err != nil {
 		return p, err
 	}
+	p.machine, p.reason, p.web.debut, p.web.hote = a.machine, a.motif, a.debut, a.hote
 	// Le cookie du portail n'est pas présenté sur l'origine de la console : on vérifie que la session
 	// du portail d'où vient le jeton vit toujours.
-	if p.sess, err = auth.Lookup(ctx, g.DB, portail); err != nil {
+	if p.sess, err = auth.Lookup(ctx, g.DB, a.session); err != nil {
 		return p, err
 	}
 	now := time.Now()
 	switch {
 	case fermee:
 		return p, finWeb(close)
-	case coupe || kill:
+	case kill == CoupureSoi:
+		return p, finWeb("fermée par son utilisateur")
+	case coupe || kill != 0:
 		return p, finWeb("coupée par un administrateur")
 	case p.sess == nil || p.sess.Stage != auth.StageFull:
 		return p, finWeb("session du portail terminée")
 	case !active:
 		return p, finWeb("console désactivée sur cette cible")
-	case now.Unix() > expires:
+	case !g.prouve(contexteConsole(a), sceau):
+		return p, finWeb("ouverture non attestée par la passerelle")
+	case now.Unix() > a.expire:
 		return p, finWeb("durée maximale atteinte")
 	}
 	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme FROM machines WHERE id=?`, p.machine).
 		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme); err != nil {
 		return p, err
 	}
-	p.grant, err = access.Check(ctx, g.DB, p.sess.UserID, grantID, p.machine, now)
+	p.grant, err = g.droits(ctx, p.sess.UserID, a.grant, p.machine)
 	switch {
 	case errors.Is(err, access.ErrHours):
 		return p, finWeb("fin de la plage horaire")
@@ -96,7 +107,7 @@ FROM web_tokens t LEFT JOIN vnc_sessions s ON s.id=t.session_id LEFT JOIN machin
 		return p, err
 	case p.kind != "web":
 		return p, finWeb("la cible n'est pas une console web")
-	case p.grant.NeedMFA && !mfa:
+	case p.grant.NeedMFA && !a.facteur:
 		return p, finWeb("code TOTP requis")
 	case p.grant.NeedReason && strings.TrimSpace(p.reason) == "":
 		return p, finWeb("motif requis")
@@ -125,6 +136,9 @@ func (g *Gateway) ouvrirWeb(ctx context.Context, p *plan, ip string) error {
 	}
 	if p.web.session != 0 {
 		return tx.Commit()
+	}
+	if err := g.consolesPleines(ctx, tx, p.sess.Name); err != nil {
+		return err
 	}
 	// Les fonctions VNC (presse-papiers, chat, fichiers...) n'ont pas de sens pour une console web : on
 	// ne garde que le droit « Clavier et souris » (access.Input), qui dit lecture seule ou non. Ainsi

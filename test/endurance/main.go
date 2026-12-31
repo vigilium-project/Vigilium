@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -121,12 +122,25 @@ type bench struct {
 }
 
 func (b *bench) open(ctx context.Context, user int, grant int64) (*viewer, error) {
-	k := auth.Token()
-	if _, err := b.d.Exec(`INSERT INTO tickets VALUES(?,?,900,?,NULL,'endurance',0,?)`, auth.Hash(k), auth.Hash(b.toks[user]), grant, time.Now().Unix()+15); err != nil {
+	origine := fmt.Sprintf("https://localhost:%d", *port)
+	entetes := http.Header{"Cookie": {gateway.Cookie + "=" + b.toks[user]}, "Origin": {origine}}
+	r, err := http.NewRequestWithContext(ctx, "POST", origine+"/ticket", strings.NewReader(fmt.Sprintf("grant=%d&machine=900&reason=endurance", grant)))
+	if err != nil {
 		return nil, err
 	}
-	ws, _, err := websocket.Dial(ctx, fmt.Sprintf("https://localhost:%d/ws/vnc?ticket=%s", *port, k),
-		&websocket.DialOptions{HTTPClient: b.http, HTTPHeader: http.Header{"Cookie": {gateway.Cookie + "=" + b.toks[user]}}})
+	r.Header = entetes.Clone()
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := b.http.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	var rep struct{ Ticket, Error string }
+	err = json.NewDecoder(res.Body).Decode(&rep)
+	res.Body.Close()
+	if err != nil || rep.Ticket == "" {
+		return nil, fmt.Errorf("ticket : %d %s %v", res.StatusCode, rep.Error, err)
+	}
+	ws, _, err := websocket.Dial(ctx, origine+"/ws/vnc?ticket="+rep.Ticket, &websocket.DialOptions{HTTPClient: b.http, HTTPHeader: entetes})
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +185,7 @@ func prepare(ctx context.Context) *bench {
 	run(`INSERT OR IGNORE INTO mgroups(id,name) VALUES(900,'endurance')`)
 	run(`INSERT OR IGNORE INTO machines(id,name,host,port,auth,allow_weak) VALUES(900,'endurance','127.0.0.1',?,'vnc',0)`, *target)
 	run(`INSERT OR IGNORE INTO mgroup_members VALUES(900,900)`)
-	run(`INSERT OR REPLACE INTO accounts VALUES(900,'endurance','','127.0.0.0/16',?)`, key.Seal(vault.AccountContext(900, "", "127.0.0.0/16"), []byte(pass)))
+	run(`INSERT OR REPLACE INTO accounts(id,name,username,networks,secret_enc) VALUES(900,'endurance','','127.0.0.0/16',?)`, key.Seal(vault.AccountContext(900, "", "127.0.0.0/16"), []byte(pass)))
 	run(`INSERT OR IGNORE INTO grants(id,name,ugroup_id,mgroup_id,account_id,timeframe_id,features,record,max_min) VALUES(900,'endurance',900,900,900,1,1,1,600),(901,'endurance longue',900,900,900,1,1,0,600)`)
 	for i := range 4 {
 		run(`INSERT OR IGNORE INTO users(id,name,display,pw_hash,totp_ok,must_change,created) VALUES(?,?,'Endurance','x',1,0,0)`, 900+i, fmt.Sprintf("endurance%d", i))

@@ -198,7 +198,7 @@ func (g *Gateway) refusFichier(f access.Features, droit access.Features) string 
 
 // permis relit l'autorisation : elle doit encore valoir, avec les mêmes fonctions qu'à l'ouverture.
 func (g *Gateway) permis(ctx context.Context, v *vivante, droit access.Features) error {
-	now, err := access.Check(ctx, g.DB, v.p.sess.UserID, v.p.grant.ID, v.p.machine, time.Now())
+	now, err := g.droits(ctx, v.p.sess.UserID, v.p.grant.ID, v.p.machine)
 	switch {
 	case errors.Is(err, access.ErrDenied), errors.Is(err, access.ErrHours):
 		return refusTransfert{http.StatusForbidden, err.Error()}

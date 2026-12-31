@@ -12,15 +12,7 @@ import (
 	"time"
 
 	"github.com/vigilium-project/vigilium/internal/access"
-	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/gateway"
-)
-
-const (
-	ticketLife = 15 * time.Second
-	// breakGlassLife borne un déblocage exceptionnel hors plage horaire. Court, et non prolongeable
-	// sans un nouveau MFA : passé ce délai, access.Check redevient « hors plage » et coupe la session.
-	breakGlassLife = 60 * time.Minute
 )
 
 func (p *Portal) home(c *req) error {
@@ -104,7 +96,12 @@ func (p *Portal) accessPage(c *req) error {
 		r["bg"] = !r["open"].(bool) && permis
 		out = append(out, r)
 	}
-	return c.render("access", "access", "Mes accès", "Vous voyez uniquement les cibles autorisées pour votre groupe.", map[string]any{"Rows": out, "Q": q})
+	// Ses consoles ouvertes comptent dans son plafond : elle les voit et les ferme ici.
+	consoles, err := c.rows(`SELECT id,machine_name,started FROM vnc_sessions WHERE web=1 AND ended IS NULL AND kill=0 AND user_name=? ORDER BY id`, c.s.Name)
+	if err != nil {
+		return err
+	}
+	return c.render("access", "access", "Mes accès", "Vous voyez uniquement les cibles autorisées pour votre groupe.", map[string]any{"Rows": out, "Q": q, "Consoles": consoles})
 }
 
 // favori bascule l'étoile « favori » de l'utilisateur courant sur un de ses accès (couple
@@ -179,50 +176,55 @@ func (p *Portal) sshPage(c *req) error {
 		return err
 	}
 	c.w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	return p.write(c.w, 200, "ssh", map[string]any{"R": r})
+	// Affichage seulement : la passerelle contrôle le sceau de la validation et tient le journal.
+	cle, err := c.one(`SELECT EXISTS(SELECT 1 FROM ssh_host_keys WHERE machine_id=? AND valide_le<>0) AS validee`, r["machine_id"])
+	if err != nil {
+		return err
+	}
+	return p.write(c.w, 200, "ssh", map[string]any{"R": r, "Validee": cle["validee"] == int64(1)})
 }
 
+// ticket demande à la passerelle un ticket d'ouverture VNC ou SSH. Elle seule décide, vérifie le code et
+// scelle le ticket : le portail transmet, et dit pourquoi elle refuse.
 func (p *Portal) ticket(c *req) error {
-	no := func(text string) error { reply(c.w, 403, map[string]string{"error": text}); return nil }
-	grant, machine, reason := c.num("grant"), c.num("machine"), c.f("reason")
-	if len(reason) > 300 {
-		return no("Le motif est trop long.")
-	}
-	g, err := access.Check(c.ctx(), p.db, c.s.UserID, grant, machine, time.Now())
-	switch {
-	case errors.Is(err, access.ErrHours):
-		return no("Accès refusé : hors plage horaire.")
-	case errors.Is(err, access.ErrDenied):
-		return no("Accès refusé.")
-	case err != nil:
+	jeton, refus, err := c.ouvrirAcces(false)
+	if err != nil {
 		return err
 	}
-	if g.NeedReason && reason == "" {
-		return no("Indiquez un motif.")
+	if refus != "" {
+		reply(c.w, http.StatusForbidden, map[string]string{"error": refus})
+		return nil
 	}
-	if g.NeedMFA {
-		if refus, err := c.totpFrais("Code TOTP refusé. Attendez le code suivant et réessayez."); err != nil {
-			return err
-		} else if refus != "" {
-			return no(refus)
-		}
-	}
-	t := auth.Token()
-	if _, err := p.db.ExecContext(c.ctx(), `INSERT INTO tickets(hash,web_hash,machine_id,grant_id,reason,mfa,expires) VALUES(?,?,?,?,?,?,?)`,
-		auth.Hash(t), c.s.Hash, machine, grant, reason, g.NeedMFA, time.Now().Add(ticketLife).Unix()); err != nil {
-		return err
-	}
-	reply(c.w, 200, map[string]string{"ticket": t})
+	reply(c.w, http.StatusOK, map[string]string{"ticket": jeton})
 	return nil
+}
+
+// ouvrirAcces présente à la passerelle le motif et le facteur du formulaire. Il rend un jeton à usage
+// unique et de très courte vie, ou le message de refus à montrer.
+func (c *req) ouvrirAcces(console bool) (jeton, refus string, err error) {
+	code, out, err := c.call("/acces/ouvrir", map[string]any{"Console": console, "Machine": c.num("machine"), "Grant": c.num("grant"),
+		"Motif": c.f("reason"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+	if err != nil {
+		return "", "", err
+	}
+	if code != http.StatusOK {
+		return "", texteRefus(code, out, "Code TOTP refusé. Attendez le code suivant et réessayez."), nil
+	}
+	jeton, _ = out["jeton"].(string)
+	if jeton == "" {
+		return "", "", errors.New("passerelle : réponse sans jeton")
+	}
+	return jeton, "", nil
 }
 
 // ---- Déblocage exceptionnel hors plage horaire (« bris de glace »)
 //
 // Garde-fous (voir aussi access.Check et la table breakglass) : il ne lève QUE la plage horaire,
 // jamais le motif ; il exige un MFA RENOUVELÉ au moment du déblocage ; il est BORNÉ
-// (breakGlassLife) ; il force l'enregistrement de la session ; il est JOURNALISÉ comme exceptionnel ;
+// (gateway.DeblocageDuree) ; il force l'enregistrement de la session ; il est JOURNALISÉ comme exceptionnel ;
 // et il n'est offert que par les autorisations portant la fonction access.BreakGlass. La décision
-// d'accès reste prise côté passerelle par access.Check, qui consulte la table.
+// est prise par la passerelle, qui vérifie le facteur elle-même, inscrit le journal et scelle la ligne : une
+// ligne écrite ici ne vaudrait rien.
 
 func (p *Portal) breakGlassPage(c *req) error {
 	r, err := c.queried()
@@ -239,49 +241,26 @@ func (p *Portal) breakGlassPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	return c.render("breakglass", "access", "Déblocage exceptionnel", "Hors plage horaire, à utiliser exceptionnellement et sous votre responsabilité.", map[string]any{"R": r, "Min": int(breakGlassLife.Minutes()), "Frais": fr})
+	return c.render("breakglass", "access", "Déblocage exceptionnel", "Hors plage horaire, à utiliser exceptionnellement et sous votre responsabilité.", map[string]any{"R": r, "Min": int(gateway.DeblocageDuree.Minutes()), "Frais": fr})
 }
 
 func (p *Portal) breakGlassPost(c *req) error {
-	grant, machine, reason := c.num("grant"), c.num("machine"), c.f("reason")
-	if reason == "" {
-		return bad("Indiquez le motif du déblocage exceptionnel.")
-	}
-	if len(reason) > 300 {
-		return bad("Le motif est trop long.")
-	}
-	g, err := access.EligibleBreakGlass(c.ctx(), p.db, c.s.UserID, grant, machine)
-	if errors.Is(err, access.ErrDenied) {
-		return bad("Déblocage refusé : cet accès n'existe pas, n'est plus autorisé, ou n'autorise pas le déblocage exceptionnel.")
-	}
+	code, out, err := c.call("/acces/debloquer", map[string]any{"Machine": c.num("machine"), "Grant": c.num("grant"),
+		"Motif": c.f("reason"), "Code": c.f("code"), "Facteur": c.f("facteur")})
 	if err != nil {
 		return err
 	}
-	if !g.BreakGlass && access.InHours(g.Hours, time.Now()) {
+	if code != http.StatusOK {
+		return bad(texteRefus(code, out, "Code TOTP refusé. Le déblocage exige un code d'authentification valable et récent."))
+	}
+	if out["inutile"] == true {
 		return c.done("Vous êtes déjà dans la plage horaire : aucun déblocage n'est nécessaire.", "/access")
 	}
-	// MFA RENOUVELÉ exigé, quel que soit le réglage de l'autorisation. La passerelle refuse un code
-	// déjà utilisé (pas de rejeu) : c'est bien un nouveau jeton présenté au moment du déblocage.
-	if refus, err := c.totpFrais("Code TOTP refusé. Le déblocage exige un code d'authentification valable et récent."); err != nil {
-		return err
-	} else if refus != "" {
-		return bad(refus)
+	suite := "La session sera enregistrée."
+	if r, e := c.mineOne(c.num("grant"), c.num("machine")); e == nil && r["kind"] == "web" {
+		suite = "Chaque page et chaque action seront inscrites au journal."
 	}
-	now := time.Now()
-	cible, suite := g.Name, "La session sera enregistrée."
-	if r, e := c.mineOne(grant, machine); e == nil {
-		cible = fmt.Sprintf("%v", r["machine"])
-		if r["kind"] == "web" {
-			suite = "Chaque page et chaque action seront inscrites au journal."
-		}
-	}
-	detail := fmt.Sprintf("%s vers %s, %d min, motif : %s", g.Name, cible, int(breakGlassLife.Minutes()), reason)
-	if err := c.change("acces.debloque", detail, c.sql(
-		`INSERT INTO breakglass(user_id,grant_id,machine_id,reason,created,expires) VALUES(?,?,?,?,?,?)`,
-		c.s.UserID, grant, machine, reason, now.Unix(), now.Add(breakGlassLife).Unix())); err != nil {
-		return err
-	}
-	return c.done(fmt.Sprintf("Accès débloqué pour %d minutes. %s", int(breakGlassLife.Minutes()), suite), "/access")
+	return c.done(fmt.Sprintf("Accès débloqué pour %d minutes. %s", int(gateway.DeblocageDuree.Minutes()), suite), "/access")
 }
 
 // ---- Sessions, relecture, journal

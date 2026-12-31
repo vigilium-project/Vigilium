@@ -99,6 +99,7 @@ func TestTicketConditionDuGroupe(t *testing.T) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind) VALUES(1,'srv','192.0.2.1',22,'none',0,'ssh')`)
 	s.exec(`INSERT INTO mgroup_members(machine_id,group_id) VALUES(1,1),(1,2)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'g',1,1,1,1)`)
+	s.vraiePasserelle()
 	if w := s.do(u, "POST", "/ticket", "grant=1&machine=1"); w.Code != 403 || !strings.Contains(w.Body.String(), "motif") {
 		t.Errorf("sans motif : %d %s", w.Code, w.Body)
 	}

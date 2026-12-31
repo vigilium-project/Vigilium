@@ -64,6 +64,21 @@ adresse IP, les clés FIDO2 sont désactivées : la norme exige un nom. Le TOTP 
 | `BASTION_KEY_FILE` | remis par systemd | Clé du coffre |
 | `BASTION_MAJ_DEMANDE` | `/run/bastion-maj/demande.json` | Demande de mise à jour transmise au service d'installation |
 
+### Plafonds des consoles web
+
+Ils sont comptés à part des sessions VNC et SSH. Une requête en trop attend 10 secondes qu'une place se libère, puis reçoit un message
+clair. Le dépassement est inscrit au journal une fois par minute et par console. Rien de ce qui est en cours n'est coupé. `0` ou une valeur absente donne le
+défaut.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `BASTION_WEB_CONSOLES_PAR_PERSONNE` | `5` | Consoles web ouvertes par personne |
+| `BASTION_WEB_CONSOLES` | `50` | Consoles web ouvertes au total |
+| `BASTION_WEB_REQUETES_PAR_CONSOLE` | `20` | Requêtes à la fois par console, connexions continues comprises |
+| `BASTION_WEB_CONTINUES_PAR_CONSOLE` | `4` | Connexions continues (écran, terminal) par console |
+| `BASTION_WEB_REQUETES` | `200` | Requêtes à la fois, toutes consoles confondues |
+| `BASTION_WEB_DELAI_REPONSE` | `30` | Secondes laissées à l'équipement pour commencer à répondre. Une réponse commencée n'est pas coupée |
+
 ### Plage des équipements
 
 Elle limite les adresses que les consoles **web** peuvent atteindre. Elle se règle dans le portail, page **Paramètres**, par un

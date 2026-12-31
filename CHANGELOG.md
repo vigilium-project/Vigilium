@@ -7,6 +7,42 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.12.0 (en préparation)
+
+Renforcement de la sécurité : accès attestés par la passerelle, consoles web isolées et limitées, clés SSH à valider, essai réel
+de la clé du coffre. La base passe à la version 20, qui ajoute des colonnes à cinq tables.
+
+### Ajouté
+
+- Fiche d'une cible SSH, *Clé SSH de la cible* : inspecter la clé présentée, la comparer, la valider ou la remplacer, avec un motif et
+  un nouveau code. Il n'est plus nécessaire de recréer la cible après une réinstallation.
+- **Mes accès** : *Vos consoles web ouvertes*, pour fermer les siennes.
+- `bastion vault-verify` : contrôle que la clé du coffre gardée hors ligne ouvre tous les secrets d'une sauvegarde, sans en
+  afficher aucun. `test-restauration.sh` l'accepte en troisième argument.
+
+### Modifié
+
+- **Clé SSH jamais validée** : la connexion affiche un avertissement et s'inscrit au journal (`ssh.cle_non_validee`), mais n'est **pas
+  bloquée**. C'est un choix, pour ne couper aucune cible existante à la mise à jour. Une clé différente de la clé retenue reste refusée.
+- Consoles web : 5 ouvertes par personne et 50 au total, 20 requêtes à la fois par console, dont 4 connexions continues, et 200 au
+  total ([réglages](CONFIGURATION.md#plafonds-des-consoles-web)). Les sessions VNC et SSH ne sont pas concernées, et rien de ce qui est
+  en cours n'est coupé.
+- Suivre un lien ne suffit plus à ouvrir une console ni à prolonger une session : il faut un envoi depuis une page du portail.
+
+### Sécurité
+
+- La passerelle vérifie elle-même le code et le motif avant chaque accès, puis scelle sa décision avec la clé du coffre. Le sceau porte
+  sur la personne, la session, la cible, l'autorisation et la durée. Une ligne écrite autrement dans la base est refusée.
+- Un code accepté ne ressert pas, même si la base est modifiée.
+- Le portail refuse toute requête partie d'une autre page que les siennes, consoles web comprises.
+- La validation d'une clé SSH est scellée elle aussi.
+
+### Mise à niveau
+
+- Les consoles web ouvertes pendant la mise à jour sont à rouvrir, et les déblocages exceptionnels en cours à refaire.
+- Valider la clé de chaque cible SSH, après comparaison avec celle lue sur la cible.
+- Une fois, contrôler la clé du coffre gardée hors ligne ([sauvegarder](docs/procedures/backup.md#vérifier)).
+
 ## v0.11.0 (en préparation)
 
 Transferts de fichiers en VNC et en SSH, conditions d'accès par groupe de cibles. La base passe à la version 19, qui

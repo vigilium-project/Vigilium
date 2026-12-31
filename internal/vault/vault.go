@@ -79,6 +79,17 @@ func SMTPContext() string { return "smtp|mot-de-passe" }
 // en tenir lieu, et elle ne peut tenir lieu d'aucun autre.
 func PlageContext() string { return "plage|equipements" }
 
+// PreuveContext lie une décision de la passerelle (ticket, passage, console, déblocage) à tout ce qui la
+// définit : genre, empreinte du jeton, session, cible... Changer une seule valeur la rend fausse.
+func PreuveContext(genre string, champs ...any) string {
+	return "preuve|" + genre + "|" + fmt.Sprintf(strings.Repeat("%#v|", len(champs)), champs...)
+}
+
+// CleSSHContext lie la validation d'une clé d'hôte SSH à sa cible, à la clé et à la personne.
+func CleSSHContext(machine int64, cle []byte, par string, le int64) string {
+	return fmt.Sprintf("cle-ssh|%d|%x|%q|%d", machine, cle, par, le)
+}
+
 // Recorder écrit un flux chiffré par blocs numérotés : [longueur][bloc]. Le dernier bloc est
 // marqué, ce qui permet de détecter un fichier tronqué.
 type Recorder struct {

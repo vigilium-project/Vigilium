@@ -81,6 +81,22 @@ type Gateway struct {
 
 	webMu sync.Mutex // une console web s'ouvre une seule fois (voir ouvrirWeb)
 
+	// Preuves d'accès (voir preuve.go) : instance change à chaque démarrage, consommes garde les jetons à
+	// usage unique déjà servis jusqu'à leur échéance.
+	instanceUne sync.Once
+	instance    string
+	consommesMu sync.Mutex
+	consommes   map[string]int64
+	totpMu      sync.Mutex
+	totpVus     map[int64]int64 // dernier pas de temps TOTP accepté, par personne (voir totpFrais)
+
+	// Plafonds des consoles web (voir web_limites.go).
+	LimitesWeb LimitesWeb
+	filesMu    sync.Mutex
+	files      map[string]*fileWeb
+	placesWeb  chan struct{}
+	pleins     map[string]time.Time
+
 	bocauxMu sync.Mutex       // protège bocaux
 	bocaux   map[int64]*bocal // cookies des équipements, par console ouverte (voir web_relais.go)
 
@@ -110,6 +126,9 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("GET /ws/replay", g.serveReplay)
 	m.HandleFunc("POST /totp/begin", g.totpBegin)
 	m.HandleFunc("POST /totp/verify", g.totpVerify)
+	m.HandleFunc("POST /acces/ouvrir", g.accesOuvrir)
+	m.HandleFunc("POST /acces/debloquer", g.accesDebloquer)
+	m.HandleFunc("POST /console/ouvrir", g.consoleOuvrir)
 	m.HandleFunc("POST /account/secret", g.accountSecret)
 	m.HandleFunc("POST /account/rotate", g.accountRotate)
 	m.HandleFunc("POST /target/rehome", g.targetRehome)
@@ -122,6 +141,8 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /smtp/tester", g.smtpTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
+	m.HandleFunc("POST /cible/cle-ssh", g.cleSSHLire)
+	m.HandleFunc("POST /cible/cle-ssh/valider", g.cleSSHValider)
 	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
 	m.HandleFunc("POST /stockage", g.stockage)
 	m.HandleFunc("POST /fichier/ouvrir", g.fichierOuvrir)
@@ -208,6 +229,9 @@ func (g *Gateway) totpBegin(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
+	g.totpMu.Lock()
+	delete(g.totpVus, in.User) // nouveau secret : les pas de l'ancien ne comptent plus
+	g.totpMu.Unlock()
 	reply(w, 200, map[string]string{"secret": k.Secret(), "uri": k.URL()})
 }
 
@@ -272,7 +296,7 @@ func (g *Gateway) totpFrais(w http.ResponseWriter, r *http.Request, user int64, 
 			return false
 		}
 		n, _ := res.RowsAffected()
-		ok = n == 1
+		ok = n == 1 && g.pasNeuf(user, step)
 	}
 	if !ok {
 		reply(w, 401, map[string]string{"error": "code refusé"})
@@ -282,6 +306,21 @@ func (g *Gateway) totpFrais(w http.ResponseWriter, r *http.Request, user int64, 
 		g.fail(w, err)
 		return false
 	}
+	return true
+}
+
+// pasNeuf garde aussi en mémoire le dernier pas accepté : celui de la base, que le portail peut écrire, ne
+// suffit pas à empêcher un rejeu.
+func (g *Gateway) pasNeuf(user, pas int64) bool {
+	g.totpMu.Lock()
+	defer g.totpMu.Unlock()
+	if g.totpVus == nil {
+		g.totpVus = map[int64]int64{}
+	}
+	if pas <= g.totpVus[user] {
+		return false
+	}
+	g.totpVus[user] = pas
 	return true
 }
 
@@ -376,7 +415,7 @@ func (g *Gateway) authorize(ctx context.Context, r *http.Request) (*plan, error)
 }
 
 // autoriser consomme le ticket et refait toutes les vérifications : session, ticket et autorisation
-// (droits, plage horaire, MFA, motif). La décision d'accès repose sur access.Check ; il n'y a pas
+// (droits, plage horaire, MFA, motif). La décision d'accès repose sur droits (access.Check) ; il n'y a pas
 // d'étape d'approbation.
 func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error) {
 	s, err := g.session(r)
@@ -387,28 +426,22 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		return nil, access.ErrDenied
 	}
 	p := &plan{sess: s}
-	var grantID, expires int64
-	var mfa bool
-	var web string
-	err = g.DB.QueryRowContext(ctx, `DELETE FROM tickets WHERE hash=? RETURNING web_hash,machine_id,grant_id,reason,mfa,expires`,
-		auth.Hash(r.URL.Query().Get("ticket"))).Scan(&web, &p.machine, &grantID, &p.reason, &mfa, &expires)
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, access.ErrDenied
-	}
+	a, err := g.prendre(ctx, "tickets", "ticket", r.URL.Query().Get("ticket"))
 	if err != nil {
 		return p, err
 	}
-	if web != s.Hash || time.Now().Unix() > expires {
+	if a.session != s.Hash {
 		return p, access.ErrDenied
 	}
+	p.machine, p.reason = a.machine, a.motif
 	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0) FROM machines WHERE id=?`, p.machine).
 		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount); err != nil {
 		return p, err
 	}
-	if p.grant, err = access.Check(ctx, g.DB, s.UserID, grantID, p.machine, time.Now()); err != nil {
+	if p.grant, err = g.droits(ctx, s.UserID, a.grant, p.machine); err != nil {
 		return p, err
 	}
-	if p.grant.NeedMFA && !mfa {
+	if p.grant.NeedMFA && !a.facteur {
 		return p, errors.New("code TOTP requis")
 	}
 	if p.grant.NeedReason && strings.TrimSpace(p.reason) == "" {
@@ -935,7 +968,7 @@ func (g *Gateway) watch(ctx context.Context, p *plan, id int64, start time.Time,
 		}
 		if err == nil {
 			var now *access.Grant
-			now, err = access.Check(ctx, g.DB, p.sess.UserID, p.grant.ID, p.machine, time.Now())
+			now, err = g.droits(ctx, p.sess.UserID, p.grant.ID, p.machine)
 			if errors.Is(err, access.ErrHours) {
 				return "fin de la plage horaire"
 			}
@@ -1026,6 +1059,8 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		msg := "échec de la connexion SSH"
 		if e := (rfb.Refused{}); errors.As(err, &e) {
 			msg = e.Msg
+		} else if t := texteCle(err); t != "" {
+			msg = t
 		} else {
 			slog.Warn("ssh", "machine", p.mName, "err", err)
 		}
@@ -1068,7 +1103,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		Adresse:    fmt.Sprintf("%s:%d", p.host, sshPort),
 		Nom:        p.mName,
 		MachineID:  p.machine,
-		Store:      ssh.DBStore{DB: g.DB},
+		Store:      magasinCles{g},
 		User:       p.user,
 		MotDePasse: string(p.secret),
 		Audit:      func(ev, det string) { audit.Log(context.WithoutCancel(ctx), g.DB, name, ip, ev, det) },
@@ -1080,6 +1115,11 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		return refused(err) // Connecter a déjà fermé up en cas d'échec
 	}
 	defer cli.Fermer()
+	avertissement, err := g.avertirCle(ctx, p.machine, p.mName, name, ip)
+	if err != nil {
+		return refused(err)
+	}
+	cli.Sortie = io.MultiReader(strings.NewReader(avertissement), cli.Sortie) // vu à l'écran, et enregistré
 
 	// Ligne de session (table vnc_sessions réutilisée pour le SSH : coupure administrateur,
 	// purge et comptage du stockage s'y appliquent de la même façon). Journal et enregistrement
@@ -1255,7 +1295,7 @@ func (g *Gateway) watchSSH(ctx context.Context, p *plan, id int64, start time.Ti
 		}
 		if err == nil {
 			var now *access.Grant
-			now, err = access.Check(ctx, g.DB, p.sess.UserID, p.grant.ID, p.machine, time.Now())
+			now, err = g.droits(ctx, p.sess.UserID, p.grant.ID, p.machine)
 			if errors.Is(err, access.ErrHours) {
 				return "fin de la plage horaire"
 			}

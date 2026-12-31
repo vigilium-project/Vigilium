@@ -24,6 +24,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/confiance"
 	"github.com/vigilium-project/vigilium/internal/db"
+	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
 // certAutoSigne fabrique un certificat auto-signé jetable (comme ceux des consoles BMC) et rend
@@ -139,13 +140,15 @@ func gwWebAutz(t *testing.T) (*Gateway, string, func(hashSess string, grant int6
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Gateway{DB: d, AllowLoopback: true}
+	v, _ := vault.FromKey(vault.NewKey())
+	g := &Gateway{DB: d, Vault: v, AllowLoopback: true}
 	miner := func(hashSess string, grant, expires, kill int64) string {
 		jeton := auth.Token()
 		if _, err := d.Exec(`INSERT INTO web_tokens(hash,web_hash,machine_id,grant_id,started,expires,kill) VALUES(?,?,1,?,?,?,?)`,
 			auth.Hash(jeton), hashSess, grant, time.Now().Unix(), expires, kill); err != nil {
 			t.Fatal(err)
 		}
+		g.resceller(t, d)
 		return jeton
 	}
 	return g, tok, miner

@@ -41,8 +41,18 @@ func consoleEssai(t *testing.T, h http.HandlerFunc) (g *Gateway, jeton, session 
 
 func (g *Gateway) exec(t *testing.T, q string, a ...any) {
 	t.Helper()
-	if _, err := g.DB.Exec(q, a...); err != nil {
+	// En une transaction : la surveillance d'une connexion ouverte ne doit pas lire la ligne entre les deux.
+	tx, err := g.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(q, a...); err != nil {
 		t.Fatalf("%s : %v", q, err)
+	}
+	g.resceller(t, tx)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -103,7 +103,22 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "console web non activée pour cette cible", http.StatusForbidden)
 		return
 	}
-	if err := g.ouvrirWeb(ctx, p, ip); err != nil {
+	var plein pleinWeb
+	liberer, err := g.placeWeb(ctx, p.web.hash, r.Header.Get("Upgrade") != "")
+	if errors.As(err, &plein) {
+		g.refuserPlein(w, r, p, plein)
+		return
+	}
+	if err != nil {
+		return // le navigateur est parti pendant l'attente
+	}
+	defer liberer()
+	err = g.ouvrirWeb(ctx, p, ip)
+	if errors.As(err, &plein) {
+		g.refuserPlein(w, r, p, plein)
+		return
+	}
+	if err != nil {
 		slog.Error("ouverture de console web", "machine", p.mName, "err", err)
 		http.Error(w, "ouverture impossible", http.StatusInternalServerError)
 		return
@@ -147,7 +162,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	cible := adresseCible(scheme, p.host, port)
 	bocal := g.bocal(p.web.session)
-	transport, fermer := g.transportWeb(p, port, &act, r.Header.Get("Upgrade") != "")
+	transport, fermer := g.transportWeb(p, port, &act, r)
 	defer fermer()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -234,6 +249,9 @@ func (g *Gateway) webAutoriser(ctx context.Context, r *http.Request) (*plan, err
 	}
 	if cible != 0 && cible != p.machine {
 		return p, RaisonAutreConsole
+	}
+	if !strings.EqualFold(r.Host, p.web.hote) {
+		return p, RaisonAutreConsole // jeton présenté ailleurs que là où la console a été ouverte
 	}
 	if !memeConsole(r) {
 		return p, RaisonAutreSite

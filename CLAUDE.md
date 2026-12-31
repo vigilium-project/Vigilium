@@ -40,13 +40,16 @@ Toute modification doit préserver ces invariants (détaillés en section 2 de
    une plage vide aussi (échec fermé). La boucle locale et les adresses non « global unicast »
    restent bloquées dans tous les cas.
 3. Validation des cibles par épinglage d'empreinte (certificats des consoles web, clé d'hôte SSH) ;
-   refus par défaut ; jamais de vérification TLS/SSH désactivée.
+   refus par défaut, sauf une clé SSH jamais validée : signalée à l'écran et au journal, pas bloquée (choix explicite) ;
+   jamais de vérification TLS/SSH désactivée.
 4. Console web isolée sur un sous-domaine dédié, un par équipement (`cN.console.`) quand le DNS et le certificat
-   le permettent ; aucune API du portail sous l'origine console.
+   le permettent ; aucune API du portail sous l'origine console ; aucun
+   changement d'état par GET, requêtes d'une autre origine refusées (`memeOrigine`, `memeConsole`).
 5. Décision d'accès prise côté passerelle (`access.Check`) : rôle, groupe, autorisation
    active et plage horaire, plus le facteur frais (TOTP ou code e-mail selon la configuration
    du compte), le motif et les durées exigés par l'autorisation. Le facteur est tranché côté
-   passerelle (`facteurFrais`), jamais par le portail. Pas d'approbation de tiers. Le déblocage
+   passerelle (`facteurFrais`), jamais par le portail, et l'accès accordé est scellé (`internal/gateway/preuve.go`) : une
+   ligne sans sceau ne vaut rien. Pas d'approbation de tiers. Le déblocage
    exceptionnel hors plage n'est accordé que sur MFA renouvelé, borné, enregistré et journalisé,
    et exigé côté passerelle, jamais portail seul. Une console web n'est pas filmée : son relevé au journal, obligatoire, tient lieu
    d'enregistrement.

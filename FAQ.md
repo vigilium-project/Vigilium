@@ -34,6 +34,10 @@ Cela dépend du serveur VNC du poste : la demande d'accord se règle dans UltraV
 Non en VNC et SSH : la passerelle le fournit elle-même. Pour une console web, l'utilisateur saisit ses propres
 identifiants sur la page de l'équipement.
 
+**Pourquoi un avertissement « Clé SSH jamais validée » ?**
+Personne n'a encore comparé la clé de ce serveur avec celle lue sur place : rien ne prouve que c'est la bonne machine. La connexion
+reste possible. Un administrateur la valide [sur la fiche de la cible](USAGE.md#déclarer-une-cible).
+
 **Les frappes sont-elles enregistrées ?**
 Non. L'enregistrement garde ce qui s'affiche. Un mot de passe affiché en clair à l'écran y figure donc.
 
@@ -50,6 +54,10 @@ lettres lit le code. Garder le TOTP pour les administrateurs.
 **Que se passe-t-il si le bastion tombe en panne ?**
 Les cibles continuent de fonctionner, mais on ne les administre plus par lui. Prévoir un accès de secours, réservé,
 testé et tracé.
+
+**Comment savoir si la clé du coffre gardée hors ligne est la bonne ?**
+En la donnant à `test-restauration.sh` avec une sauvegarde : il ouvre tous les secrets sans en afficher un seul. Voir
+[sauvegarder](docs/procedures/backup.md#vérifier).
 
 **J'ai perdu la clé du coffre.**
 Les mots de passe des cibles, les codes TOTP et les enregistrements sont irrécupérables. Les droits et le journal
@@ -74,7 +82,6 @@ Aucune image n'est fournie. L'isolation repose sur systemd, qui remet à chaque 
 Les limites de sécurité sont dans le [modèle de sécurité](docs/architecture/security.md#6-limites-connues), les pannes courantes dans le
 [dépannage](docs/procedures/troubleshooting.md). Autres points :
 
-- Une clé d'hôte SSH épinglée ne se remplace pas depuis le portail : il faut supprimer puis recréer la cible.
 - Un nouveau certificat du portail n'est pris en compte qu'après un redémarrage du portail.
 - Une clé FIDO2 ne fonctionne pas si le bastion est joint par une adresse IP.
 - Les règles de pare-feu fournies sont en IPv4.

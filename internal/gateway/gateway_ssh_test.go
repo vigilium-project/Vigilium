@@ -158,15 +158,16 @@ func TestSSHEcho(t *testing.T) {
 	}
 	var buf []byte
 	tmp := make([]byte, 64)
-	for len(buf) < len(msg) {
+	for !bytes.HasSuffix(buf, msg) {
 		n, err := c.Read(tmp)
 		if err != nil {
 			t.Fatalf("lecture de l'écho : %v (reçu %q)", err, buf)
 		}
 		buf = append(buf, tmp[:n]...)
 	}
-	if !bytes.Equal(buf[:len(msg)], msg) {
-		t.Fatalf("écho inattendu : %q", buf)
+	// La clé n'a jamais été validée : l'avertissement précède la sortie de la cible.
+	if avant := string(bytes.TrimSuffix(buf, msg)); !strings.HasPrefix(avant, "Attention :") || strings.Count(avant, "\n") != 2 {
+		t.Fatalf("avertissement attendu avant l'écho : %q", avant)
 	}
 	c.Close()
 
@@ -249,15 +250,16 @@ func TestSSHCompteRelieACible(t *testing.T) {
 	}
 	var buf []byte
 	tmp := make([]byte, 64)
-	for len(buf) < len(msg) {
+	for !bytes.HasSuffix(buf, msg) {
 		n, err := c.Read(tmp)
 		if err != nil {
 			t.Fatalf("lecture de l'écho : %v (reçu %q)", err, buf)
 		}
 		buf = append(buf, tmp[:n]...)
 	}
-	if !bytes.Equal(buf[:len(msg)], msg) {
-		t.Fatalf("écho inattendu : %q", buf)
+	// La clé n'a jamais été validée : l'avertissement précède la sortie de la cible.
+	if avant := string(bytes.TrimSuffix(buf, msg)); !strings.HasPrefix(avant, "Attention :") || strings.Count(avant, "\n") != 2 {
+		t.Fatalf("avertissement attendu avant l'écho : %q", avant)
 	}
 	c.Close()
 	var n int

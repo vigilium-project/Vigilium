@@ -15,11 +15,12 @@ import (
 // ouvrir demande la console de la cible n° 1 et rend l'adresse d'ouverture.
 func (s *site) ouvrir(u string) string {
 	s.t.Helper()
-	w := s.do(u, "GET", "/console?grant=1&machine=1", "")
-	if w.Code != 303 {
+	w := s.do(u, "POST", "/console", "grant=1&machine=1")
+	_, lien, ok := strings.Cut(w.Header().Get("Refresh"), "url=")
+	if w.Code != 200 || !ok {
 		s.t.Fatalf("/console : %d %s", w.Code, w.Body)
 	}
-	return w.Header().Get("Location")
+	return lien
 }
 
 // Une adresse par équipement si le certificat et le DNS suivent, sinon l'adresse commune.

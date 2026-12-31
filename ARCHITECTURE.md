@@ -61,14 +61,18 @@ sequenceDiagram
 La passerelle ne fait pas confiance au contrôle du portail : elle refait le sien (`access.Check`), à
 l'ouverture puis pendant toute la session. Un droit retiré coupe la session en quelques secondes.
 
-Limites : 50 sessions VNC et SSH à la fois, 5 par personne.
+Un accès accordé est scellé par la passerelle avec la clé du coffre : une ligne ajoutée ou modifiée par le portail dans la
+base partagée ne vaut rien.
+
+Limites : 50 sessions VNC et SSH à la fois, 5 par personne. Les consoles web ont les leurs, comptées à part
+([réglages](CONFIGURATION.md#plafonds-des-consoles-web)).
 
 ### Selon le type de cible
 
 | | VNC | SSH | Web |
 | --- | --- | --- | --- |
 | Identifiant | Envoyé par la passerelle | Envoyé par la passerelle | Saisi par l'utilisateur sur la page de l'équipement |
-| Identité de la cible | Non vérifiée par le protocole | Clé d'hôte épinglée à la première connexion | Certificat épinglé par un administrateur (HTTPS) |
+| Identité de la cible | Non vérifiée par le protocole | Clé d'hôte retenue à la première connexion, signalée tant qu'un administrateur ne l'a pas validée | Certificat épinglé par un administrateur (HTTPS) |
 | Chiffrement vers la cible | Non, sauf l'échange du mot de passe | Oui | Oui en HTTPS, non en HTTP |
 | Revérification | Toutes les 3 s | Toutes les 3 s | À chaque requête, et toutes les 3 s |
 | Motif, nouveau code, durée, inactivité, coupure | Oui, code TOTP seulement | Oui, code TOTP seulement | Oui |
@@ -117,7 +121,7 @@ au titre d'une seule. Détail : [utilisateurs et rôles](docs/administration/use
 
 ## Base de données
 
-SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (19 aujourd'hui). La
+SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (20 aujourd'hui). La
 migration est automatique au démarrage et ne fait qu'ajouter. Il n'y a pas de migration inverse : revenir en
 arrière, c'est restaurer une sauvegarde.
 

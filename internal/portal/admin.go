@@ -664,7 +664,11 @@ func (c *req) target(extra map[string]any) error {
 	if err != nil {
 		return err
 	}
-	d := map[string]any{"M": m, "Groups": gs, "Web": web, "Certs": certs, "Cred": cred, "Inspected": "", "Expire": int64(0), "Rotation": c.p.Rotation, "Frais": fr}
+	cle, err := c.rows(`SELECT algo,fingerprint,first_seen,valide_par,valide_le FROM ssh_host_keys WHERE machine_id=?`, c.id())
+	if err != nil {
+		return err
+	}
+	d := map[string]any{"CleSSH": cle, "Presentee": map[string]any(nil), "M": m, "Groups": gs, "Web": web, "Certs": certs, "Cred": cred, "Inspected": "", "Expire": int64(0), "Rotation": c.p.Rotation, "Frais": fr}
 	for k, v := range extra {
 		d[k] = v
 	}
@@ -710,6 +714,28 @@ func (p *Portal) targetPost(c *req) error {
 			return err
 		}
 		return c.done("Console web enregistrée.", c.r.URL.Path)
+	}
+	if c.f("do") == "cle-ssh" {
+		code, out, err := c.call("/cible/cle-ssh", map[string]any{"Machine": c.id()})
+		if err != nil {
+			return err
+		}
+		if code != http.StatusOK {
+			return bad(texteRefus(code, out, "Inspection refusée."))
+		}
+		return c.target(map[string]any{"Presentee": out})
+	}
+	if c.f("do") == "cle-ssh-valider" {
+		// La passerelle relit la clé sur la cible, vérifie le facteur, inscrit le journal et scelle.
+		code, out, err := c.call("/cible/cle-ssh/valider", map[string]any{"Machine": c.id(), "Empreinte": c.f("empreinte"),
+			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+		if err != nil {
+			return err
+		}
+		if code != http.StatusOK {
+			return bad(texteRefus(code, out, "Code refusé : la clé n'est pas validée. Attendez le code suivant et réessayez."))
+		}
+		return c.done("Clé SSH validée : elle est exigée à chaque connexion.", c.r.URL.Path)
 	}
 	if c.f("do") == "inspect" {
 		// Compte facultatif : sans compte, la passerelle borne l'inspection sur la plage globale.

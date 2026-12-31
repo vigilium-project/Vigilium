@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -59,6 +60,7 @@ func (s *site) envoyerFond(jeton string, img []byte, motif, code string) *httpte
 	mp.WriteField("facteur", "totp")
 	mp.Close()
 	r := httptest.NewRequest("POST", "https://bastion.test/fond", &corps)
+	r.Header.Set("Origin", "https://bastion.test")
 	r.Header.Set("Content-Type", mp.FormDataContentType())
 	r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: jeton})
 	w := httptest.NewRecorder()
@@ -70,7 +72,16 @@ func (s *site) envoyerFond(jeton string, img []byte, motif, code string) *httpte
 // tranché par la passerelle ; tout refus laisse le fond en place inchangé ; un succès est réencodé et
 // journalisé.
 func TestFondConnexionReglage(t *testing.T) {
-	s, _ := siteWeb(t) // passerelle factice : seul le code 123456 passe
+	s, _ := siteWeb(t)
+	s.p.gw = &http.Client{Transport: fausse(func(r *http.Request) (*http.Response, error) { // seul le code 123456 passe
+		b, _ := io.ReadAll(r.Body)
+		w := httptest.NewRecorder()
+		if r.URL.Path != "/totp/verify" || !strings.Contains(string(b), `"123456"`) {
+			w.Code = http.StatusForbidden
+		}
+		io.WriteString(w.Body, "{}")
+		return w.Result(), nil
+	})}
 	full := s.user(2, 6, auth.StageFull)
 	simple := s.user(3, 1, auth.StageFull)
 	ancien := []byte("\x89PNG\r\n\x1a\nancien")

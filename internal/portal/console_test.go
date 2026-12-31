@@ -2,7 +2,6 @@ package portal
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,15 +27,7 @@ func siteWeb(t *testing.T) (*site, string) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'web',1,1,1,1024)`)
-	s.p.gw = &http.Client{Transport: fausse(func(r *http.Request) (*http.Response, error) {
-		b, _ := io.ReadAll(r.Body)
-		w := httptest.NewRecorder()
-		if r.URL.Path != "/totp/verify" || !strings.Contains(string(b), `"123456"`) {
-			w.Code = http.StatusForbidden
-		}
-		io.WriteString(w.Body, "{}")
-		return w.Result(), nil
-	})}
+	s.vraiePasserelle()
 	return s, u
 }
 
@@ -53,6 +44,7 @@ func (s *site) nombre(q string) (n int) {
 func TestConsoleConditions(t *testing.T) {
 	const adresse = "/console?grant=1&machine=1"
 	s, u := siteWeb(t)
+	code := s.vraiePasserelle()
 	s.exec(`UPDATE grants SET need_reason=1,need_mfa=1`)
 	w := s.do(u, "GET", adresse, "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `name="reason"`) || !strings.Contains(w.Body.String(), `name="code"`) {
@@ -76,7 +68,7 @@ func TestConsoleConditions(t *testing.T) {
 	if n := s.nombre(`SELECT count(*) FROM web_handoff`); n != 0 {
 		t.Fatalf("%d passage(s) créé(s) sans les conditions", n)
 	}
-	w = s.do(u, "POST", adresse, "grant=1&machine=1&reason=panne&code=123456")
+	w = s.do(u, "POST", adresse, "grant=1&machine=1&reason=panne&code="+code())
 	_, lien, ok := strings.Cut(w.Header().Get("Refresh"), "url=")
 	if w.Code != 200 || !ok || !strings.HasPrefix(lien, "https://console.bastion.test/web/_ouvrir?t=") {
 		t.Fatalf("ouverture : %d, Refresh %q", w.Code, w.Header().Get("Refresh"))
@@ -147,7 +139,7 @@ func TestConsoleDebloquee(t *testing.T) {
 	if b := acces(); !strings.Contains(b, "/console?grant=1") || !strings.Contains(b, "Débloqué jusqu") {
 		t.Error("accès débloqué mais pas ouvrable")
 	}
-	if w := s.do(u, "GET", "/console?grant=1&machine=1", ""); w.Code != 303 && w.Code != 200 {
+	if w := s.do(u, "GET", "/console?grant=1&machine=1", ""); w.Code != 200 {
 		t.Errorf("console débloquée : %d", w.Code)
 	}
 	s.exec(`UPDATE breakglass SET expires=1`)

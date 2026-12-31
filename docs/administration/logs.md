@@ -30,10 +30,10 @@ sudo /opt/bastion/bastion audit-verify      # « journal intact : N lignes »
 | --- | --- |
 | Connexion au portail | `connexion.ouverte`, `connexion.fermee`, `connexion.refusee`, `connexion.cle`, `connexion.administrateur_complet`, `connexion.code_envoye` |
 | Sessions VNC | `session.ouverte`, `session.fermee`, `session.refusee`, `session.echec`, `session.coupee` (VNC, SSH et web) |
-| Sessions SSH | `session.ssh.ouverte`, `session.ssh.fermee`, `session.ssh.refusee`, `session.ssh.echec`, `ssh.cle_epinglee`, `ssh.cle_refusee` |
-| Consoles web | `session.web.ouverte`, `session.web.fermee`, `session.web.action`, `session.web.requete`, `session.web.refusee`, `session.web.lecture_seule` (envoi refusé, accès en lecture seule), `cible.cert_inspecte`, `cible.cert_epingle`, `cible.cert_retire`. La ligne de refus donne la cause : hors plage, DNS, délai, certificat |
+| Sessions SSH | `session.ssh.ouverte`, `session.ssh.fermee`, `session.ssh.refusee`, `session.ssh.echec`, `ssh.cle_epinglee`, `ssh.cle_non_validee` (connexion vers une cible dont personne n'a validé la clé), `ssh.cle_refusee`, `cible.cle_ssh_inspectee`, `cible.cle_ssh_validee`, `cible.cle_ssh_remplacee` |
+| Consoles web | `session.web.ouverte`, `session.web.fermee`, `session.web.action`, `session.web.requete`, `session.web.refusee`, `session.web.lecture_seule` (envoi refusé, accès en lecture seule), `session.web.plafond` (trop de requêtes ou de consoles, une ligne par minute et par console), `session.web.fermeture_demandee` (console fermée par son utilisateur), `cible.cert_inspecte`, `cible.cert_epingle`, `cible.cert_retire`. La ligne de refus donne la cause : hors plage, DNS, délai, certificat |
 | Fichiers et chat | `session.fichiers_ouverts` (explorateur ouvert, avec le dossier autorisé), `session.fichier` (transfert réussi : sens, nom, taille, SHA-256), `session.fichier_dossier` (dossier créé), `session.fichier_refuse`, `session.fichier_echec`, `session.chat` |
-| Hors plage horaire | `acces.debloque` |
+| Hors plage horaire | `acces.debloque`, `acces.debloque.annule` (déblocage non abouti) |
 | Droits | `autorisation.*`, `role.*`, `plage.*` (plages horaires), `groupe.*`, `groupe_cibles.*`, dont `groupe_cibles.conditions` (motif et code exigés par un groupe) |
 | Paramètres | `plage.modifiee` (plage des équipements, avec l'ancienne et la nouvelle valeur), `plage.modifiee.annule`, `fond.connexion.regle`, `fond.connexion.remis` |
 | Comptes et cibles | `utilisateur.*`, `cible.*`, `compte.*` (identifiant d'une cible), `secret.modifie`, `secret.rotation*`, `totp.inscrit`, `cle.*`, `motdepasse.change`, et `cible.adresse_demandee`, `cible.adresse_changee`, `cible.adresse_echec` (adresse d'une cible, avec le motif) |
@@ -48,7 +48,7 @@ distant ; `session.web.requete` l'est à la réponse. Le *Relevé* de la page **
 
 ### Événements à surveiller en priorité
 
-`connexion.administrateur_complet`, `acces.debloque`, `ssh.cle_refusee`, `console.full-admin-grant`,
+`connexion.administrateur_complet`, `acces.debloque`, `ssh.cle_refusee`, `ssh.cle_non_validee`, `cible.cle_ssh_remplacee`, `console.full-admin-grant`,
 `secret.rotation.echec`, `plage.modifiee`, `groupe_cibles.conditions`, `cible.adresse_changee`, `maj.demande`, `enregistrement.espace_insuffisant`, `connexion.refusee` répétés, et tout **trou dans les numéros** de ligne.
 
 ## Consulter les journaux du serveur
