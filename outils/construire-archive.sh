@@ -52,6 +52,8 @@ done
 cp LICENSE "$racine/LICENSE"
 go version -m "$racine/bastion" | sed "1s|.*|$nom, commit $commit|" >"$racine/COMPOSANTS.txt"
 cp "$(go env GOROOT)/LICENSE" "$racine/licences/go.txt"
+# Le même inventaire au format CycloneDX. Il part dans l'archive : SHA256SUMS ne doit citer qu'elle.
+go version -m "$racine/bastion" | python3 -I outils/sbom.py "$version" "$racine/SBOM.cdx.json"
 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/bastion | sort -u |
 	while read -r module dossier; do
 		licence="$(find "$dossier" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) | sort | head -n 1)"
