@@ -201,6 +201,13 @@ def affiche(vu, texte):
     return any(ligne.startswith(texte) for ligne in vu.replace("\r", "").split("\n"))
 
 
+def laisser_passer():
+    """La machine d'essai garde son propre accès au réseau (compte qui a lancé sudo), malgré l'ancien pare-feu."""
+    if os.environ.get("SUDO_UID"):
+        subprocess.run(["nft", "insert", "rule", "inet", "bastion", "sortie", "meta", "skuid",
+                        os.environ["SUDO_UID"], "accept"], check=False)
+
+
 def version():
     return sortie("/opt/bastion/bastion", "version").strip()
 
@@ -279,11 +286,13 @@ def jouer(dossier):
         ancien = (DEPOT / "deploy/bastion.nft").read_text().replace("192.168.1.0/24", "0.0.0.0/0")
         pathlib.Path("/etc/nftables.conf").write_text("flush ruleset\n" + ancien)
         cmd("nft", "-f", "/etc/nftables.conf")
+        laisser_passer()
         verifie("serveur non préparé : refus clair", "recherche impossible" in coller(derniere))
         vu = coller(bloc(MISE_A_JOUR, "1. Préparer le serveur (une seule fois)"))
         verifie("section 1 : sortie ouverte", affiche(vu, "RÉUSSI : sortie ouverte."), vu)
         verifie("section 1 : version contrôlée", affiche(coller(telecharger), f"RÉUSSI : Vigilium {V2} est authentique"))
         vu = coller(bloc(MISE_A_JOUR, "1. Préparer le serveur (une seule fois)", 2))
+        laisser_passer()
         verifie("section 1 : serveur prêt", affiche(vu, "RÉUSSI : serveur prêt"), vu)
         verifie("section 1 : sortie de root refermée", "skuid 0 " not in sortie("nft", "list", "ruleset"))
 
