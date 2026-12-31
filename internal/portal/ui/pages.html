@@ -13,7 +13,7 @@
 {{if .P.users}}<a href="/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>Utilisateurs et groupes</a>{{end}}
 {{if .P.targets}}<a href="/targets" {{if eq .Nav "targets"}}aria-current="page"{{end}}>Cibles et groupes</a>{{end}}
 {{if .P.grants}}<a href="/timeframes" {{if eq .Nav "timeframes"}}aria-current="page"{{end}}>Plages horaires</a>{{end}}
-{{if or .P.roles .P.full}}<h6>Système</h6>{{if .P.roles}}<a href="/roles" {{if eq .Nav "roles"}}aria-current="page"{{end}}>Rôles</a>{{end}}{{if .P.full}}<a href="/maj" {{if eq .Nav "maj"}}aria-current="page"{{end}}>Mise à jour</a>{{end}}{{if .P.full}}<a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>Réglages SMTP</a>{{end}}{{end}}
+{{if or .P.roles .P.full}}<h6>Système</h6>{{if .P.roles}}<a href="/roles" {{if eq .Nav "roles"}}aria-current="page"{{end}}>Rôles</a>{{end}}{{if .P.full}}<a href="/maj" {{if eq .Nav "maj"}}aria-current="page"{{end}}>Mise à jour</a>{{end}}{{if .P.full}}<a href="/fond" {{if eq .Nav "fond"}}aria-current="page"{{end}}>Fond de connexion</a>{{end}}{{if .P.full}}<a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>Réglages SMTP</a>{{end}}{{end}}
 <div class="me">{{.Me.Display}}<br><a href="/password">Mot de passe</a> · <a href="/profil">Mes clés</a><form method="post" action="/logout"><button>Se déconnecter</button></form></div></nav>
 <main><header><div><h1>{{.Title}}</h1><p>{{.Sub}}</p></div>{{if eq .Nav "grants"}}{{if eq .Title "Autorisations"}}{{if ge .P.grants 2}}<a class="btn" href="/grants/0">Nouvelle autorisation</a>{{end}}{{end}}{{end}}</header>
 {{if .Alerte}}<div class="flash bad" role="status">{{.Alerte}}</div>{{end}}{{with .Flash}}<div class="flash {{if .Bad}}bad{{end}}" role="status">{{.Text}}</div>{{end}}{{end}}
@@ -24,7 +24,7 @@
 
 {{define "chain"}}{{if .At.IsZero}}<b>Vérification</b><span>journal en cours de contrôle</span>{{else if .OK}}<b class="good">Journal intact</b><span>{{.Lines}} lignes, vérifiées à {{.At.Format "15:04"}}</span>{{else}}<b class="wrong">Journal modifié</b><span>contrôle à {{.At.Format "15:04"}}</span>{{end}}{{end}}
 
-{{define "login"}}{{template "head" "Connexion"}}<body><div class="gate"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/login"><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
+{{define "login"}}{{template "head" "Connexion"}}<body>{{if .Fond}}<img class="fond" src="/fond-connexion" alt="" width="1920" height="1080"><div class="voile" aria-hidden="true"></div>{{end}}<div class="gate{{if .Fond}} avecfond{{end}}"><img class="brandmark" src="/static/logo.svg" alt=""><form class="panel" method="post" action="/login"><h1>Vigilium</h1><p class="note">Accès réservé. Les connexions sont inscrites au journal.</p>
 {{if .Err}}<div class="flash bad" role="alert">{{.Err}}</div>{{end}}
 <label class="t" for="n">Identifiant</label><input id="n" type="text" name="name" autocomplete="username" autocapitalize="none" maxlength="64" required autofocus>
 <label class="t" for="p">Mot de passe</label><input id="p" type="password" name="password" autocomplete="current-password" required>
@@ -342,3 +342,18 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{if $edit}}<form class="panel" method="post" action="/roles"><h2>Nouveau rôle</h2><input type="hidden" name="do" value="create"><label class="t" for="n">Nom</label><input id="n" type="text" name="name" maxlength="64" required><div class="actions"><button class="btn">Créer le rôle</button></div></form>{{end}}</div>
 {{if $edit}}<div class="cols">{{range $i, $r := .D.Roles}}{{if not (or $r.mine $r.full)}}<form class="panel" method="post" action="/roles"><h2>Modifier : {{$r.name}}</h2><input type="hidden" name="id" value="{{$r.id}}">{{range $grid}}{{$c := index .Cols $i}}<label class="t" for="{{.Key}}-{{$r.id}}">{{.Name}}</label><select id="{{.Key}}-{{$r.id}}" name="p-{{.Key}}"><option value="0">Aucun</option><option value="1" {{if eq $c.Level 1}}selected{{end}}>Voir</option><option value="2" {{if eq $c.Level 2}}selected{{end}}>Modifier ou exercer</option></select>{{end}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete">Supprimer le rôle</button></div></form>{{end}}{{end}}</div>{{end}}
 {{template "end"}}{{end}}
+{{define "fond"}}{{template "top" .}}
+<div class="panel narrow"><h2>Fond de la page de connexion</h2>
+<p class="note">PNG, JPEG ou WebP, 2 Mio au plus. Le bastion vérifie le contenu (jamais SVG ni GIF), réduit l'image si elle est grande et la réencode : les métadonnées sont retirées. Un code TOTP frais est demandé à chaque changement.</p>
+{{if .D.Present}}<p>Un fond personnalisé est en place ({{.D.Type}}).</p>{{else}}<p class="note">Le fond par défaut est affiché.</p>{{end}}
+<form method="post" action="/fond" enctype="multipart/form-data">
+<label class="t" for="ffich">Image</label><input id="ffich" type="file" name="fichier" accept="image/png,image/jpeg,image/webp" required>
+<label class="t" for="fmot">Motif</label><input id="fmot" type="text" name="motif" maxlength="150" required>
+<label class="t" for="fcode">Code TOTP</label><input id="fcode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<div class="actions"><button class="btn">Enregistrer le fond</button></div></form>
+{{if .D.Present}}<form method="post" action="/fond" class="actions">
+<input type="hidden" name="do" value="defaut">
+<label class="t" for="dmot">Motif</label><input id="dmot" type="text" name="motif" maxlength="150" required>
+<label class="t" for="dcode">Code TOTP</label><input id="dcode" type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+<div class="actions"><button class="btn d">Remettre le fond par défaut</button></div></form>{{end}}
+</div>{{end}}

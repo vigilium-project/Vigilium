@@ -142,3 +142,8 @@ input[type=text],input[type=password],input[type=number],input[type=search],sele
 .gate{background:radial-gradient(1100px 560px at 50% -12%,#17292f,var(--bg) 60%)}
 .chk.off{color:#7d9199}
 }
+/* Fond de la page de connexion : image pleine page derrière un voile ; le panneau reste opaque, donc lisible. */
+.fond{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.voile{position:fixed;inset:0;background:rgba(255,255,255,.35);z-index:0}
+@media(prefers-color-scheme:dark){.voile{background:rgba(0,0,0,.5)}}
+.gate.avecfond{background:none;position:relative;z-index:1}
