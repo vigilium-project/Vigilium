@@ -70,7 +70,9 @@ func (p *Portal) dashboard(c *req) error {
 // La jointure ne filtre donc rien et n'élargit jamais les accès : access.Check reste la seule
 // porte. Paramètres numérotés (?1 = user_id) pour que mineOne puisse ajouter g.id/m.id en ?2/?3.
 const mine = `SELECT g.id AS grant_id,g.name AS grant_name,m.id AS machine_id,m.name AS machine,m.host AS host,m.auth AS auth,m.kind AS kind,m.ultravnc AS ultravnc,mg.name AS mgroup,
- coalesce(a.name,'') AS account,g.features AS features,g.need_reason AS need_reason,g.need_mfa AS need_mfa,
+ coalesce(a.name,'') AS account,g.features AS features,
+ g.need_reason OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=m.id AND q.need_reason) AS need_reason,
+ g.need_mfa OR EXISTS(SELECT 1 FROM mgroup_members x JOIN mgroups q ON q.id=x.group_id WHERE x.machine_id=m.id AND q.need_mfa) AS need_mfa,
  g.max_min AS max_min,t.name AS timeframe,t.hours AS hours,
  (f.user_id IS NOT NULL) AS favorite,
  coalesce((SELECT max(b.expires) FROM breakglass b WHERE b.user_id=?1 AND b.grant_id=g.id AND b.machine_id=m.id AND b.expires>unixepoch()),0) AS debloque

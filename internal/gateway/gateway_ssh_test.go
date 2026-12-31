@@ -26,7 +26,10 @@ import (
 // sshEchoServeur démarre une cible SSH simulée : clé d'hôte éphémère, authentification par mot de
 // passe, un seul canal session (pty + shell acceptés) qui renvoie en écho tout ce qu'il reçoit.
 // Tout autre type de canal est refusé, comme un vrai serveur durci le ferait.
-func sshEchoServeur(t *testing.T, user, pass string) int {
+func sshEchoServeur(t *testing.T, user, pass string) int { return sshServeur(t, user, pass, nil) }
+
+// sshServeur fait de même et confie le sous-système SFTP, s'il est demandé, à la fonction donnée.
+func sshServeur(t *testing.T, user, pass string, sftp func(io.ReadWriteCloser)) int {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -56,13 +59,13 @@ func sshEchoServeur(t *testing.T, user, pass string) int {
 			if err != nil {
 				return
 			}
-			go serveSSHEcho(c, cfg)
+			go serveSSHEcho(c, cfg, sftp)
 		}
 	}()
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func serveSSHEcho(nConn net.Conn, cfg *gossh.ServerConfig) {
+func serveSSHEcho(nConn net.Conn, cfg *gossh.ServerConfig, sftp func(io.ReadWriteCloser)) {
 	defer nConn.Close()
 	conn, chans, reqs, err := gossh.NewServerConn(nConn, cfg)
 	if err != nil {
@@ -82,16 +85,24 @@ func serveSSHEcho(nConn net.Conn, cfg *gossh.ServerConfig) {
 		go func() {
 			for req := range requests {
 				switch req.Type {
-				case "pty-req", "shell", "window-change":
+				case "pty-req", "window-change":
 					req.Reply(true, nil)
+				case "shell":
+					req.Reply(true, nil)
+					go func() {
+						io.Copy(ch, ch) // écho : renvoie en sortie tout ce qui arrive en entrée
+						ch.Close()
+					}()
+				case "subsystem":
+					ok := sftp != nil && string(req.Payload[4:]) == "sftp"
+					req.Reply(ok, nil)
+					if ok {
+						go func() { sftp(ch); ch.Close() }()
+					}
 				default:
 					req.Reply(false, nil)
 				}
 			}
-		}()
-		go func() {
-			io.Copy(ch, ch) // écho : renvoie en sortie tout ce qui arrive en entrée
-			ch.Close()
 		}()
 	}
 }

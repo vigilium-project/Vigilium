@@ -24,7 +24,7 @@ func siteWeb(t *testing.T) (*site, string) {
 	u := s.user(1, 5, auth.StageFull)
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups VALUES(1,'m')`)
+	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'web',1,1,1,1024)`)

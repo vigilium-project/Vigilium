@@ -45,8 +45,10 @@ CREATE TABLE machines(
   kind TEXT NOT NULL DEFAULT 'vnc' CHECK(kind IN('vnc','ssh','web')),
   scheme TEXT NOT NULL DEFAULT '' CHECK(scheme IN('','http','https')),
   ultravnc INTEGER NOT NULL DEFAULT 0,
-  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL) STRICT;
-CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE) STRICT;
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  dossier TEXT NOT NULL DEFAULT '') STRICT;
+CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  need_reason INTEGER NOT NULL DEFAULT 0, need_mfa INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE TABLE mgroup_members(
   group_id INTEGER NOT NULL REFERENCES mgroups(id) ON DELETE CASCADE,
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE, PRIMARY KEY(group_id,machine_id)) STRICT;
@@ -203,7 +205,7 @@ INSERT INTO plage_equipements(id) VALUES(1);
 CREATE TABLE fond_connexion(
   id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
   image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;
-PRAGMA user_version=18;
+PRAGMA user_version=19;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -238,7 +240,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 18
+const latestVersion = 19
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -352,6 +354,12 @@ INSERT INTO plage_equipements(id) VALUES(1);
 CREATE TABLE fond_connexion(
   id INTEGER PRIMARY KEY CHECK(id=1), type TEXT NOT NULL CHECK(type IN('image/jpeg','image/png')),
   image BLOB NOT NULL, maj INTEGER NOT NULL) STRICT;`,
+	// Conditions d'accès par groupe de cibles (motif, facteur frais ; aucune au départ) et dossier autorisé des
+	// transferts de fichiers par cible (vide = réglage d'origine, voir internal/chemin). Trois colonnes
+	// ajoutées, rien d'existant n'est touché. Réversible par restauration de la sauvegarde.
+	18: `ALTER TABLE mgroups ADD COLUMN need_reason INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE mgroups ADD COLUMN need_mfa INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machines ADD COLUMN dossier TEXT NOT NULL DEFAULT '';`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

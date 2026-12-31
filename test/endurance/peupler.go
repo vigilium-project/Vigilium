@@ -40,7 +40,7 @@ func populate(ctx context.Context) {
 	run(`INSERT INTO ugroups VALUES(1,'Techniciens'),(2,'Approbateurs'),(3,'Direction')`)
 	run(`INSERT INTO ugroup_members VALUES(1,1),(1,2),(2,3),(2,6),(3,7)`)
 	run(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'PC-ACCUEIL','127.0.0.1',?1,'vnc',0),(2,'PC-COMPTA','127.0.0.1',?1,'vnc',0),(3,'SRV-DIRECTION','127.0.0.1',?1,'vnc',0)`, *target)
-	run(`INSERT INTO mgroups VALUES(1,'Accueil'),(2,'Comptabilité'),(3,'Direction')`)
+	run(`INSERT INTO mgroups(id,name) VALUES(1,'Accueil'),(2,'Comptabilité'),(3,'Direction')`)
 	run(`INSERT INTO mgroup_members VALUES(1,1),(2,2),(3,3)`)
 	run(`INSERT INTO accounts VALUES(1,'support-vnc','','127.0.0.0/16',?,NULL)`, key.Seal(vault.AccountContext(1, "", "127.0.0.0/16"),
 		[]byte(strings.TrimSpace(string(must(os.ReadFile(filepath.Join(*dir, "vncpass"))))))))

@@ -3,121 +3,15 @@ package gateway
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
+	"testing/iotest"
 )
-
-func TestNomSur(t *testing.T) {
-	bons := map[string]string{
-		"rapport.txt":      "rapport.txt",
-		"  photo.png  ":    "photo.png", // espaces de bord retirés
-		"journal 2026.log": "journal 2026.log",
-		"v1..2.txt":        "v1..2.txt", // les points doubles au milieu ne sont pas une traversée
-		".bashrc":          ".bashrc",
-	}
-	for entree, attendu := range bons {
-		got, err := nomSur(entree)
-		if err != nil {
-			t.Errorf("nomSur(%q) a refusé un nom valide : %v", entree, err)
-			continue
-		}
-		if got != attendu {
-			t.Errorf("nomSur(%q) = %q, attendu %q", entree, got, attendu)
-		}
-	}
-
-	mauvais := []string{
-		"",                   // vide
-		"   ",                // vide après nettoyage
-		"../secret",          // traversée
-		"a/b",                // séparateur
-		"a\\b",               // séparateur Windows
-		".",                  // dossier courant
-		"..",                 // dossier parent
-		"a\x00b",             // octet nul
-		"a\tb",               // caractère de contrôle
-		"x/../../etc/passwd", // traversée déguisée
-	}
-	for _, entree := range mauvais {
-		if _, err := nomSur(entree); err == nil {
-			t.Errorf("nomSur(%q) aurait dû refuser le nom", entree)
-		}
-	}
-
-	// Un nom trop long est refusé.
-	long := make([]byte, 256)
-	for i := range long {
-		long[i] = 'a'
-	}
-	if _, err := nomSur(string(long)); err == nil {
-		t.Error("nomSur aurait dû refuser un nom de 256 octets")
-	}
-}
-
-func TestDepotRecevoir(t *testing.T) {
-	d := &depot{racine: t.TempDir(), capFichier: 100, quota: 1000}
-
-	// Réception normale : taille et SHA-256 exacts, fichier présent.
-	data := []byte("coucou")
-	f, err := d.recevoir("a.txt", bytes.NewReader(data))
-	if err != nil {
-		t.Fatalf("recevoir a échoué : %v", err)
-	}
-	if f.nom != "a.txt" || f.taille != int64(len(data)) {
-		t.Errorf("métadonnées : nom=%q taille=%d", f.nom, f.taille)
-	}
-	if somme := fmt.Sprintf("%x", sha256.Sum256(data)); f.sha != somme {
-		t.Errorf("sha = %s, attendu %s", f.sha, somme)
-	}
-	if _, err := os.Stat(f.chemin); err != nil {
-		t.Errorf("fichier stocké absent : %v", err)
-	}
-
-	// Nom invalide refusé.
-	if _, err := d.recevoir("../evasion", bytes.NewReader([]byte("x"))); err == nil {
-		t.Error("recevoir aurait dû refuser un nom invalide")
-	}
-
-	// Plafond par fichier : 101 octets dépassent capFichier=100, rien ne reste.
-	avant := compterFichiers(t, d.racine)
-	if _, err := d.recevoir("gros.bin", bytes.NewReader(make([]byte, 101))); err == nil {
-		t.Error("recevoir aurait dû refuser un fichier au-delà du plafond")
-	}
-	if apres := compterFichiers(t, d.racine); apres != avant {
-		t.Errorf("fichier résiduel après dépassement : %d -> %d", avant, apres)
-	}
-
-	// Suppression : le fichier disparaît, l'usage baisse.
-	u1, _ := d.usage()
-	d.supprimer(f)
-	if _, err := os.Stat(f.chemin); !os.IsNotExist(err) {
-		t.Error("le fichier devrait être supprimé")
-	}
-	u2, _ := d.usage()
-	if u2 >= u1 {
-		t.Errorf("usage non réduit après suppression : %d -> %d", u1, u2)
-	}
-}
-
-func TestDepotQuota(t *testing.T) {
-	d := &depot{racine: t.TempDir(), capFichier: 100, quota: 10}
-	if _, err := d.recevoir("a", bytes.NewReader(make([]byte, 6))); err != nil {
-		t.Fatalf("premier dépôt : %v", err)
-	}
-	// Reste 4 octets de quota ; 6 octets de plus doivent être refusés.
-	if _, err := d.recevoir("b", bytes.NewReader(make([]byte, 6))); err == nil {
-		t.Error("recevoir aurait dû refuser (quota dépassé)")
-	}
-	// 4 octets passent (quota atteint pile).
-	if _, err := d.recevoir("c", bytes.NewReader(make([]byte, 4))); err != nil {
-		t.Errorf("4 octets devraient passer : %v", err)
-	}
-	// Quota atteint : plus rien.
-	if _, err := d.recevoir("d", bytes.NewReader([]byte("x"))); err == nil {
-		t.Error("recevoir aurait dû refuser (quota atteint)")
-	}
-}
 
 func compterFichiers(t *testing.T, dir string) int {
 	t.Helper()
@@ -128,15 +22,111 @@ func compterFichiers(t *testing.T, dir string) int {
 	return len(e)
 }
 
-func TestNomPoste(t *testing.T) {
-	for _, n := range []string{"a.txt:flux", "a?.txt", "fin.", "con", "NUL.txt", "com1.log", "../a", ""} {
-		if _, err := nomPoste(n); err == nil {
-			t.Errorf("%q accepté", n)
+func TestDepotRecevoir(t *testing.T) {
+	d := &depot{racine: t.TempDir(), capFichier: 100, quota: 1000}
+	data := []byte("coucou")
+	f, err := d.recevoir(-1, bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("recevoir a échoué : %v", err)
+	}
+	if somme := fmt.Sprintf("%x", sha256.Sum256(data)); f.sha != somme || f.taille != 6 {
+		t.Errorf("sha %s taille %d, attendu %s", f.sha, f.taille, somme)
+	}
+	if b, err := os.ReadFile(f.chemin); err != nil || !bytes.Equal(b, data) {
+		t.Errorf("fichier stocké : %q, %v", b, err)
+	}
+	if d.occ != 6 {
+		t.Errorf("place occupée %d, attendu 6", d.occ)
+	}
+	// Aucun échec ne laisse de fichier ni de place occupée.
+	for nom, essai := range map[string]func() error{
+		"trop grand":              func() error { _, err := d.recevoir(-1, bytes.NewReader(make([]byte, 101))); return err },
+		"trop grand, annoncé":     func() error { _, err := d.recevoir(101, bytes.NewReader(nil)); return err },
+		"plus long qu'annoncé":    func() error { _, err := d.recevoir(3, bytes.NewReader(data)); return err },
+		"plus court qu'annoncé":   func() error { _, err := d.recevoir(9, bytes.NewReader(data)); return err },
+		"lecture coupée en route": func() error { _, err := d.recevoir(-1, iotest.TimeoutReader(bytes.NewReader(data))); return err },
+		"l'écrivain ment": func() error {
+			_, err := d.ecrire(3, func(w io.Writer) (int64, error) { n, err := w.Write(data); return int64(n), err })
+			return err
+		},
+	} {
+		if essai() == nil {
+			t.Errorf("%s : accepté", nom)
+		}
+		if n := compterFichiers(t, d.racine); n != 1 || d.occ != 6 {
+			t.Errorf("%s : %d fichiers, %d octets occupés", nom, n, d.occ)
 		}
 	}
-	for _, n := range []string{"rapport, final.txt", "été.pdf", "console.txt", "com10.log", ".profil"} {
-		if _, err := nomPoste(n); err != nil {
-			t.Errorf("%q refusé : %v", n, err)
+	d.supprimer(f)
+	d.supprimer(f) // sans effet la seconde fois
+	if n := compterFichiers(t, d.racine); n != 0 || d.occ != 0 {
+		t.Errorf("après suppression : %d fichiers, %d octets occupés", n, d.occ)
+	}
+}
+
+func TestDepotQuota(t *testing.T) {
+	d := &depot{racine: t.TempDir(), capFichier: 100, quota: 10}
+	if _, err := d.recevoir(6, bytes.NewReader(make([]byte, 6))); err != nil {
+		t.Fatalf("premier dépôt : %v", err)
+	}
+	if _, err := d.recevoir(6, bytes.NewReader(make([]byte, 6))); !errors.Is(err, errQuotaDepot) {
+		t.Errorf("quota dépassé : %v", err)
+	}
+	if _, err := d.recevoir(4, bytes.NewReader(make([]byte, 4))); err != nil {
+		t.Errorf("4 octets devraient passer : %v", err)
+	}
+	if _, err := d.recevoir(1, bytes.NewReader([]byte("x"))); !errors.Is(err, errQuotaDepot) {
+		t.Errorf("quota atteint : %v", err)
+	}
+	plein := &depot{racine: t.TempDir(), capFichier: 100, quota: 1000, minLibre: 1 << 62}
+	if _, err := plein.recevoir(1, bytes.NewReader([]byte("x"))); !errors.Is(err, errDisque) {
+		t.Errorf("disque presque plein : %v", err)
+	}
+}
+
+// TestDepotParallele : la place est réservée avant d'écrire, donc des dépôts simultanés ne dépassent jamais le
+// quota, et tout est rendu à la fin.
+func TestDepotParallele(t *testing.T) {
+	d := &depot{racine: t.TempDir(), capFichier: 1000, quota: 5000}
+	var wg sync.WaitGroup
+	for range 40 {
+		wg.Go(func() {
+			f, err := d.recevoir(1000, bytes.NewReader(make([]byte, 1000)))
+			if err != nil {
+				if !errors.Is(err, errQuotaDepot) {
+					t.Error(err)
+				}
+				return
+			}
+			d.mu.Lock()
+			if d.occ > d.quota {
+				t.Errorf("%d octets occupés", d.occ)
+			}
+			d.mu.Unlock()
+			d.supprimer(f)
+		})
+	}
+	wg.Wait()
+	if n := compterFichiers(t, d.racine); n != 0 || d.occ != 0 {
+		t.Errorf("reste %d fichiers, %d octets occupés", n, d.occ)
+	}
+}
+
+func TestPreparerFichiersPurge(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"ft-reste", "autre"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
 		}
+	}
+	g := &Gateway{FichierDir: dir, FichierCap: 1, FichierQuota: 1}
+	if err := g.PreparerFichiers(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ft-reste")); !os.IsNotExist(err) {
+		t.Error("reste d'un arrêt brutal gardé")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "autre")); err != nil {
+		t.Error("fichier étranger au dépôt effacé")
 	}
 }
