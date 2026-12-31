@@ -35,10 +35,10 @@ async function code(user) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
-// Le portail renvoie vers https://console.<nom>, sur le port 443 : ici, ramené au port d'essai.
+// Le portail renvoie vers https://cN.console.<nom>, sur le port 443 : ici, ramené au port d'essai.
 // Tout est local : le navigateur ne passe pas par le mandataire (proxy) du poste, s'il y en a un.
 const sansProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)));
-const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
+const browser = await chromium.launch({ env: sansProxy, args: [`--host-resolver-rules=MAP console.${HOTE}:443 127.0.0.1:${PORT},MAP *.console.${HOTE}:443 127.0.0.1:${PORT},MAP ${HOTE} 127.0.0.1`] });
 const errors = [];
 async function person(name, pw, first) {
   const c = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.ECHELLE || 1), colorScheme: process.env.THEME || 'light' });
@@ -271,13 +271,54 @@ ok('console web : mauvais TOTP refusé, formulaire conservé', /TOTP refusé/.te
 await web.screenshot({ path: `${SHOTS}/console-web.png` });
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', await code('alice'));
 await web.click('main form button');
-await web.waitForURL(`https://console.${HOTE}/`, { timeout: 10000 }).catch(() => {});
+const adresse = new RegExp(`^https://c\\d+\\.console\\.${HOTE.replaceAll('.', '\\.')}/$`);
+await web.waitForURL(adresse, { timeout: 10000 }).catch(() => {});
+ok('console web : adresse propre à l\'équipement', adresse.test(web.url()), web.url());
+ok('console web bloquée tant qu\'aucune plage n\'est définie', /Aucune plage d'adresses/.test(await web.textContent('body')) && recu.length === 0, await web.textContent('body'));
+
+// ---- Plage des équipements : code exigé, effet immédiat
+await go(chef, '/parametres');
+ok('plage vide signalée à l\'administrateur', /Aucune plage définie/.test(await chef.textContent('main')) && /Une adresse par équipement/.test(await chef.textContent('main')));
+await chef.screenshot({ path: `${SHOTS}/parametres.png`, fullPage: true });
+await chef.fill('[name=reseaux]', '127.0.0.1/32'); await chef.fill('[name=code]', '000000'); await chef.click('#plage .actions button');
+ok('plage refusée sans code valable', /non enregistrée/.test(await flash(chef)) && /Aucune plage définie/.test(await chef.textContent('main')));
+await chef.fill('[name=reseaux]', '0.0.0.0/0'); await chef.fill('[name=code]', '000000'); await chef.click('#plage .actions button');
+ok('plage totale refusée', /trop large/.test(await flash(chef)));
+await chef.fill('[name=reseaux]', '127.0.0.1/32'); await chef.fill('[name=code]', await code('chef')); await chef.click('#plage .actions button');
+ok('plage enregistrée avec un code', /enregistrée : 127\.0\.0\.1\/32/.test(await flash(chef)) && /définie sur cette page/.test(await chef.textContent('main')));
+await web.reload();
 ok('console web ouverte après motif et TOTP', await web.getByText('Équipement prêt').waitFor({ timeout: 5000 }).then(() => true, () => false), web.url());
 ok('console web : aucun cookie du bastion envoyé à l\'équipement', recu.length > 0 && recu.every(l => l.endsWith(' ')), recu.join(' | '));
 await web.evaluate(() => localStorage.setItem('reste', 'x'));
 await web.click('button');
-ok('console web : lien absolu, connexion par cookie et renvoi restent dans la console', await web.getByText('Connecté', { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false) && web.url() === `https://console.${HOTE}/accueil`, `${web.url()} ${recu.join(' | ')}`);
+ok('console web : lien absolu, connexion par cookie et renvoi restent dans la console', await web.getByText('Connecté', { exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false) && new URL(web.url()).pathname === '/accueil' && adresse.test(new URL('/', web.url()).href), `${web.url()} ${recu.join(' | ')}`);
 ok('console web : cookie de session de l\'équipement gardé par le bastion', !(await web.context().cookies()).some(c => c.name === 'SESSION'));
+
+// ---- Deux consoles ouvertes en même temps, sans rien partager
+const recu2 = [];
+const voisin = http.createServer((q, r) => { recu2.push(`${q.method} ${q.url}`); r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><link rel="icon" href="data:,"><h1>Voisin prêt</h1>'); });
+await new Promise(r => voisin.listen(0, '127.0.0.1', r));
+await go(chef, '/targets');
+{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+  await f.locator('[name=kind]').selectOption('web'); await f.locator('[name=scheme]').selectOption('http');
+  await f.locator('[name=name]').fill('VOISIN-02'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(String(voisin.address().port));
+  await f.locator('button').click(); }
+await chef.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click();
+await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
+await go(alice, '/access');
+const [webB] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'VOISIN-02' }).locator('a').click()]);
+await webB.fill('[name=reason]', 'Comparaison'); await webB.fill('[name=code]', await code('alice')); await webB.click('main form button');
+ok('seconde console ouverte à une autre adresse', await webB.getByText('Voisin prêt').waitFor({ timeout: 10000 }).then(() => true, () => false) && new URL(webB.url()).host !== new URL(web.url()).host, webB.url());
+await web.reload();
+ok('la première console reste ouverte et garde ses données', /Connecté/.test(await web.textContent('body')) && await web.evaluate(() => localStorage.getItem('reste')) === 'x'
+  && await webB.evaluate(() => localStorage.length) === 0, await web.textContent('body'));
+const avantB = recu2.length;
+await web.evaluate(async u => { for (const methode of ['GET', 'POST']) await fetch(u + methode, { method: methode, mode: 'no-cors', credentials: 'include' }).catch(() => {}); }, new URL('/piege-', webB.url()).href);
+ok('une console ne peut rien demander à une autre', recu2.length === avantB, recu2.join(' | '));
+await webB.reload();
+ok('la seconde console marche toujours', /Voisin prêt/.test(await webB.textContent('body')), await webB.textContent('body'));
+await webB.close(); voisin.close();
+
 await go(chef, '/sessions');
 const ligne = chef.locator('tr', { hasText: 'CONSOLE-01' });
 ok('console web visible dans les sessions, avec son motif', /Console web/.test(await ligne.textContent()) && /Panne ventilateur/.test(await ligne.textContent()));
@@ -337,8 +378,9 @@ ok('relecture complète', /fin de l'enregistrement/.test(await rp.textContent('#
 await go(carl, '/audit');
 await carl.screenshot({ path: `${SHOTS}/journal.png`, fullPage: true });
 const log = await carl.textContent('main');
-for (const e of ['session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'connexion.administrateur_complet', 'autorisation.modifiee'])
+for (const e of ['session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'connexion.administrateur_complet', 'autorisation.modifiee', 'plage.modifiee'])
   ok(`journal : ${e}`, log.includes(e));
+ok('journal : requête d\'une console vers une autre arrêtée par la passerelle', log.includes('Requête partie d\'une autre page'));
 ok('journal intact', /journal intact/.test(cli('audit-verify')));
 
 for (const pg of ['grants', 'grants/1', 'users', 'targets', 'roles', 'timeframes/2'])

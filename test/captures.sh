@@ -28,7 +28,7 @@ export BASTION_DATA="$W/data" BASTION_SOCKET="$W/gw.sock" BASTION_KEY_FILE="$W/k
 	BASTION_VERIFS="$W/verifs.json" BASTION_MAJ_DISPONIBLE="$W/disponible.json" BASTION_MAJ_SYSTEME="$W/maj-systeme.json"
 certificat() { # NOM FICHIER...
 	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 300 -subj "/CN=$1" \
-		-addext "subjectAltName=DNS:$1,DNS:console.$1" -keyout "$2" -out "$3" 2>/dev/null
+		-addext "subjectAltName=DNS:$1,DNS:console.$1,DNS:*.console.$1" -keyout "$2" -out "$3" 2>/dev/null
 }
 certificat bastion.exemple.lan key.pem crt.pem
 certificat carte.exemple.lan carte-key.pem carte-crt.pem
