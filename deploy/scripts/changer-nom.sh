@@ -39,7 +39,7 @@ attendre_portail() {
 
 # remettre : le certificat, le réglage et les réponses d'avant.
 remettre() {
-	cp -pT "$SAUVE/tls/key.pem" "$TLS/key.pem" && cp -pT "$SAUVE/tls/cert.pem" "$TLS/cert.pem" || return 1
+	cp -pT --remove-destination "$SAUVE/tls/key.pem" "$TLS/key.pem" && cp -pT --remove-destination "$SAUVE/tls/cert.pem" "$TLS/cert.pem" || return 1
 	if [ -e "$SAUVE/portail.conf" ]; then cp -pT "$SAUVE/portail.conf" "$SURCHARGE"; else rm -f -- "$SURCHARGE"; fi
 	[ ! -e "$SAUVE/installation.conf" ] || cp -pT "$SAUVE/installation.conf" "$REPONSES"
 	systemctl daemon-reload
