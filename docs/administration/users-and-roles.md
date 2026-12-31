@@ -59,8 +59,7 @@ aux comptes qui n'ont pas le TOTP ; pour un administrateur, préférer le TOTP. 
 l'ancienne.
 
 L'envoi par e-mail exige un [serveur SMTP](../../CONFIGURATION.md#envoi-des-e-mails-smtp). Un compte
-en e-mail seul ne peut pas ouvrir une session VNC/SSH exigeant un code à la connexion ni valider un transfert
-de fichiers ([limites connues](../architecture/security.md#6-limites-connues)).
+en e-mail seul ne peut pas ouvrir une session VNC/SSH exigeant un code à la connexion ([limites connues](../architecture/security.md#6-limites-connues)).
 
 | Compte à modifier | Qui peut changer ses facteurs |
 | --- | --- |
@@ -82,7 +81,8 @@ Une autorisation relie un **groupe d'utilisateurs** à un **groupe de cibles**, 
 | Réglage | Effet |
 | --- | --- |
 | Clavier et souris | Décoché : **lecture seule**, imposée par la passerelle. Rien n'est transmis en VNC ni en SSH ; une console web n'accepte que les consultations |
-| Autres fonctions VNC | Ctrl+Alt+Suppr, presse-papiers, choix de l'écran, chat, fichiers, blocage du poste |
+| Autres fonctions VNC | Ctrl+Alt+Suppr, presse-papiers, choix de l'écran, chat, blocage du poste |
+| Envoyer, récupérer des fichiers | Deux droits séparés, en SSH et sur les postes UltraVNC, pendant une session. Seulement dans le dossier autorisé, réglé sur la fiche de la cible |
 | Motif obligatoire | L'utilisateur explique pourquoi il se connecte ; le motif est inscrit au journal |
 | Redemander le TOTP | Un nouveau code est exigé avant chaque session : TOTP en VNC et SSH ; TOTP, ou e-mail s'il est permis pour le sensible, en web |
 | Enregistrer la session | Enregistrement chiffré, relisible par les rôles autorisés. VNC et SSH ; une console web a toujours son relevé |
@@ -92,6 +92,20 @@ Une autorisation relie un **groupe d'utilisateurs** à un **groupe de cibles**, 
 
 Les droits de plusieurs autorisations ne s'additionnent pas : l'utilisateur choisit celle au titre de laquelle
 il ouvre la session. Suspendre ou modifier une autorisation coupe les sessions concernées.
+
+### Conditions par groupe de cibles
+
+Dans **Cibles et groupes**, un groupe peut exiger le **motif** ou un **nouveau code** pour toutes ses cibles, par exemple un
+groupe « Serveurs critiques ». Ces conditions s'ajoutent à celles des autorisations, et la plus stricte l'emporte :
+
+| L'autorisation exige | Un groupe de la cible exige | Résultat |
+| --- | --- | --- |
+| Non | Non | Non exigé |
+| Oui | Non | Exigé |
+| Non | Oui, même si ce n'est pas le groupe de l'autorisation | Exigé |
+
+Les régler demande le droit de modifier les **autorisations**, en plus de celui sur les cibles. Il est aussi exigé pour sortir
+une cible d'un groupe qui porte des conditions, ou pour supprimer ce groupe.
 
 > [!NOTE]
 > Une **console web** n'est pas filmée : son relevé dit quelles pages et quelles actions ont été demandées, pas ce qui
@@ -113,4 +127,4 @@ personne qui a utilisé `sudo`.
 ## Revue des droits
 
 Tous les trimestres par exemple : comptes inutilisés, administrateurs complets, autorisations sans motif ni
-enregistrement, autorisations avec déblocage exceptionnel. Garder une trace datée de la revue.
+enregistrement, autorisations avec déblocage exceptionnel ou transfert de fichiers. Garder une trace datée de la revue.

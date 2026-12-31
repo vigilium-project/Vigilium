@@ -1176,38 +1176,6 @@ func TestHeadersAndHost(t *testing.T) {
 	}
 }
 
-// TestTicketTransfert vérifie qu'un ticket de session se monte, qu'un ticket de transfert exige un
-// droit d'envoi ou de réception sur l'autorisation, et que les tickets sont bien montés en base.
-func TestTicketTransfert(t *testing.T) {
-	s := setup(t)
-	full := s.user(1, 6, auth.StageFull)
-	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
-	s.exec(`INSERT INTO ugroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
-	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'none',0)`)
-	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(1,'g',1,1,1,?)`, access.FileSend)
-
-	// Un ticket de session VNC se monte.
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x"); w.Code != 200 {
-		t.Fatalf("session VNC : code %d (%s)", w.Code, w.Body.String())
-	}
-	// Un ticket de transfert est accepté quand l'autorisation porte le droit d'envoi, et monté en base.
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x&transfert=1"); w.Code != 200 {
-		t.Fatalf("ticket de transfert : code %d (%s)", w.Code, w.Body.String())
-	}
-	var n int
-	s.d.QueryRow(`SELECT count(*) FROM tickets`).Scan(&n)
-	if n != 2 {
-		t.Errorf("tickets montés = %d, attendu 2", n)
-	}
-	// Sans droit de transfert sur l'autorisation, refus même avec transfert=1.
-	s.exec(`UPDATE grants SET features=0 WHERE id=1`)
-	if w := s.do(full, "POST", "/ticket", "grant=1&machine=1&reason=x&transfert=1"); w.Code != 403 {
-		t.Errorf("transfert sans droit : code %d, attendu 403", w.Code)
-	}
-}
-
 // Un poste UltraVNC authentifié par simple mot de passe (auth 'vnc') mais marqué « poste UltraVNC »
 // (ultravnc=1) doit exposer les fonctions avancées, comme un poste MS-Logon. Sans le marqueur, elles
 // restent masquées (cas d'un VNC simple ou d'un poste Linux).
@@ -1262,17 +1230,17 @@ func TestVncTransfertMasquage(t *testing.T) {
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id,features) VALUES(4,'g4',1,1,1,1)`)
 
 	full := s.do(u, "GET", "/vnc?grant=1&machine=1", "").Body.String()
-	for _, want := range []string{`id="filesbtn"`, `id="upsend"`, `id="dlget"`} {
+	for _, want := range []string{`id="filesbtn"`, `id="ftenvoyer"`, `id="ftrecevoir"`} {
 		if !strings.Contains(full, want) {
 			t.Errorf("UltraVNC, envoi+réception : %s attendu", want)
 		}
 	}
 
 	sendOnly := s.do(u, "GET", "/vnc?grant=2&machine=1", "").Body.String()
-	if !strings.Contains(sendOnly, `id="upsend"`) {
+	if !strings.Contains(sendOnly, `id="ftenvoyer"`) {
 		t.Error("envoi masqué alors que FileSend est accordé")
 	}
-	if strings.Contains(sendOnly, `id="dlget"`) {
+	if strings.Contains(sendOnly, `id="ftrecevoir"`) {
 		t.Error("récupération affichée sans le droit FileRecv")
 	}
 	if !strings.Contains(sendOnly, `id="filesbtn"`) {
@@ -1280,7 +1248,7 @@ func TestVncTransfertMasquage(t *testing.T) {
 	}
 
 	simple := s.do(u, "GET", "/vnc?grant=3&machine=2", "").Body.String()
-	if strings.Contains(simple, `id="filesbtn"`) || strings.Contains(simple, `id="upsend"`) || strings.Contains(simple, `id="dlget"`) {
+	if strings.Contains(simple, `id="filesbtn"`) || strings.Contains(simple, `id="ftenvoyer"`) || strings.Contains(simple, `id="ftrecevoir"`) {
 		t.Error("commandes de transfert affichées sur un poste VNC simple")
 	}
 
@@ -1648,7 +1616,7 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 	}
 	envoi := func(taille int) *httptest.ResponseRecorder {
 		recu = -1
-		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?ticket=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
+		r := httptest.NewRequest("POST", "https://bastion.test/fichier/envoi?s=t&nom=a.bin", bytes.NewReader(make([]byte, taille)))
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
 		w := httptest.NewRecorder()
 		p.Handler().ServeHTTP(w, r)

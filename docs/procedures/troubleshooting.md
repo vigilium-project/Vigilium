@@ -32,7 +32,7 @@ La raison précise d'un refus est dans la page **Journal** : l'utilisateur ne vo
 | Échec TLS d'un vieux navigateur | TLS 1.3 exigé | Mettre le navigateur à jour |
 | « Trop d'essais » | Blocage temporaire | Attendre, ou `bastion user-unlock LOGIN` |
 | Code TOTP toujours refusé | Heure décalée, ou code déjà utilisé | [Heure du serveur](../administration/maintenance.md#heure-du-serveur), heure du téléphone, attendre le code suivant |
-| Code e-mail jamais reçu | Serveur SMTP non réglé, port fermé, certificat inconnu, adresse fausse, ou indésirables | [Réglages SMTP](../../CONFIGURATION.md#envoi-des-e-mails-smtp), adresse sur la fiche du compte, puis `journalctl -t bastion -p err` |
+| Code e-mail jamais reçu | Serveur SMTP non réglé, port fermé, certificat inconnu, adresse fausse, ou indésirables | *Tester l'envoi* dans **Réglages SMTP**, qui affiche la cause ([réglages](../../CONFIGURATION.md#envoi-des-e-mails-smtp)), adresse sur la fiche du compte, puis `journalctl -t bastion -p err` |
 | Code e-mail refusé | Plus de 10 minutes, déjà utilisé, ou 3 essais ratés | Demander un nouveau code, une minute après le précédent |
 | « ce compte n'est pas autorisé à valider les actions sensibles » | Compte en e-mail seul, e-mail non permis pour le sensible | [Deuxième facteur](../administration/users-and-roles.md#deuxième-facteur-dun-compte) du compte |
 | Pas de bouton pour la clé FIDO2 | Bastion joint par adresse IP, ou aucune clé inscrite | Utiliser un nom DNS ; inscrire la clé dans **Mes clés** |
@@ -77,8 +77,19 @@ web, le message est « Accès en lecture seule » et le journal porte `session.w
 | Symptôme | Correction |
 | --- | --- |
 | Carreaux manquants ou anciens | *Rafraîchir*, dans la barre, redemande une image complète |
-| Transfert de fichiers refusé | Le message dit ce qui manque : le droit dans l'autorisation, la case *Poste UltraVNC* de la cible, ou `BASTION_FT_CAP` à 0 |
-| Transfert : « le poste n'a pas répondu » ou « le poste interdit » | Transfert de fichiers désactivé dans UltraVNC sur le poste | L'activer dans les réglages du serveur UltraVNC |
+
+## Un transfert de fichiers échoue
+
+| Symptôme | Cause | Correction |
+| --- | --- | --- |
+| Pas de bouton *Fichiers* | Aucun droit de transfert dans l'autorisation, ou case *Poste UltraVNC* décochée | Autorisation, ou fiche de la cible |
+| « désactivé sur le serveur » | `BASTION_FT_CAP` à 0 | [Réglage](../../CONFIGURATION.md) de la passerelle |
+| VNC : le poste n'a pas répondu, ou interdit le transfert | Transfert désactivé dans UltraVNC, ou accord refusé par l'utilisateur du poste | Réglages du serveur UltraVNC |
+| SSH : la cible n'offre pas SFTP | Équipement sans transfert de fichiers, ou SFTP désactivé | L'activer sur la cible, si elle le permet |
+| Dossier autorisé absent, ou accès refusé par la cible | Dossier inexistant, ou fermé au compte utilisé par le bastion | Fiche de la cible, *Dossier autorisé*, et droits du compte sur la cible |
+| Élément grisé dans la liste | Lien, raccourci ou fichier spécial : le bastion ne les suit pas | Aller dans le dossier réel, s'il est dans le dossier autorisé |
+| Fichier trop grand | Taille au-delà de `BASTION_FT_CAP` | Le relever, ou découper le fichier |
+| « Échecs : … » à la fin d'un dossier | Le reste est passé ; la cause est dans le message et au journal | Corriger, puis renvoyer ce seul fichier |
 
 ## Le journal est annoncé modifié
 

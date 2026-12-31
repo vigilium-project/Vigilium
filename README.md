@@ -46,8 +46,11 @@ décide qui accède à quoi et quand, voit les sessions en cours et peut les cou
 | **Bastion qui se contrôle** | Heure, services, dépendances, sauvegarde, pare-feu et certificat vérifiés toutes les 15 minutes, avec quoi faire pour chaque défaut |
 | **Mises à jour sûres** | Versions signées, contrôlées par le serveur, avec sauvegarde et retour arrière automatique |
 
-Sur les postes UltraVNC s'ajoutent, droit par droit : choix de l'écran, chat, blocage du clavier local et
-transfert de fichiers. Le transfert de fichiers se donne autorisation par autorisation.
+**Transfert de fichiers** pendant une session, en SSH (SFTP) et sur les postes UltraVNC : fichiers et dossiers, dans le seul
+dossier autorisé de la cible, avec une taille maximale et une trace au journal. L'envoi et la récupération sont deux droits
+séparés, donnés autorisation par autorisation.
+
+Sur les postes UltraVNC s'ajoutent, droit par droit : choix de l'écran, chat et blocage du clavier local.
 
 ## En images
 

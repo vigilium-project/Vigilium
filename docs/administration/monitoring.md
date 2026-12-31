@@ -7,13 +7,27 @@ Ce que le bastion contrôle lui-même, ce qu'il ne voit pas, et par où commence
 | À surveiller | Où | Alerte à prévoir |
 | --- | --- | --- |
 | Services, heure, sauvegarde, certificat, dépendances | Page **Mise à jour** ou `verifier-bastion.sh` | Code de sortie 1 du script |
-| Version, correctifs Ubuntu, espace disque | Page **Supervision** | Moins de 2 Gio libres |
+| Portail, passerelle, base, services, heure, espace disque, version | Page **Supervision** | Moins de 2 Gio libres |
 | Base et journal d'audit | Vérifications automatiques, `audit-verify` | Chaîne rompue |
 | Accès et actions sensibles | [Événements à surveiller](logs.md#journal-daudit) | Sur le collecteur distant |
 | Serveur éteint ou injoignable, processeur, mémoire | **Outil extérieur** : Vigilium ne les mesure pas | Port 443 muet, serveur saturé |
 
 Vigilium n'envoie pas d'alerte de lui-même : ses pages et son journal les montrent. Les alertes se règlent sur le collecteur
 de journaux ou sur l'outil de supervision.
+
+## Page Supervision
+
+Ouverte à qui peut voir les sessions ou les enregistrements. Elle distingue ce qu'elle mesure à l'instant de ce qu'elle
+relit :
+
+| Ligne | Source |
+| --- | --- |
+| Portail, passerelle, base de données | Mesurés à l'affichage ; la base par une écriture d'essai, annulée aussitôt |
+| Services, heure du serveur | Dernier [contrôle automatique](#vérifications-automatiques), avec sa date. Passé 45 minutes, leur état est dit inconnu |
+| Journal | Chaîne revérifiée périodiquement |
+
+Le détail d'un défaut (nom d'un service, source de temps) n'est montré qu'à l'administrateur complet. Les autres voient l'état
+seul. Aucun chemin ni secret n'y figure.
 
 ## Vérifications automatiques
 

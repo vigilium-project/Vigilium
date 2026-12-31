@@ -19,6 +19,7 @@ function finish(text) {
   // Vert (fin normale) : fermeture volontaire, par le poste, ou fin d'un enregistrement rejoué.
   msg.classList.toggle('bad', !/utilisateur|poste|terminée|fin de l/.test(text));
   status.textContent = 'Session terminée';
+  explorateur?.oublie();
   if (term) { term.dispose(); term = null; }
   ws = null;
   if (byUser) {
@@ -113,6 +114,16 @@ $('form').addEventListener('submit', async e => {
     button.disabled = false;
   }
 });
+
+// Transfert de fichiers : l'explorateur n'est dans la page que si l'autorisation donne un droit.
+const explorateur = $('files') ? await import('./fichiers.js') : null;
+function panneau(ouvrir) {
+  $('files').hidden = !ouvrir;
+  $('filesbtn').setAttribute('aria-expanded', String(ouvrir));
+  if (ouvrir) { explorateur.affiche(); $('files').querySelector('button').focus(); } else term?.focus();
+}
+$('filesbtn')?.addEventListener('click', () => panneau($('files').hidden));
+document.querySelector('[data-ferme=files]')?.addEventListener('click', () => panneau(false));
 
 $('full').addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 $('end')?.addEventListener('click', () => { byUser = true; if (ws) ws.close(); else finish("Session terminée par l'utilisateur."); });

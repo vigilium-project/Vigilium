@@ -249,11 +249,12 @@ func (p *Portal) Handler() http.Handler {
 	m.Handle("GET /ws/vnc", proxy)
 	m.Handle("GET /ws/ssh", proxy)
 	m.Handle("GET /ws/replay", proxy)
-	// Transfert de fichiers (modèle courtier) : le navigateur fournit un ticket de transfert
-	// (POST /ticket avec transfert=1) puis parle à la passerelle via ce relais. Les octets ne
-	// transitent jamais en clair hors du bastion ; la passerelle revérifie tout (ticket, droit).
-	m.Handle("POST /fichier/envoi", proxy)
-	m.Handle("GET /fichier/reception", proxy)
+	// Transfert de fichiers : le portail relaie seulement. La passerelle exige une session VNC ou SSH en
+	// cours pour cette personne, puis revérifie à chaque opération la session, le droit et le chemin.
+	for _, r := range []string{"POST /fichier/ouvrir", "POST /fichier/liste", "POST /fichier/dossier",
+		"POST /fichier/envoi", "GET /fichier/reception", "POST /fichier/fermer"} {
+		m.Handle(r, proxy)
+	}
 
 	// Hôte des consoles : jamais le ServeMux du portail, donc aucune de ses routes. Tout y appartient à
 	// l'équipement, pour que ses liens absolus (/login, /css/...) fonctionnent, sauf un chemin : celui
@@ -316,23 +317,32 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 			r.Body = http.MaxBytesReader(w, r.Body, fond.MaxFichier+64<<10)
 		} else if r.URL.Path == "/fichier/envoi" && r.Method == http.MethodPost {
 			// Route de transfert seule : le fichier est relayé au fil de l'eau, jamais chargé en mémoire ni
-			// écrit ici. La passerelle, seule à connaître BASTION_FT_CAP, contrôle la session, le ticket et
-			// le droit, puis coupe la lecture au plafond. Le délai de lecture du serveur, trop court pour
+			// écrit ici. La passerelle, seule à connaître BASTION_FT_CAP, contrôle la session et le
+			// droit, puis coupe la lecture au plafond. Le délai de lecture du serveur, trop court pour
 			// un envoi long, est relevé.
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(fichierDelai))
+			allonger(w)
 		} else {
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-			if r.URL.Path == "/fichier/reception" && r.Method == http.MethodGet {
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fichierDelai))
+			if strings.HasPrefix(r.URL.Path, "/fichier/") {
+				allonger(w)
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// fichierDelai borne la durée d'un transfert de fichier côté portail (lecture d'un envoi, écriture
-// d'un téléchargement). Il rejoint le délai de la passerelle (cinq minutes).
-const fichierDelai = 5 * time.Minute
+// fichierDelai borne une opération de transfert côté portail. Il dépasse un peu la plus longue de la
+// passerelle (la récupération d'un dossier, douze minutes), pour que ce soit elle qui coupe et l'écrive au
+// journal.
+const fichierDelai = 15 * time.Minute
+
+// allonger relève les deux délais du serveur pour une opération de transfert : la lecture d'un envoi, et
+// l'écriture d'une réponse qui n'arrive qu'après l'accord du poste ou la copie depuis la cible.
+func allonger(w http.ResponseWriter) {
+	c, fin := http.NewResponseController(w), time.Now().Add(fichierDelai)
+	_ = c.SetReadDeadline(fin)
+	_ = c.SetWriteDeadline(fin)
+}
 
 func clientIP(r *http.Request) string {
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -529,12 +539,19 @@ func (p *Portal) smtpPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	return c.render("smtp", "smtp", "Réglages SMTP", "Serveur d'envoi des codes et avis par e-mail.", map[string]any{"S": m, "Frais": fr})
+	u, err := c.one(`SELECT email FROM users WHERE id=?`, c.s.UserID)
+	if err != nil {
+		return err
+	}
+	return c.render("smtp", "smtp", "Réglages SMTP", "Serveur d'envoi des codes et avis par e-mail.", map[string]any{"S": m, "Frais": fr, "Moi": u["email"]})
 }
 
 // smtpPost relaie les réglages SMTP à la passerelle, qui seule les écrit (mot de passe scellé par le
 // coffre) et exige un facteur frais (action sensible). Le portail ne manipule jamais le mot de passe scellé.
 func (p *Portal) smtpPost(c *req) error {
+	if c.f("do") == "tester" {
+		return c.smtpTester()
+	}
 	port := c.num("port")
 	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
 		return bad("Port invalide.")
@@ -559,6 +576,22 @@ func (p *Portal) smtpPost(c *req) error {
 		c.say(fmt.Sprintf("Réglages refusés : %v.", out["error"]), true)
 	} else {
 		c.say("Réglages SMTP enregistrés.", false)
+	}
+	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
+	return nil
+}
+
+// smtpTester demande un message d'essai à la passerelle, qui choisit le destinataire (l'adresse du compte
+// connecté) et rend la cause exacte d'un échec.
+func (c *req) smtpTester() error {
+	code, out, err := c.callDelai("/smtp/tester", map[string]any{}, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
+	} else {
+		c.say("Message d'essai accepté par le serveur SMTP. Vérifiez votre boîte de réception, et les indésirables.", false)
 	}
 	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
 	return nil
@@ -893,8 +926,8 @@ var featureNames = []feature{
 	{access.Clipboard, "Presse-papiers", "Dans les deux sens", true},
 	{access.Screen, "Choisir l'écran", "Postes UltraVNC à plusieurs écrans", true},
 	{access.Chat, "Chat", "Discuter avec l'utilisateur du poste (UltraVNC) ; tracé au journal", true},
-	{access.FileSend, "Envoyer des fichiers vers le poste", "UltraVNC ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
-	{access.FileRecv, "Récupérer des fichiers du poste", "UltraVNC ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
+	{access.FileSend, "Envoyer des fichiers vers la cible", "Poste UltraVNC, ou serveur SSH par SFTP, dans le seul dossier autorisé de la cible ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
+	{access.FileRecv, "Récupérer des fichiers de la cible", "Poste UltraVNC, ou serveur SSH par SFTP, dans le seul dossier autorisé de la cible ; taille maximale fixée par BASTION_FT_CAP, 0 coupe le transfert", true},
 	{access.BlockInput, "Bloquer le clavier de l'utilisateur", "Gèle le clavier et la souris locaux du poste (UltraVNC)", true},
 }
 
@@ -924,7 +957,7 @@ func features(f access.Features) (l []string) {
 var funcs = template.FuncMap{
 	"opts": func(l []row, sel any) options { return options{l, sel} },
 	"newmachine": func() row {
-		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0)}
+		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "dossier": ""}
 	},
 	"when": func(ts any) string {
 		n, _ := ts.(int64)

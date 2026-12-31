@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const [W, SHOTS = `${process.argv[2]}/captures`] = process.argv.slice(2);
@@ -247,6 +247,110 @@ await s.click('#end');
 const estFerme = await ferme;
 ok('fin de session volontaire', estFerme || (!s.isClosed() && /\/access/.test(s.url())));
 
+// ---- Transfert de fichiers pendant une session SSH, dans le seul dossier autorisé
+const D = `${W}/distant`;
+mkdirSync(`${D}/partage/rapports`, { recursive: true });
+writeFileSync(`${D}/partage/rapports/juin.txt`, 'rapport de juin');
+writeFileSync(`${D}/partage/notes.txt`, 'notes de la cible');
+writeFileSync(`${D}/hors-dossier.txt`, 'ne doit jamais sortir');
+symlinkSync(`${D}/hors-dossier.txt`, `${D}/partage/lien.txt`);
+await go(chef, '/targets');
+{ const f = chef.locator('form', { hasText: 'Nouveau groupe' }); await f.locator('[name=name]').fill('Serveurs'); await f.locator('button').click(); await flash(chef); }
+{ const f = chef.locator('form', { hasText: 'Nouvelle cible' });
+  await f.locator('[name=kind]').selectOption('ssh');
+  await f.locator('[name=name]').fill('SRV-TEST-01'); await f.locator('[name=host]').fill('127.0.0.1'); await f.locator('[name=port]').fill(process.env.PORT_SSH || '2222');
+  await f.locator('[name=acc_user]').fill('essai'); await f.locator('[name=acc_secret]').fill(readFileSync(`${W}/vncpass`, 'utf8').trim());
+  await f.locator('button').click(); await flash(chef); }
+await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('a').click();
+await chef.getByLabel('Serveurs').check(); await chef.fill('[name=dossier]', `${D}/partage`);
+await chef.locator('main button:visible').first().click(); await flash(chef);
+ok('dossier autorisé enregistré', await chef.inputValue('[name=dossier]') === `${D}/partage`);
+await chef.screenshot({ path: `${SHOTS}/cible-ssh.png`, fullPage: true });
+await grant('Fichiers', ['Clavier et souris', 'Envoyer des fichiers', 'Récupérer des fichiers'], {}, 'Serveurs');
+// Condition posée sur le GROUPE : l'autorisation ne demande pas de motif, la connexion l'exige quand même.
+await go(chef, '/targets');
+{ const f = chef.locator('form.condition', { hasText: 'Serveurs' }); await f.getByLabel('Motif obligatoire').check(); await f.locator('button').click(); }
+ok('condition de groupe enregistrée', /Conditions enregistrées/.test(await flash(chef)));
+await chef.screenshot({ path: `${SHOTS}/cibles-conditions.png`, fullPage: true });
+
+const message = async (p, re) => p.waitForFunction(r => new RegExp(r).test(document.querySelector('#ftmsg').textContent), re.source, { timeout: 15000 }).then(() => true, () => false);
+const listeCible = p => p.locator('#ftcible li').allTextContents();
+async function explorateur(natif) {
+  await go(alice, '/access');
+  const lien = await alice.locator('tr', { hasText: 'Fichiers' }).locator('a').getAttribute('href');
+  const p = await alice.context().newPage();
+  p.on('pageerror', e => errors.push(`fichiers: ${e}`));
+  // Le choix d'un dossier passe par une fenêtre du système, qu'un essai ne peut pas piloter : le dossier
+  // privé du navigateur la remplace, avec la même interface de programmation.
+  await p.addInitScript(n => { if (n) window.showDirectoryPicker = () => navigator.storage.getDirectory(); else delete window.showDirectoryPicker; }, natif);
+  await p.goto(BASE + lien);
+  ok('SSH : le motif du groupe est demandé', await p.locator('#reason').count() === 1);
+  await p.fill('#reason', 'Essai de transfert'); await p.click('#form button');
+  await p.waitForSelector('#tools:not([hidden])', { timeout: 15000 });
+  await p.click('#filesbtn');
+  await p.waitForSelector('#ftcible li', { timeout: 15000 }).catch(() => {});
+  return p;
+}
+const x = await explorateur(true);
+ok('explorateur : contenu du dossier autorisé', (await listeCible(x)).join('|').includes('rapports') && (await listeCible(x)).join('|').includes('notes.txt'), await x.textContent('#ftmsg'));
+ok('explorateur : lien symbolique non sélectionnable', await x.locator('#ftcible li', { hasText: 'lien.txt' }).locator('input').isDisabled());
+await x.evaluate(async () => {
+  const r = await navigator.storage.getDirectory();
+  const ecrire = async (d, n, t) => { const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); };
+  const envoi = await r.getDirectoryHandle('envoi', { create: true });
+  await ecrire(envoi, 'a.txt', 'premier'); await ecrire(await envoi.getDirectoryHandle('sous', { create: true }), 'b.bin', new Uint8Array(3 << 20).fill(7));
+  await envoi.getDirectoryHandle('vide', { create: true });
+  await ecrire(r, 'notes.txt', 'notes du poste');
+});
+await x.click('#ftchoisir'); await x.waitForSelector('#ftlocal li');
+await x.locator('#ftcible button', { hasText: 'rapports' }).click();
+await x.waitForFunction(() => document.querySelector('#ftchemin').textContent === 'rapports');
+await x.locator('#ftlocal li', { hasText: 'envoi' }).locator('input').check();
+await x.click('#ftenvoyer');
+ok('envoi d\'un dossier vers le dossier choisi', await message(x, /2 fichier\(s\) envoyé/), await x.textContent('#ftmsg'));
+const lu = f => existsSync(f) ? readFileSync(f) : Buffer.alloc(0);
+ok('arborescence et contenu exacts sur la cible', lu(`${D}/partage/rapports/envoi/a.txt`).toString() === 'premier' && lu(`${D}/partage/rapports/envoi/sous/b.bin`).equals(Buffer.alloc(3 << 20, 7)) && existsSync(`${D}/partage/rapports/envoi/vide`));
+await x.screenshot({ path: `${SHOTS}/transfert.png` });
+await x.click('#ftparent'); await x.waitForFunction(() => document.querySelector('#ftchemin').textContent === 'dossier autorisé');
+// Fichier déjà présent : rien n'est écrasé sans réponse.
+await x.locator('#ftlocal li', { hasText: 'notes.txt' }).locator('input').check(); await x.click('#ftenvoyer');
+await x.waitForSelector('#ftconflit:not([hidden])');
+await x.screenshot({ path: `${SHOTS}/transfert-conflit.png` });
+await x.click('#ftignorer');
+ok('conflit : garder l\'existant', await message(x, /1 ignoré/) && lu(`${D}/partage/notes.txt`).toString() === 'notes de la cible', await x.textContent('#ftmsg'));
+await x.locator('#ftlocal li', { hasText: 'notes.txt' }).locator('input').check(); await x.click('#ftenvoyer');
+await x.waitForSelector('#ftconflit:not([hidden])'); await x.click('#ftremplacer');
+ok('conflit : remplacer', await message(x, /1 fichier\(s\) envoyé/) && lu(`${D}/partage/notes.txt`).toString() === 'notes du poste', await x.textContent('#ftmsg'));
+await x.fill('#ftnom', 'nouveau'); await x.click('#ftnouveau');
+ok('dossier créé sur la cible', await message(x, /créé/) && existsSync(`${D}/partage/nouveau`));
+await x.fill('#ftnom', '../dehors'); await x.click('#ftnouveau');
+await x.waitForSelector('#ftmsg.bad');
+ok('nom avec un chemin refusé', !existsSync(`${D}/dehors`), await x.textContent('#ftmsg'));
+await x.locator('#ftcible li', { hasText: 'rapports' }).locator('input').check(); await x.click('#ftrecevoir');
+ok('récupération d\'un dossier', await message(x, /3 fichier\(s\) reçu/), await x.textContent('#ftmsg'));
+ok('contenu exact sur le poste', await x.evaluate(async () => {
+  const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('rapports');
+  const e = await r.getDirectoryHandle('envoi');
+  return (await (await (await r.getFileHandle('juin.txt')).getFile()).text()) === 'rapport de juin' && (await (await (await e.getDirectoryHandle('sous')).getFileHandle('b.bin')).getFile()).size === 3 << 20;
+}));
+ok('rien ne reste sur le bastion', readdirSync(`${W}/data`, { recursive: true }).filter(n => /depot|transfert/.test(n) && /\/.+/.test(n)).length === 0, readdirSync(`${W}/data`, { recursive: true }).join(' '));
+ok('rien ne reste de provisoire sur la cible', !readdirSync(D, { recursive: true }).some(n => /partiel/.test(n)));
+await x.click('[data-ferme=files]'); await x.click('#end'); await sleep(500); if (!x.isClosed()) await x.close();
+
+// Navigateur sans accès aux dossiers du poste : choix de fichiers et téléchargements ordinaires.
+const y = await explorateur(false);
+await y.setInputFiles('#ftfichiers', { name: 'simple.txt', mimeType: 'text/plain', buffer: Buffer.from('envoi simple') });
+await y.click('#ftenvoyer');
+ok('sans accès aux dossiers : envoi', await message(y, /1 fichier\(s\) envoyé/) && lu(`${D}/partage/simple.txt`).toString() === 'envoi simple', await y.textContent('#ftmsg'));
+await y.locator('#ftcible li', { hasText: 'rapports' }).locator('input').check();
+const [zip] = await Promise.all([y.waitForEvent('download', { timeout: 15000 }).catch(() => null), y.click('#ftrecevoir')]);
+ok('sans accès aux dossiers : dossier reçu en ZIP', zip?.suggestedFilename() === 'rapports.zip' && readFileSync(await zip.path()).subarray(0, 2).toString() === 'PK', await y.textContent('#ftmsg'));
+await y.screenshot({ path: `${SHOTS}/transfert-simple.png` });
+// Session coupée par un administrateur : l'explorateur se ferme avec elle.
+await go(chef, '/sessions'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('button', { hasText: 'Couper' }).click(); await flash(chef);
+ok('session coupée : explorateur fermé', await y.waitForSelector('#files', { state: 'hidden', timeout: 10000 }).then(() => true, () => false));
+await y.close();
+
 // ---- Console web : mêmes conditions que VNC et SSH
 const recu = [];
 const equipement = http.createServer((q, r) => {
@@ -412,8 +516,10 @@ ok('relecture complète', /fin de l'enregistrement/.test(await rp.textContent('#
 await go(carl, '/audit');
 await carl.screenshot({ path: `${SHOTS}/journal.png`, fullPage: true });
 const log = await carl.textContent('main');
-for (const e of ['session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'connexion.administrateur_complet', 'autorisation.modifiee', 'plage.modifiee'])
+for (const e of ['session.fichiers_ouverts', 'session.fichier', 'groupe_cibles.conditions', 'session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'autorisation.modifiee', 'plage.modifiee'])
   ok(`journal : ${e}`, log.includes(e));
+await go(carl, '/audit?q=connexion.administrateur_complet'); // trop ancien pour la première page
+ok('journal : recherche d\'un événement ancien', await carl.locator('main tr', { hasText: 'connexion.administrateur_complet' }).count() > 0);
 ok('journal : requête d\'une console vers une autre arrêtée par la passerelle', log.includes('Requête partie d\'une autre page'));
 ok('journal intact', /journal intact/.test(cli('audit-verify')));
 

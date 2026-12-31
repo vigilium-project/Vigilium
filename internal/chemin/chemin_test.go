@@ -65,7 +65,7 @@ func TestRelatif(t *testing.T) {
 func TestDossier(t *testing.T) {
 	bons := []struct{ genre, s, veut string }{
 		{VNC, "", ""}, {VNC, `c:\Echange\`, `C:\Echange`}, {VNC, `D:\`, `D:\`}, {VNC, `C:\Users\Public\Documents`, `C:\Users\Public\Documents`},
-		{SSH, "", ""}, {SSH, "/srv/echange/", "/srv/echange"}, {SSH, "/", "/"}, {SSH, "/srv/../home/a", "/home/a"},
+		{SSH, "", ""}, {SSH, "/srv/echange/", "/srv/echange"}, {SSH, "/", "/"},
 	}
 	for _, b := range bons {
 		if got, err := Dossier(b.genre, b.s); err != nil || got != b.veut {
@@ -74,7 +74,7 @@ func TestDossier(t *testing.T) {
 	}
 	for _, m := range []struct{ genre, s string }{
 		{VNC, `Echange`}, {VNC, `C:`}, {VNC, `C:Echange`}, {VNC, `\\serveur\partage`}, {VNC, `C:\a\..\b`}, {VNC, `C:\a\\b`},
-		{VNC, `C:\a/b`}, {VNC, `/srv`}, {SSH, `srv`}, {SSH, `~/a`}, {SSH, `C:\a`}, {SSH, "/a\nb"},
+		{VNC, `C:\a/b`}, {VNC, `/srv`}, {SSH, `srv`}, {SSH, "/srv/../home/a"}, {SSH, `~/a`}, {SSH, `C:\a`}, {SSH, "/a\nb"},
 	} {
 		if got, err := Dossier(m.genre, m.s); err == nil {
 			t.Errorf("%s %q accepté : %q", m.genre, m.s, got)

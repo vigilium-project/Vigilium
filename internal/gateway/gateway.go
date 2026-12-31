@@ -119,6 +119,7 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /email-code/send-sensible", g.emailSensibleSend)
 	m.HandleFunc("POST /email-notice", g.emailNotice)
 	m.HandleFunc("POST /smtp/save", g.smtpSave)
+	m.HandleFunc("POST /smtp/tester", g.smtpTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
 	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)

@@ -1,5 +1,6 @@
-// Faux serveur SSH des captures d'écran : il affiche une invite et des réponses écrites d'avance.
-// Il n'exécute aucune commande et n'entre pas dans le binaire livré. usage : ssh ADRESSE MOT_DE_PASSE
+// Faux serveur SSH des captures d'écran et du parcours d'essai : il affiche une invite et des réponses
+// écrites d'avance, et sert les fichiers d'un dossier d'essai par SFTP s'il est donné. Il n'exécute aucune
+// commande et n'entre pas dans le binaire livré. usage : ssh ADRESSE MOT_DE_PASSE [DOSSIER]
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -27,8 +29,8 @@ var reponses = map[string]string{
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage : ssh ADRESSE MOT_DE_PASSE")
+	if len(os.Args) != 3 && len(os.Args) != 4 {
+		log.Fatal("usage : ssh ADRESSE MOT_DE_PASSE [DOSSIER]")
 	}
 	_, cle, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -73,11 +75,27 @@ func servir(c net.Conn, cfg *ssh.ServerConfig) {
 		}
 		go func() {
 			for d := range dem {
-				_ = d.Reply(d.Type == "pty-req" || d.Type == "shell" || d.Type == "window-change", nil)
+				fichiers := d.Type == "subsystem" && string(d.Payload[4:]) == "sftp" && len(os.Args) == 4
+				_ = d.Reply(d.Type == "pty-req" || d.Type == "shell" || d.Type == "window-change" || fichiers, nil)
+				switch {
+				case d.Type == "shell":
+					go terminal(canal)
+				case fichiers:
+					go servirFichiers(canal, os.Args[3])
+				}
 			}
 		}()
-		go terminal(canal)
 	}
+}
+
+func servirFichiers(c ssh.Channel, dossier string) {
+	defer c.Close()
+	s, err := sftp.NewServer(c, sftp.WithServerWorkingDirectory(dossier))
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	_ = s.Serve()
 }
 
 func terminal(c ssh.Channel) {

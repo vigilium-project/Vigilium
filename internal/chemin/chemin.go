@@ -10,6 +10,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -122,6 +123,9 @@ func Dossier(genre, s string) (string, error) {
 	if genre == SSH {
 		if !strings.HasPrefix(s, "/") {
 			return "", errors.New("indiquez un dossier complet, par exemple /srv/echange")
+		}
+		if slices.Contains(strings.Split(s, "/"), "..") {
+			return "", errors.New("écrivez le dossier sans « .. »")
 		}
 		s = path.Clean(s)
 		if s != "/" {

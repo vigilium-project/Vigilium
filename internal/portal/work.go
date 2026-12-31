@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -184,7 +185,6 @@ func (p *Portal) sshPage(c *req) error {
 func (p *Portal) ticket(c *req) error {
 	no := func(text string) error { reply(c.w, 403, map[string]string{"error": text}); return nil }
 	grant, machine, reason := c.num("grant"), c.num("machine"), c.f("reason")
-	transfert := c.on("transfert")
 	if len(reason) > 300 {
 		return no("Le motif est trop long.")
 	}
@@ -196,10 +196,6 @@ func (p *Portal) ticket(c *req) error {
 		return no("Accès refusé.")
 	case err != nil:
 		return err
-	}
-	// Un ticket de transfert exige un droit d'envoi ou de réception sur l'autorisation.
-	if transfert && !g.Features.Has(access.FileSend) && !g.Features.Has(access.FileRecv) {
-		return no("Transfert de fichiers non autorisé pour cet accès.")
 	}
 	if g.NeedReason && reason == "" {
 		return no("Indiquez un motif.")
@@ -351,6 +347,17 @@ func (p *Portal) hold(c *req) error {
 	return c.done("Enregistrement dégelé : il pourra de nouveau être supprimé après la durée de conservation.", "/sessions")
 }
 
+// baseEcrit dit si la base accepte une écriture, sans rien changer : l'essai est annulé.
+func (p *Portal) baseEcrit(ctx context.Context) bool {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `UPDATE smtp SET id=id WHERE id=1`)
+	return err == nil
+}
+
 // supervision montre l'occupation des enregistrements et l'espace disque. Le dossier des
 // enregistrements n'est lisible que par la passerelle (0700) : le portail l'interroge par la
 // socket. Si la passerelle ne répond pas, la page s'affiche quand même, sans les chiffres.
@@ -362,7 +369,20 @@ func (p *Portal) supervision(c *req) error {
 		"Version": "", "Installe": int64(0), "Controle": int64(0), "Verdict": "",
 		"MajConnu": false, "MajSecurite": 0, "MajTotal": 0, "MajCalcule": int64(0),
 		"GwOK": false, "LibreBas": false, "Chain": p.state(),
-		"CertBastion": int64(0), "CertBastionProche": false, "CertsExpirants": []row{}}
+		"CertBastion": int64(0), "CertBastionProche": false, "CertsExpirants": []row{},
+		"BaseOK": p.baseEcrit(c.ctx()), "Serveur": []verif{}, "ServeurAt": int64(0)}
+	// Services et heure du système : contrôlés en root sur le serveur, le portail ne fait que lire. Le
+	// constat nomme des services et des sources de temps, donc la page ne le montre qu'à l'administrateur
+	// complet ; les autres ne voient que l'état.
+	if v := p.verifsServeur(); v != nil {
+		var l []verif
+		for _, x := range v.Points {
+			if x.Nom == "Services" || x.Nom == "Heure du serveur" {
+				l = append(l, x)
+			}
+		}
+		d["Serveur"], d["ServeurAt"] = l, v.Calcule
+	}
 	d["Version"], d["Installe"] = p.installee()
 	if e := p.etat(); e != nil {
 		d["Controle"], d["Verdict"] = e.Controle, e.Verdict

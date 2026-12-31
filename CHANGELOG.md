@@ -7,6 +7,46 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.11.0 (en préparation)
+
+Transferts de fichiers en VNC et en SSH, conditions d'accès par groupe de cibles. La base passe à la version 19, qui
+ajoute trois colonnes.
+
+### Ajouté
+
+- **Explorateur de fichiers** pendant une session, avec cet ordinateur d'un côté et la cible de l'autre : fichiers et
+  dossiers entiers, choix du dossier de destination, création d'un dossier. En VNC sur un poste UltraVNC, et en SSH par SFTP.
+- Fiche d'une cible VNC ou SSH : *Dossier autorisé pour les transferts de fichiers*. Rien n'est lu ni écrit en dehors.
+- **Conditions par groupe de cibles** : motif obligatoire et nouveau code, en plus de ceux des autorisations. La règle la plus
+  stricte l'emporte toujours ([détail](docs/administration/users-and-roles.md#conditions-par-groupe-de-cibles)).
+- **Réglages SMTP** : bouton *Tester l'envoi*, qui écrit à votre propre adresse et affiche la cause d'un échec.
+- Page **Supervision** : état de la base, des services et de l'heure du serveur.
+- Chaque archive contient l'inventaire de ses composants (`SBOM.cdx.json`, format CycloneDX), et le brouillon de version reçoit
+  une attestation de provenance de GitHub. Une version publiée est ensuite vérifiée automatiquement.
+- Contrôles du dépôt : scripts et mise à jour essayés aussi sur Ubuntu 26.04, mesure de couverture, liens externes.
+
+### Modifié
+
+- Transferts : le code n'est plus redemandé à chaque fichier. La session en cours a déjà satisfait les conditions de
+  l'autorisation, et le droit est relu avant chaque opération.
+- Un fichier déjà présent n'est remplacé qu'après accord de la personne.
+- Formulaires de signalement sur GitHub.
+
+### Sécurité
+
+- La copie de passage sur le bastion est effacée après chaque transfert, réussi, raté ou annulé, et à la fin de la session. Le
+  fichier d'origine n'est jamais supprimé.
+- Chaque transfert est inscrit au journal avec son sens, son nom, sa taille, son résultat et son empreinte SHA-256.
+- Sortir une cible d'un groupe qui porte des conditions, ou supprimer ce groupe, demande le droit de modifier les autorisations.
+- Nouvelle dépendance : `github.com/pkg/sftp`, pour les transferts en SSH. Elle n'est utilisée que par la passerelle.
+
+### Mise à niveau
+
+- **Relire les autorisations avant la mise à jour.** Les droits *Envoyer des fichiers* et *Récupérer des fichiers* n'agissaient
+  que sur les postes UltraVNC. Déjà cochés, ils valent maintenant aussi pour les cibles SSH de l'autorisation.
+- Régler le dossier autorisé de chaque cible. Vide, il vaut `C:\Users` pour un poste, et le dossier personnel du compte cible en SSH.
+- Une cible SSH doit offrir SFTP, activé d'origine par OpenSSH.
+
 ## v0.10.0 (en préparation)
 
 Consoles web, installation et sessions VNC. La base passe à la version 18, qui ajoute deux tables.

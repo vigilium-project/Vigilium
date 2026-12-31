@@ -23,6 +23,10 @@ d'équipement, jamais une adresse, un nom de serveur ou un numéro de série.
 | Chrome, Edge | Même moteur que Chromium, non essayés automatiquement |
 | Firefox, Safari | Non essayés automatiquement |
 
+Pour les transferts, Chrome et Edge ouvrent un dossier du poste, avec l'accord de la personne. Les autres navigateurs, qui
+n'offrent pas cette fonction, envoient des fichiers choisis un à un ou un dossier entier, et ce qu'ils récupèrent arrive dans les
+téléchargements, un dossier en ZIP.
+
 Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par un nom, pas par une adresse IP.
 
 ## Cibles
@@ -34,6 +38,22 @@ Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par u
 | Web | Serveur web de test, avec connexion par cookie et redirection | Cartes d'administration, commutateurs, pare-feu |
 
 Les clients VNC et SSH d'un poste ne servent pas : la session s'ouvre dans le navigateur.
+
+## Transferts de fichiers
+
+| Cible | Il faut | Essayé automatiquement |
+| --- | --- | --- |
+| Poste VNC | UltraVNC, avec le transfert de fichiers permis dans ses réglages | Poste simulé et x11vnc, jamais un vrai poste UltraVNC |
+| Serveur SSH | SFTP. Un équipement réseau n'offre souvent que le terminal : le message le dit | Serveur OpenSSH et serveur de test |
+
+| Limite | Valeur |
+| --- | --- |
+| Taille d'un fichier | [`BASTION_FT_CAP`](../CONFIGURATION.md), 100 Mio d'origine |
+| Dossier récupéré en ZIP | 2 000 fichiers et dossiers, 12 minutes |
+| Entrées affichées par dossier | 10 000 |
+
+Ne passent pas : les liens symboliques, les raccourcis de dossier Windows, les fichiers spéciaux, et les noms que Windows refuse
+quand la cible est un poste.
 
 ## Ce qui ne fonctionne pas
 

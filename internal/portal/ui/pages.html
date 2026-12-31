@@ -62,6 +62,10 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <label class="t" for="pw">Mot de passe SMTP</label><input id="pw" type="password" name="password" maxlength="255" autocomplete="new-password"><small class="note">Jamais réaffiché. Laissez « Changer le mot de passe » décoché pour garder l'actuel.</small>
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn">Enregistrer</button></div></form>
+<form class="panel narrow" method="post"><h2>Tester l'envoi</h2><input type="hidden" name="do" value="tester">
+<p class="note">Envoie un message d'essai avec les réglages <b>enregistrés</b>, même si l'envoi n'est pas encore activé. Il part à l'adresse e-mail de votre propre compte{{if .D.Moi}} (<span class="mono">{{.D.Moi}}</span>){{end}}, jamais à une autre.</p>
+{{if not .D.Moi}}<p class="flash bad">Votre compte n'a pas d'adresse e-mail : ajoutez-la d'abord sur votre fiche d'utilisateur.</p>{{end}}
+<div class="actions"><button class="btn s" {{if or (not .D.Moi) (not $s.host)}}disabled{{end}}>Tester l'envoi</button></div></form>
 {{template "end"}}{{end}}
 
 {{define "parametres"}}{{template "top" .}}{{$g := .D.Plage}}
@@ -148,11 +152,7 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
 {{if not .Replay}}{{if has .R.features 64}}<div class="panel ov" id="clip" hidden><div class="ovtete"><h2>Presse-papiers</h2><button class="btn s sm" data-ferme="clip">Fermer</button></div><label class="t" for="cliptext">Texte copié sur le poste, ou à y envoyer</label><textarea id="cliptext"></textarea><div class="actions"><button class="btn sm" id="clipsend">Envoyer au poste</button></div></div>{{end}}{{end}}
 {{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if has .R.features 8}}<div class="panel ov" id="chat" hidden><div class="ovtete"><h2>Chat avec le poste</h2><button class="btn s sm" data-ferme="chat">Fermer</button></div><div id="chatlog" class="chatlog" aria-live="polite"></div><div class="chatrow"><input id="chattext" type="text" maxlength="4096" aria-label="Message au poste"><button class="btn sm" id="chatsend">Envoyer</button></div></div>{{end}}{{end}}{{end}}
-{{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{if or (has .R.features 16) (has .R.features 32)}}<div class="panel ov" id="files" hidden><div class="ovtete"><h2>Transfert de fichiers</h2><button class="btn s sm" data-ferme="files">Fermer</button></div><p class="note">Dossier du poste : <span class="mono">C:\Users\Public\Documents</span> (« Documents publics »). Un fichier déjà présent n'est jamais remplacé.</p>
-{{if has .R.features 16}}<div class="actions"><input type="file" id="upfile" aria-label="Fichier à envoyer au poste"><button class="btn sm" id="upsend">Envoyer au poste</button></div>{{end}}
-{{if has .R.features 32}}<div class="actions"><input id="dlname" type="text" maxlength="255" placeholder="nom du fichier dans ce dossier" aria-label="Fichier à récupérer depuis le poste"><button class="btn sm" id="dlget">Récupérer</button></div>{{end}}
-{{if .R.need_mfa}}<label class="t" for="ftcode">Code TOTP (redemandé pour chaque transfert)</label><input id="ftcode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">{{end}}
-<div class="soft" id="ftmsg" role="status"></div></div>{{end}}{{end}}{{end}}
+{{if not .Replay}}{{if or (eq .R.auth "mslogon") .R.ultravnc}}{{template "explorateur" .R}}{{end}}{{end}}
 <div id="screen" hidden></div>
 <div class="panel" id="start"><h1>{{if .Replay}}Relire la session{{else}}Se connecter{{end}}</h1><div class="flash bad" id="msg" role="alert" hidden></div>
 <form id="form">{{if .Replay}}<p>{{.R.user_name}}, le {{when .R.started}}. Cette relecture est inscrite au journal.</p><label class="t" for="speed">Vitesse</label><select id="speed"><option>1</option><option>2</option><option>4</option><option>8</option></select>
@@ -162,9 +162,22 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <div class="actions"><button class="btn" disabled>{{if .Replay}}Lire{{else}}Se connecter{{end}}</button></div></form></div>
 <script type="module" src="/static/viewer.js"></script></body></html>{{end}}
 
+{{define "explorateur"}}{{if or (has .features 16) (has .features 32)}}<div class="panel ov explo" id="files" hidden><div class="ovtete"><h2>Transfert de fichiers</h2><button class="btn s sm" data-ferme="files">Fermer</button></div>
+<div class="ftcols"><section aria-label="Cet ordinateur"><h3>Cet ordinateur</h3>
+<div class="actions" data-natif="1"><button class="btn s sm" id="ftchoisir">Choisir un dossier</button><button class="btn s sm" id="ftlocalparent" disabled>Dossier parent</button></div><p class="note mono" id="ftlocalchemin" data-natif="1">aucun dossier choisi</p>
+{{if has .features 16}}<div data-natif="0"><label class="t" for="ftfichiers">Fichiers à envoyer</label><input type="file" id="ftfichiers" multiple><label class="t" for="ftarbre">Ou un dossier entier</label><input type="file" id="ftarbre" webkitdirectory></div>{{end}}{{if has .features 32}}<p class="note" data-natif="0">Ce que vous récupérez arrive dans vos téléchargements, un dossier en archive ZIP.</p>{{end}}
+<ul id="ftlocal" class="ftliste"></ul>{{if has .features 16}}<div class="actions"><button class="btn sm" id="ftenvoyer">Envoyer vers la cible</button></div>{{end}}</section>
+<section aria-label="La cible"><h3>{{.machine}}</h3>
+<div class="actions"><button class="btn s sm" id="ftparent" disabled>Dossier parent</button><button class="btn s sm" id="ftactualiser">Actualiser</button></div><p class="note"><span class="mono" id="ftracine"></span> : <span id="ftchemin"></span></p>
+<ul id="ftcible" class="ftliste"></ul>{{if has .features 32}}<div class="actions"><button class="btn sm" id="ftrecevoir">Récupérer sur cet ordinateur</button></div>{{end}}
+{{if has .features 16}}<div class="chatrow"><input id="ftnom" type="text" maxlength="255" placeholder="nouveau dossier" aria-label="Nom du nouveau dossier"><button class="btn s sm" id="ftnouveau">Créer</button></div>{{end}}</section></div>
+<div id="ftconflit" class="flash" role="alertdialog" aria-labelledby="ftconflittexte" hidden><p id="ftconflittexte"></p><label class="chk"><input type="checkbox" id="fttous"><span>Même réponse pour les suivants</span></label><div class="actions"><button class="btn s sm" id="ftignorer">Garder l'existant</button><button class="btn d sm" id="ftremplacer">Remplacer</button></div></div>
+<div class="ftpied"><span class="soft" id="ftmsg" role="status"></span><button class="btn s sm" id="ftstop" hidden>Annuler</button></div></div>{{end}}{{end}}
+
 {{define "ssh"}}{{template "head" .R.machine}}<body class="vnc"{{if and (not .R.need_reason) (not .R.need_mfa)}} data-direct="1"{{end}}>
 <div class="bar"><div class="barinfo"><b>{{.R.machine}}</b><span class="tag ok">Terminal SSH</span><span class="mono soft">{{dash .R.account}}</span><span class="soft" id="status" role="status"></span></div>
-<div id="tools" hidden><button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+<div id="tools" hidden>{{if or (has .R.features 16) (has .R.features 32)}}<button class="btn s sm" id="filesbtn" aria-expanded="false">Fichiers</button>{{end}}<button class="btn s sm" id="full">Plein écran</button><button class="btn d sm" id="end">Terminer</button></div><span class="grow"></span></div>
+{{template "explorateur" .R}}
 <div id="screen" hidden></div>
 <div class="panel" id="start"><h1>Ouvrir le terminal</h1><div class="flash bad" id="msg" role="alert" hidden></div>
 <form id="form"><p>Autorisation « {{.R.grant_name}} », compte <span class="mono">{{dash .R.account}}</span>, {{.R.max_min}} minutes au plus.</p><input type="hidden" name="grant" value="{{.R.grant_id}}"><input type="hidden" name="machine" value="{{.R.machine_id}}">
@@ -202,8 +215,10 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <div class="panel"><h2>État des services</h2><table>
 <tr><td>Portail web</td><td><span class="tag ok">actif</span></td></tr>
 <tr><td>Passerelle (socket interne)</td><td>{{if .D.GwOK}}<span class="tag ok">joignable</span>{{else}}<span class="tag bad">injoignable</span>{{end}}</td></tr>
+<tr><td>Base de données</td><td>{{if .D.BaseOK}}<span class="tag ok">lecture et écriture</span>{{else}}<span class="tag bad">en défaut</span>{{end}}</td></tr>
 <tr><td>Journal (chaîne d'intégrité)</td><td>{{template "chain" .D.Chain}}</td></tr>
-</table><p class="note">État mesuré par le portail lui-même : il répond, il joint la passerelle par la socket interne, et la chaîne du journal est revérifiée périodiquement. Ce n'est pas un état systemd.{{if .P.full}} Heure, sauvegarde, dépendances et autres contrôles du serveur : <a href="/maj#verifications">vérifications du bastion</a>.{{end}}</p></div>
+{{range .D.Serveur}}<tr><td>{{.Nom}}</td><td>{{if eq .Etat "ok"}}<span class="tag ok">bon</span>{{else if eq .Etat "info"}}<span class="tag">information</span>{{else if eq .Etat "defaut"}}<span class="tag bad">à corriger</span>{{else}}<span class="tag warn">à surveiller</span>{{end}}{{if $.P.full}} <small>{{.Constat}}</small>{{end}}</td></tr>{{end}}
+</table><p class="note">Portail, passerelle, base et journal : mesurés à l'instant par le portail, la chaîne du journal étant revérifiée périodiquement. {{if .D.ServeurAt}}Services et heure : contrôlés sur le serveur le {{when .D.ServeurAt}}.{{else}}Services et heure : aucun contrôle récent du serveur, leur état est inconnu.{{end}}{{if .P.full}} Heure, sauvegarde, dépendances et autres contrôles du serveur : <a href="/maj#verifications">vérifications du bastion</a>.{{end}}</p></div>
 {{if or .D.Version .D.MajConnu}}<div class="panel"><table>
 {{if .D.Version}}<tr><td>Version installée</td><td>{{.D.Version}}{{if .D.Installe}}, le {{when .D.Installe}}{{end}}</td></tr>{{end}}
 {{if .D.Controle}}<tr><td>Dernier contrôle de sécurité</td><td>{{when .D.Controle}}{{if .D.Verdict}} ({{.D.Verdict}}){{end}}</td></tr>{{end}}
@@ -287,7 +302,9 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 
 {{define "targets"}}{{template "top" .}}{{$edit := ge .P.targets 2}}
 <div class="panel"><h2>Cibles</h2>{{if .D.Machines}}<table><tr><th>Nom</th><th>Type</th><th>Adresse</th><th>Groupes</th><th>Détail</th><th></th></tr>{{range .D.Machines}}<tr><td>{{.name}}</td><td>{{if eq .kind "ssh"}}<span class="tag acc">SSH</span>{{else if eq .kind "web"}}<span class="tag acc">Web</span>{{else}}<span class="tag acc">VNC</span>{{end}}</td><td class="mono">{{.host}}:{{.port}}</td><td>{{dash .groups}}</td><td>{{if eq .kind "web"}}{{if eq .scheme "http"}}<span class="tag bad">HTTP en clair</span>{{else}}<span class="tag ok">HTTPS</span>{{end}}{{else if eq .kind "vnc"}}{{if eq .auth "mslogon"}}<span class="tag ok">MS-Logon</span>{{else if eq .auth "vnc"}}<span class="tag warn">Mot de passe VNC</span>{{else}}<span class="tag bad">Sans authentification</span>{{end}}{{if .allow_weak}} <span class="tag warn">III accepté</span>{{end}}{{else}}<span class="soft">terminal</span>{{end}}</td><td class="r"><a class="btn s sm" href="/targets/{{.id}}">Ouvrir</a></td></tr>{{end}}</table>{{else}}<p class="note">Aucune cible.</p>{{end}}</div>
-{{if $edit}}<div class="cols"><div class="panel"><h2>Groupes de cibles</h2>{{template "groups" opts .D.Groups "/targets"}}</div>
+{{if $edit}}<div class="cols"><div class="panel"><h2>Groupes de cibles</h2>{{template "groups" opts .D.Groups "/targets"}}
+{{if .D.Groups}}<h2>Conditions d'accès par groupe</h2><p class="note">Elles s'ajoutent à celles des autorisations. La plus stricte l'emporte : si une cible est dans plusieurs groupes, il suffit qu'un seul exige le motif ou le code.{{if lt .P.grants 2}} Les modifier demande le droit de modifier les autorisations.{{end}}</p>
+<fieldset {{if lt .P.grants 2}}disabled{{end}}>{{range .D.Groups}}<form method="post" action="/targets" class="condition"><input type="hidden" name="do" value="conditions"><input type="hidden" name="id" value="{{.id}}"><b>{{.name}}</b><label class="chk"><input type="checkbox" name="reason" value="1" {{if .need_reason}}checked{{end}}><span>Motif obligatoire</span></label><label class="chk"><input type="checkbox" name="mfa" value="1" {{if .need_mfa}}checked{{end}}><span>Redemander le code</span></label><button class="btn s sm">Enregistrer</button></form>{{end}}</fieldset>{{end}}</div>
 <form class="panel" method="post" action="/targets"><h2>Nouvelle cible</h2><input type="hidden" name="do" value="machine">{{template "machinefields" newmachine}}<div data-when="vnc,ssh"><p class="t">Identifiants de la cible (facultatif)</p><small class="note">Le bastion s'en sert pour se connecter. SSH : identifiant (requis) et mot de passe. VNC : identifiant seulement en MS-Logon, sinon le mot de passe suffit. Chiffrés par la passerelle, jamais réaffichés. Laissez vide pour les saisir plus tard sur la fiche.</small>
 <label class="t" for="au">Identifiant (requis pour SSH)</label><input id="au" type="text" name="acc_user" autocomplete="off" placeholder="DOMAINE\compte">
 <label class="t" for="as">Mot de passe</label><input id="as" type="password" name="acc_secret" maxlength="63" autocomplete="new-password">
@@ -295,7 +312,8 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <script src="/static/cibles.js"></script>
 {{template "end"}}{{end}}
 
-{{define "target"}}{{template "top" .}}{{$m := .D.M}}<form class="panel narrow" method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}>{{template "machinefields" $m}}<p class="t">Groupes</p>{{range .D.Groups}}<label class="chk"><input type="checkbox" name="group" value="{{.id}}" {{if in $m.groups .id}}checked{{end}}><span>{{.name}}</span></label>{{else}}<p class="note">Aucun groupe créé.</p>{{end}}
+{{define "target"}}{{template "top" .}}{{$m := .D.M}}<form class="panel narrow" method="post"><fieldset {{if lt .P.targets 2}}disabled{{end}}>{{template "machinefields" $m}}
+<div data-when="vnc,ssh"><label class="t" for="fd">Dossier autorisé pour les transferts de fichiers</label><input id="fd" type="text" name="dossier" value="{{$m.dossier}}" maxlength="1000" autocomplete="off"><small class="note">Rien n'est lu ni écrit hors de ce dossier. Vide : <span class="mono">C:\Users</span> pour un poste, le dossier personnel du compte cible en SSH. Le droit d'envoyer ou de récupérer se donne dans l'autorisation.</small></div><p class="t">Groupes</p>{{range .D.Groups}}<label class="chk"><input type="checkbox" name="group" value="{{.id}}" {{if in $m.groups .id}}checked{{end}}><span>{{.name}}</span></label>{{else}}<p class="note">Aucun groupe créé.</p>{{end}}
 {{if ge .P.targets 2}}<div class="actions"><button class="btn">Enregistrer</button><button class="btn d" name="do" value="delete" formnovalidate>Supprimer la machine</button></div>{{end}}</fieldset></form>
 {{if and (ne $m.kind "web") .D.Cred.linked (ge .P.targets 2) (ge .P.accounts 2)}}<form class="panel narrow" method="post" action="/targets/{{$m.id}}"><h2>Changer l'adresse</h2><input type="hidden" name="do" value="adresse">
 <p class="note">À utiliser seulement si l'adresse de la cible a changé. Le mot de passe enregistré est conservé et ne pourra partir que vers la nouvelle adresse. Une rotation en attente, ou un compte partagé par plusieurs cibles, bloque le changement.{{if eq $m.kind "ssh"}} La clé d'hôte connue reste exigée : une autre machine à cette adresse sera refusée.{{end}}</p>

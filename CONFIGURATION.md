@@ -58,9 +58,9 @@ adresse IP, les clés FIDO2 sont désactivées : la norme exige un nom. Le TOTP 
 | `BASTION_REC_WARN_FREE` | `2048` | Alerte quand l'espace libre passe sous ce seuil, en Mio |
 | `BASTION_REC_MIN_FREE` | `512` | Sous ce seuil, en Mio, une session à enregistrer est refusée |
 | `BASTION_RECORDINGS` | `/var/lib/bastion/recordings` | Dossier des enregistrements |
-| `BASTION_FT_CAP` | `100` | Taille maximale d'un fichier transféré, en Mio. `0` coupe tout transfert. Le droit reste à donner dans chaque autorisation |
+| `BASTION_FT_CAP` | `100` | Taille maximale d'un fichier transféré, en Mio. `0` coupe tout transfert, en VNC et en SSH. Le droit reste à donner dans chaque autorisation, et le dossier autorisé se règle sur la fiche de la cible |
 | `BASTION_FT_QUOTA` | `2048` | Espace total des transferts, en Mio |
-| `BASTION_FT_DIR` | `/var/lib/bastion/transfert` | Dossier de passage des transferts |
+| `BASTION_FT_DIR` | `/var/lib/bastion/transfert` | Dossier de passage des transferts, vidé après chacun et au démarrage |
 | `BASTION_KEY_FILE` | remis par systemd | Clé du coffre |
 | `BASTION_MAJ_DEMANDE` | `/run/bastion-maj/demande.json` | Demande de mise à jour transmise au service d'installation |
 
@@ -164,7 +164,9 @@ dans **Réglages SMTP**, page réservée à l'administrateur complet. Enregistre
 1. Ouvrir le port vers ce serveur dans le pare-feu : ligne en commentaire dans `deploy/bastion.nft`.
 2. Si son certificat vient d'une autorité interne, l'ajouter au système (`/usr/local/share/ca-certificates/`, puis
    `update-ca-certificates`) et redémarrer la passerelle.
-3. Enregistrer, puis essayer avec un compte sans privilège avant d'y passer d'autres comptes.
+3. Enregistrer, puis *Tester l'envoi* : le message part à l'adresse de votre propre compte, même si l'envoi n'est pas encore
+   activé, et la cause d'un échec s'affiche.
+4. Activer l'envoi, puis essayer avec un compte sans privilège avant d'y passer d'autres comptes.
 
 Envois limités à un par minute et cinq par heure, par personne et par usage. Garder un administrateur complet **en
 TOTP** : si la messagerie tombe, les comptes en e-mail seul ne se connectent plus.
