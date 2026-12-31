@@ -47,7 +47,7 @@ ajoute trois colonnes.
 - Régler le dossier autorisé de chaque cible. Vide, il vaut `C:\Users` pour un poste, et le dossier personnel du compte cible en SSH.
 - Une cible SSH doit offrir SFTP, activé d'origine par OpenSSH.
 
-## v0.10.0 (en préparation)
+## v0.10.0 (2026-12-31)
 
 Consoles web, installation et sessions VNC. La base passe à la version 18, qui ajoute deux tables.
 
