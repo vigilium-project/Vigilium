@@ -156,13 +156,13 @@ fieldset{border:0;padding:0}
 .journal td a:hover{color:var(--acc-ink)}
 .journal tr{scroll-margin-top:90px}
 .panel table tr.ici td{background:var(--acc-bg)}
-.fiche dt{margin-top:12px;color:var(--soft);font-size:13px}
-.fiche dd{margin:2px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
-.fiche dd small{display:block;color:var(--soft)}
-.fiche{max-height:calc(100vh - 36px);margin:0}
-@media(min-width:1361px){.journal.ouvert{grid-template-columns:minmax(0,1fr) 350px}.journal.ouvert .emp{display:none}.fiche{position:sticky;top:18px}}
+.journal .fiche dt{margin-top:12px;color:var(--soft);font-size:13px}
+.journal .fiche dd{margin:2px 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.journal .fiche dd small{display:block;color:var(--soft)}
+.journal .fiche{max-height:calc(100vh - 36px);margin:0}
+@media(min-width:1361px){.journal.ouvert{grid-template-columns:minmax(0,1fr) 350px}.journal.ouvert .emp{display:none}.journal .fiche{position:sticky;top:18px}}
 /* Écran étroit : le détail se pose en bas de l'écran, sans faire perdre la ligne choisie. */
-@media(max-width:1360px){.fiche{position:fixed;z-index:5;left:0;right:0;bottom:0;max-height:50vh;border-radius:var(--radius) var(--radius) 0 0;box-shadow:0 -10px 30px rgba(11,31,58,.25)}.fiche dl{columns:2 320px}.fiche dt{break-after:avoid}.journal.ouvert{padding-bottom:50vh}}
+@media(max-width:1360px){.journal .fiche{position:fixed;z-index:5;left:0;right:0;bottom:0;max-height:50vh;border-radius:var(--radius) var(--radius) 0 0;box-shadow:0 -10px 30px rgba(11,31,58,.25)}.journal .fiche dl{columns:2 320px}.journal .fiche dt{break-after:avoid}.journal.ouvert{padding-bottom:50vh}}
 .phrase{font-size:18px;line-height:2.05;padding:16px 24px}
 .phrase i{font-style:normal;font-weight:600;color:var(--acc-ink);background:var(--acc-bg);border-radius:5px;padding:3px 9px;border-bottom:2px solid var(--acc);-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .flash{border-radius:8px;padding:10px 14px;margin-bottom:18px;background:var(--ok-bg);color:var(--ok);font-weight:500}
@@ -242,6 +242,8 @@ input[type=radio]{width:17px;height:17px;accent-color:var(--acc);margin:2px 0 0}
 .bar span.soft{color:#a9b8d0}
 #tools{display:flex;gap:8px;flex-wrap:wrap}
 .bar .barinfo{flex:1 1 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+/* Barre SSH : ses étiquettes tiennent sur une ligne, le terminal garde sa hauteur. */
+.bar .barinfo:has(.tag){flex-basis:auto}
 .bar .grow{flex:1 1 0}
 #screen{flex:1;min-height:0;overflow:auto}
 #start{margin:auto;width:460px;max-width:calc(100% - 32px);padding:24px 26px}
@@ -367,12 +369,12 @@ circle.q-ssh{stroke:var(--acc)}circle.q-vnc{stroke:var(--turq)}circle.q-web{stro
 .alertes .r{white-space:normal;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 h3{font-size:14px;font-weight:600;margin:14px 0 8px}
 .grille .panel>.note,.grille .panel>p:last-child{margin-top:8px}
-.fiche>div{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
-.fiche>div:last-child{border-bottom:0}
-.fiche dt{color:var(--soft)}
-.fiche dd{margin:0;font-weight:500;overflow-wrap:anywhere}
-.fiche dd small{display:block;color:var(--soft);font-weight:400;font-size:12.5px}
-.narrow .fiche{margin-bottom:14px}
+dl.fiche>div{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+dl.fiche>div:last-child{border-bottom:0}
+dl.fiche dt{color:var(--soft)}
+dl.fiche dd{margin:0;font-weight:500;overflow-wrap:anywhere}
+dl.fiche dd small{display:block;color:var(--soft);font-weight:400;font-size:12.5px}
+.narrow dl.fiche{margin-bottom:14px}
 .actions.entete{margin:0 0 16px;align-items:center}
 .chrono{list-style:none;padding:0;margin:0 0 12px}
 .chrono li{position:relative;display:grid;grid-template-columns:64px 1fr;gap:34px;padding:0 0 16px}
