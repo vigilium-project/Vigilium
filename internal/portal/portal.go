@@ -791,11 +791,39 @@ type page struct {
 	P               map[string]int
 	Alerte          string // bandeau d'alerte de mise à jour, pour les administrateurs ; vide sinon
 	Flash           *flash
+	Role, Facteur   string // affichage du profil, en bas du menu
+	Replie          bool   // menu réduit à ses icônes, choix d'affichage de la personne
 	D               map[string]any
 }
 
+// profil remplit le bas du menu : rôles et second facteur du compte connecté, lus en base.
+func (c *req) profil(pg *page) error {
+	m, err := c.one(`SELECT mfa_kind,coalesce((SELECT group_concat(r.name,', ') FROM user_roles x JOIN roles r ON r.id=x.role_id WHERE x.user_id=users.id),'Aucun rôle') AS roles FROM users WHERE id=?`, c.s.UserID)
+	if err != nil {
+		return err
+	}
+	pg.Role, _ = m["roles"].(string)
+	switch m["mfa_kind"] {
+	case "email":
+		pg.Facteur = "Code e-mail actif"
+	case "both":
+		pg.Facteur = "TOTP et code e-mail actifs"
+	default:
+		pg.Facteur = "TOTP actif"
+	}
+	k, err := c.r.Cookie(cookieMenu)
+	pg.Replie = err == nil && k.Value == "replie"
+	return nil
+}
+
+// cookieMenu est posé par menu.js. Il ne règle que l'affichage : aucune décision n'en dépend.
+const cookieMenu = "__Host-menu"
+
 func (c *req) render(tpl, nav, title, sub string, d map[string]any) error {
 	pg := page{Title: title, Sub: sub, Nav: nav, Me: c.s, P: c.perms, D: d}
+	if err := c.profil(&pg); err != nil {
+		return err
+	}
 	if c.perms["roles"] >= access.Edit {
 		pg.Alerte = c.p.alerteMaj()
 	}
@@ -982,9 +1010,9 @@ var featureNames = []feature{
 }
 
 var permNames = []struct{ Key, Name string }{
-	{"users", "Utilisateurs et groupes"}, {"targets", "Cibles et groupes"},
+	{"users", "Utilisateurs et groupes"}, {"targets", "Équipements et groupes"},
 	{"grants", "Autorisations"}, {"sessions", "Sessions en cours, les couper"},
-	{"recordings", "Relire un enregistrement"}, {"audit", "Journal"}, {"roles", "Rôles"}, {"connect", "Se connecter à une cible autorisée"},
+	{"recordings", "Relire un enregistrement"}, {"audit", "Journal d'audit"}, {"roles", "Rôles"}, {"connect", "Se connecter à une cible autorisée"},
 }
 
 type options struct {
@@ -1005,7 +1033,9 @@ func features(f access.Features) (l []string) {
 }
 
 var funcs = template.FuncMap{
-	"opts": func(l []row, sel any) options { return options{l, sel} },
+	"icone":     icone,
+	"initiales": initiales,
+	"opts":      func(l []row, sel any) options { return options{l, sel} },
 	"newmachine": func() row {
 		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "dossier": ""}
 	},

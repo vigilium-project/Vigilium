@@ -401,7 +401,7 @@ FROM machine_certs c JOIN machines m ON m.id=c.machine_id WHERE c.cert_expires>0
 		return err
 	}
 	d["CertsExpirants"] = expirants
-	return c.render("supervision", "supervision", "Supervision", "Services, espace disque et certificats.", d)
+	return c.render("supervision", "supervision", "Santé du bastion", "Services, espace disque et certificats.", d)
 }
 
 // maj est la page « Mise à jour », réservée à l'administrateur complet. Par défaut, elle guide vers la
@@ -524,5 +524,5 @@ func (p *Portal) auditPage(c *req) error {
 	if len(l) == 100 {
 		next = "/audit?" + url.Values{"q": {text}, "before": {fmt.Sprint(l[99]["id"])}}.Encode()
 	}
-	return c.render("audit", "audit", "Journal", "Chaque ligne est liée à la précédente : une modification se voit.", map[string]any{"Rows": l, "Q": text, "Next": next, "Chain": p.state()})
+	return c.render("audit", "audit", "Journal d'audit", "Chaque ligne est liée à la précédente : une modification se voit.", map[string]any{"Rows": l, "Q": text, "Next": next, "Chain": p.state()})
 }

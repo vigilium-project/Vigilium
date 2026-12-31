@@ -90,6 +90,13 @@ ok('administrateur complet donné par la console', /Fait/.test(cli('full-admin-g
 const chef = await person('chef', PW.chef, t0);
 await chef.goto(BASE + '/dashboard');
 ok('le menu signale l\'administrateur complet', await chef.isVisible('nav .full'));
+await chef.click('#replier'); await chef.reload();
+ok('menu replié : le choix est gardé, les liens restent utilisables', await chef.locator('.app.replie').count() === 1 && await chef.locator('nav a[href="/grants"]').isVisible());
+await chef.click('#replier'); await chef.reload();
+ok('menu déplié de nouveau', await chef.locator('.app.replie').count() === 0);
+await chef.click('nav summary');
+ok('profil : mot de passe et clés accessibles', await chef.locator('nav a[href="/password"]').isVisible() && await chef.locator('nav a[href="/profil"]').isVisible());
+await chef.keyboard.press('Escape');
 ok('la connexion complète est signalée au tableau de bord', (await chef.textContent('main')).includes('connexion.administrateur_complet'));
 
 const first = {};
@@ -387,6 +394,7 @@ await chef.locator('tr', { hasText: 'CONSOLE-01' }).locator('a').click();
 await chef.getByLabel('Consoles', { exact: true }).check(); await chef.locator('main button:visible').first().click(); await flash(chef);
 ok('autorisation de console web', /enregistrée/.test(await grant('Équipements', ['Clavier et souris', 'Motif obligatoire', 'Redemander le TOTP'], {}, 'Consoles')));
 await go(alice, '/access');
+ok('étiquettes de protocole de taille normale', (await alice.locator('.tag').evaluateAll(l => l.map(e => e.offsetHeight))).every(h => h > 0 && h < 40));
 const [web] = await Promise.all([alice.context().waitForEvent('page'), alice.locator('tr', { hasText: 'CONSOLE-01' }).locator('a').click()]);
 web.on('pageerror', e => errors.push(`console web: ${e}`));
 await web.fill('[name=reason]', 'Panne ventilateur'); await web.fill('[name=code]', '000000');

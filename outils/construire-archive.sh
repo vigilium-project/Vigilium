@@ -70,6 +70,8 @@ cp "$ui/novnc/MODIFICATIONS.txt" "$racine/licences/novnc-modifications.txt"
 cp "$ui/novnc/vendor/pako/LICENSE" "$racine/licences/pako.txt"
 cp "$ui/xterm/LICENSE" "$racine/licences/xterm.txt"
 cp "$ui/fonts/OFL.txt" "$racine/licences/ibm-plex-OFL.txt"
+cp "$ui/fonts/Inter-OFL.txt" "$racine/licences/inter-OFL.txt"
+cp "$ui/icones/LICENSE" "$racine/licences/lucide.txt"
 
 # Droits, ordre, propriétaire et dates fixés : rien ne dépend du poste ni de l'heure.
 find "$racine" -type d -exec chmod 0755 {} +

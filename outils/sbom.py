@@ -31,13 +31,57 @@ FIGES = [
         "fonts/ibm-plex-mono-latin-400-normal.woff2":
             "7ced53420784c93cecccb7c27237594f0e41e5a7990581565f0aef8eda9e9d2f",
     }),
-    ("@fontsource/ibm-plex-sans", "5.3.1", "OFL-1.1", "pkg:npm/%40fontsource/ibm-plex-sans@5.3.1", {
-        "fonts/ibm-plex-sans-latin-400-normal.woff2":
-            "3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e",
-        "fonts/ibm-plex-sans-latin-500-normal.woff2":
-            "0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203",
-        "fonts/ibm-plex-sans-latin-600-normal.woff2":
-            "8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f",
+    ("@fontsource/inter", "6.0.2", "OFL-1.1", "pkg:npm/%40fontsource/inter@6.0.2", {
+        "fonts/inter-latin-400-normal.woff2":
+            "96065785398c97f83cf8069603d8cf8ff16e07d84e0cc25858a8f4187c3969a1",
+        "fonts/inter-latin-500-normal.woff2":
+            "7cf76116ec98713cdf6e3b7e3c712abe1d294b05133da7002dc88a75a8f01865",
+        "fonts/inter-latin-600-normal.woff2":
+            "0b0d840f821fa16aafc28424001a07ceec54bf3ee0d28197ede3e3c092fa6809",
+        "fonts/inter-latin-700-normal.woff2":
+            "cb93c65d81cf7b6e65497772caad112d6ff9148e77e964e74b07c958bb040d98",
+    }),
+    ("lucide-static", "1.98.0", "ISC", "pkg:npm/lucide-static@1.98.0", {
+        "icones/activity.svg":
+            "74314e0dc25299cbc6257b415ef494a179cb18bfe5e0bca35db32dde1bc2cd7c",
+        "icones/award.svg":
+            "1480557ae79113d5a71decd09885a1364d8543406a46478bd56c4fb2150822e4",
+        "icones/chevron-up.svg":
+            "88f79fd726110592d00ea31e2a3d0ea89f78f19a7e74cd11ed2d3ab2d7f31ec5",
+        "icones/chevrons-left.svg":
+            "5017dd566ae06641256a3c478738cf28fc9fd55568de0dbff2cea5221d1c1c18",
+        "icones/clock.svg":
+            "c53e0141430625e5b56ada76a91573084da36c8391e5da1c4793ffbddf819286",
+        "icones/download.svg":
+            "e59f05919323ec23483b8368d31425398b1955973259e427291f3df4a4e1d4df",
+        "icones/fingerprint.svg":
+            "1a398934c1e2c50ed23e60db340c68225abd4365ec50f540bbda488732858b87",
+        "icones/image.svg":
+            "46d0b35839c8a2a239a6045eb7a7b7a9089768ae10121e95ef24b95864453132",
+        "icones/key-round.svg":
+            "80d3d988e03f80ec9273646a0409fda12873c55544971af8b6335b55ca7c8253",
+        "icones/layout-dashboard.svg":
+            "e466d71e95ed96f207d3397bb8dd8ea7607d83743b9f7cc76bdef492366f6495",
+        "icones/lock.svg":
+            "da136f872b7d826fd97d6c8bebad383404c4875baea6a8483a689914df4907dc",
+        "icones/log-out.svg":
+            "798933ca1d9687c4616f8e48678a97610f8202e105ef94d14f84e54d6bb1b0f7",
+        "icones/mail.svg":
+            "ceda1eac074da725f3d6293453364a446f1a89cc751daf9ea426986ecd232eb2",
+        "icones/monitor.svg":
+            "7a602cd07baa2675eb0e03aaf22010a5ea5ad3deb37112918d293969c8f0b7bb",
+        "icones/scroll-text.svg":
+            "d00f566e0de90e4b9eef42d2b5c5a6c79af5897084ba0d2220c5cc460b66926e",
+        "icones/server.svg":
+            "7add5ca27da80294d8e53c06c003a79fdd016e88b006dd997230107aeedec4af",
+        "icones/settings.svg":
+            "f53364f0f4a980cc89e6699787fc96bcfef8b3c07d034ed76c0aeddbc84111f9",
+        "icones/shield-alert.svg":
+            "70c84c506a592dad01407d84fb65e271ec52cc8a3d1480b856a86009f00b5c8b",
+        "icones/shield-check.svg":
+            "b1e87a4fb2f2ca04151bde48dd8510e27c4d86ac455c2d694f1e81ed00e141f2",
+        "icones/users.svg":
+            "ef7ed0599dffc6ade1fd6cc427d5cbce70e31975d65db2bf711b50796be25c75",
     }),
 ]
 

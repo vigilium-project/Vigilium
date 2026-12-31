@@ -459,7 +459,7 @@ func (p *Portal) targetsPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	return c.render("targets", "targets", "Cibles et groupes", "Une cible devient accessible seulement par une autorisation.", map[string]any{"Machines": ms, "Groups": gs})
+	return c.render("targets", "targets", "Équipements et groupes", "Une cible devient accessible seulement par une autorisation.", map[string]any{"Machines": ms, "Groups": gs})
 }
 
 type machine struct {
