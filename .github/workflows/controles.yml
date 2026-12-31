@@ -48,7 +48,23 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq x11vnc xvfb
-      - run: go test -race ./...
+      # La couverture est mesurée pour information : aucun seuil, aucun service externe.
+      - name: Tests et couverture
+        shell: bash
+        run: |
+          go test -race -coverprofile="$RUNNER_TEMP/couverture.out" ./... | tee "$RUNNER_TEMP/tests.txt"
+          {
+            echo "### Couverture des tests"
+            echo '```'
+            grep -F 'coverage:' "$RUNNER_TEMP/tests.txt"
+            go tool cover -func="$RUNNER_TEMP/couverture.out" | tail -n 1
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: couverture
+          path: ${{ runner.temp }}/couverture.out
+          retention-days: 14
 
   scripts:
     name: Scripts et mise à jour
@@ -63,6 +79,8 @@ jobs:
           go-version-file: go.mod
       - run: shellcheck -x deploy/scripts/*.sh outils/*.sh test/*.sh
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Toutes les tâches sont exigées avant fusion
+        run: bash outils/verifier-regles.sh
       - name: Documentation fidèle au code
         run: bash outils/verifier-doc.sh
       - name: Mise à jour, refus et retour arrière
@@ -78,6 +96,26 @@ jobs:
           cp -r . "$RUNNER_TEMP/ailleurs"
           "$RUNNER_TEMP/ailleurs/outils/construire-archive.sh" v0.0.0-alpha.0 "$RUNNER_TEMP/b"
           cmp "$RUNNER_TEMP/a/SHA256SUMS" "$RUNNER_TEMP/b/SHA256SUMS"
+
+  # La même mise à jour et la même installation sur la version suivante d'Ubuntu, qui change des outils
+  # de base (coreutils, sudo).
+  scripts-2604:
+    name: Scripts et mise à jour (Ubuntu 26.04)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Mise à jour, refus et retour arrière
+        run: bash deploy/scripts/test-maj.sh
+      - name: Installation et mise à jour, en collant les guides
+        run: |
+          python3 test/procedure.py preparer "$RUNNER_TEMP/versions"
+          sudo env VIGILIUM_MACHINE_JETABLE=oui python3 test/procedure.py jouer "$RUNNER_TEMP/versions"
 
   securite:
     name: Failles connues et secrets
