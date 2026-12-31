@@ -6,10 +6,12 @@ Mis en place par `scripts/installer.sh`, en suivant le [guide d'installation](..
 | --- | --- |
 | `systemd/` | Unités des services et des minuteurs, durcies |
 | `sysusers.d/bastion.conf` | Comptes système sans shell |
-| `bastion.nft` | Modèle de pare-feu, [adapté à l'installation](../docs/architecture/network.md#pare-feu-du-serveur) |
+| `bastion.nft` | Modèle **facultatif** de pare-feu, [à adapter](../docs/architecture/network.md#pare-feu-du-serveur). Jamais installé par les scripts |
 | `rsyslog/` | Envoi du journal vers un collecteur |
 | `signataires-autorises` | Clés publiques autorisées à signer une version |
 | `scripts/installer.sh` | [Première installation](../INSTALLATION.md#2-installer), en quelques questions |
+| `scripts/changer-nom.sh` | [Nom du bastion](../INSTALLATION.md#nom-du-bastion) et certificat auto-signé, avec retour arrière |
+| `scripts/regler-dns.sh` | [Serveur DNS interne](../INSTALLATION.md#dns-et-heure), avec retour arrière |
 | `scripts/mettre-a-jour.sh`, `scripts/lib-maj.sh` | [Mise à jour signée](../docs/procedures/upgrade.md), avec retour arrière |
 | `dependances` | Système et versions que demande Vigilium, contrôlés avant installation et mise à jour |
 | `scripts/verifier-bastion.sh` | [Vérifications du serveur](../docs/administration/monitoring.md#vérifications-automatiques), sans rien modifier |

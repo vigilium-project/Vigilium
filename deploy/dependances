@@ -12,3 +12,7 @@ tar          1.35      tar
 gzip         -         gzip
 flock        2.39      util-linux
 sha256sum    -         coreutils
+openssl      -         openssl
+getent       -         libc-bin
+timedatectl  -         systemd
+ip           -         iproute2

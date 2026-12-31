@@ -2,11 +2,10 @@
 # Installe Vigilium sur un serveur Ubuntu neuf, en posant quelques questions.
 #
 #   bash /root/vigilium/derniere/deploy/scripts/installer.sh
-#   bash /root/vigilium/derniere/deploy/scripts/installer.sh --pare-feu   repose seulement le pare-feu
 #
 # À lancer en root, depuis une version dont la signature vient d'être contrôlée : INSTALLATION.md, étape 1.
 # Entrée accepte la valeur entre crochets. Après un échec, relancer la même commande : ce qui est fait
-# est gardé. La clé du coffre et le certificat ne sont jamais remplacés.
+# est gardé. La clé du coffre et le certificat ne sont jamais remplacés. Aucune règle de pare-feu n'est posée.
 #
 # Codes de sortie : 0 réussite ; 1 échec ou refus ; 2 mauvais usage.
 set -euo pipefail
@@ -17,8 +16,8 @@ SECRETS=/etc/bastion
 DATA=/var/lib/bastion
 REPONSES="$SECRETS/installation.conf"
 EN_COURS="$SECRETS/.installation-en-cours" # présent tant que l'installation n'est pas allée au bout
-REGLES=/etc/bastion.nft
-RETOUR=vigilium-pare-feu-retour
+ZONES=/usr/share/zoneinfo
+SANS_CLAVIER=0 # passe à 1 quand personne ne répond aux questions
 ETAPE="préparation"
 
 titre() {
@@ -32,79 +31,6 @@ arreter() {
 a_la_sortie() {
 	local code=$?
 	[ "$code" = 0 ] || printf "\nInstallation interrompue à l'étape « %s ». Corriger, puis relancer la même commande.\n" "$ETAPE" >&2
-}
-
-# demander QUESTION DEFAUT : la réponse est dans REPONSE. Sans clavier, le défaut est pris.
-demander() {
-	# Une touche Entrée de trop, tapée après le collage, ne doit pas répondre à la place de la personne.
-	[ ! -t 0 ] || while read -r -t 0.1 _; do :; done
-	printf '%s%s : ' "$1" "${2:+ [$2]}"
-	read -r REPONSE || printf '\n'
-	REPONSE="${REPONSE//[[:space:]]/}"
-	REPONSE="${REPONSE:-$2}"
-}
-
-# continuer QUESTION : vrai si la personne tape OUI.
-continuer() {
-	demander "$1 Taper OUI pour continuer" ""
-	[ "${REPONSE^^}" = OUI ]
-}
-
-# ---------------------------------------------------------------------------------------- adresses
-
-# nombre IPV4 : l'adresse en entier, ou échec si ce n'en est pas une.
-nombre() {
-	local o n=0
-	[[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
-	for o in "${BASH_REMATCH[@]:1}"; do
-		[ "$((10#$o))" -le 255 ] || return 1
-		n=$((n * 256 + 10#$o))
-	done
-	printf '%d\n' "$n"
-}
-
-# reseaux_valables LISTE : réseaux IPv4 séparés par des virgules, jamais plus larges que /8.
-reseaux_valables() {
-	local r
-	[ -n "$1" ] || return 1
-	for r in ${1//,/ }; do
-		[[ "$r" =~ ^[0-9.]+/([0-9]{1,2})$ ]] || return 1
-		[ "$((10#${BASH_REMATCH[1]}))" -ge 8 ] && [ "$((10#${BASH_REMATCH[1]}))" -le 32 ] || return 1
-		nombre "${r%/*}" >/dev/null || return 1
-	done
-}
-
-# nom_valable NOM : adresse IPv4, ou nom DNS complet en minuscules.
-nom_valable() {
-	nombre "$1" >/dev/null && return
-	[ "${#1}" -le 200 ] && [[ "$1" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]
-}
-
-# dans ADRESSE LISTE : vrai si l'adresse appartient à l'un des réseaux.
-dans() {
-	local r a masque
-	a="$(nombre "$1")" || return 1
-	for r in ${2//,/ }; do
-		masque=$(((0xffffffff << (32 - 10#${r#*/})) & 0xffffffff))
-		[ $((a & masque)) != $(($(nombre "${r%/*}") & masque)) ] || return 0
-	done
-	return 1
-}
-
-# demander_reseau QUESTION DEFAUT : repose la question tant que la réponse n'est pas un réseau.
-demander_reseau() {
-	for _ in 1 2 3; do
-		demander "$1" "$2"
-		if reseaux_valables "$REPONSE"; then return 0; fi
-		echo "  Écrire un réseau comme 192.168.1.0/24, ou plusieurs séparés par des virgules."
-	done
-	arreter "aucun réseau valable"
-}
-
-# postes_ssh : adresses IPv4 des connexions SSH ouvertes en ce moment sur ce serveur.
-postes_ssh() {
-	ss -Htn state established 'sport = :22' 2>/dev/null | awk '{ print $NF }' |
-		sed -E 's/^\[::ffff:([0-9.]+)\]/\1/; s/:[0-9]+$//' | grep -E '^[0-9.]+$' | sort -u
 }
 
 # ------------------------------------------------------------------------------------------ étapes
@@ -124,10 +50,14 @@ controler_depart() {
 
 paquets() {
 	local p absents=()
-	titre "1/7 Paquets et heure du serveur"
-	for p in chronyd:chrony nft:nftables openssl:openssl curl:curl ssh-keygen:openssh-client; do
+	titre "2/6 Paquets et heure du serveur"
+	if [ -n "$DNS" ] && ! bash "$ICI/regler-dns.sh" "$DNS" ${DOMAINE:+"$DOMAINE"}; then
+		echo "Le serveur DNS du réseau n'a pas été changé. À refaire plus tard : $PREFIX/regler-dns.sh $DNS $DOMAINE"
+	fi
+	for p in chronyd:chrony openssl:openssl curl:curl ssh-keygen:openssh-client; do
 		command -v "${p%:*}" >/dev/null || absents+=("${p#*:}")
 	done
+	[ -f "$ZONES/iso3166.tab" ] || absents+=(tzdata)
 	if [ "${#absents[@]}" -gt 0 ]; then
 		echo "Installation de : ${absents[*]}"
 		export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
@@ -136,77 +66,162 @@ paquets() {
 		apt-get -q -y -o DPkg::Lock::Timeout=300 install "${absents[@]}" </dev/null ||
 			arreter "paquets impossibles à installer : ${absents[*]}. Lire les lignes « E: » ci-dessus"
 	fi
-	if ! bash "$ICI/regler-heure.sh" --public; then
-		echo "Les serveurs de temps publics ne répondent pas. Faire ouvrir UDP 123 et TCP 4460 vers Internet, ou"
-		echo "indiquer ceux du réseau : bash $ICI/regler-heure.sh NOM_DU_SERVEUR_DE_TEMPS"
-	fi
+	mettre_a_l_heure
 	echo
 	bash "$ICI/verifier-bastion.sh" --prerequis || continuer "Des points sont à corriger ci-dessus." ||
 		arreter "corriger les lignes « À CORRIGER »"
 }
 
+# mettre_a_l_heure : le fuseau du pays, puis la première source qui répond : serveur interne, serveurs publics
+# authentifiés (NTS), serveurs du pays sans authentification. Chaque échec donne sa cause.
+mettre_a_l_heure() {
+	if [ -n "$FUSEAU" ]; then
+		if timedatectl set-timezone "$FUSEAU"; then echo "Fuseau horaire : $FUSEAU."; else echo "Fuseau horaire $FUSEAU refusé : inchangé."; fi
+	fi
+	if [ -n "$NTP" ]; then
+		if bash "$ICI/regler-heure.sh" "$NTP"; then return; fi
+		echo "Le serveur de temps interne ne donne pas l'heure : essai des serveurs publics."
+	fi
+	if bash "$ICI/regler-heure.sh" --public; then return; fi
+	if [ -n "$PAYS" ]; then
+		echo "Repli sur les serveurs publics du pays, en NTP simple, sans authentification."
+		if bash "$ICI/regler-heure.sh" --pays "$PAYS"; then return; fi
+	fi
+	echo
+	echo "AUCUN serveur de temps ne répond : la cause est dans les lignes « ERREUR » ci-dessus. Sans heure juste,"
+	echo "les codes TOTP sont refusés et personne ne peut se connecter. Après correction :"
+	echo "  $PREFIX/regler-heure.sh --public     ou     $PREFIX/regler-heure.sh SERVEUR_INTERNE"
+}
+
+# reponses_valables : NOM est obligatoire, le reste peut être vide.
+reponses_valables() {
+	nom_valable "$NOM" || arreter "NOM n'est ni un nom complet ni une adresse IPv4 dans $REPONSES"
+	[ -z "$DNS" ] || ipv4 "$DNS" || arreter "DNS n'est pas une adresse IPv4 dans $REPONSES"
+	[ -z "$DOMAINE" ] || domaine_valable "$DOMAINE" || arreter "DOMAINE n'est pas un nom de domaine dans $REPONSES"
+	[ -z "$NTP" ] || nom_ou_adresse "$NTP" || arreter "NTP n'est ni un nom ni une adresse dans $REPONSES"
+	[ -z "$PAYS" ] || [[ "$PAYS" =~ ^[A-Z]{2}$ ]] || arreter "PAYS n'est pas un code à deux lettres dans $REPONSES"
+	[ -z "$FUSEAU" ] || [[ "$FUSEAU" =~ ^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z][A-Za-z0-9_+-]*)*$ ]] || arreter "FUSEAU est invalide dans $REPONSES"
+}
+nom_ou_adresse() { [[ "$1" != -* ]] && { ipv4 "$1" || domaine_valable "${1,,}"; }; }
+
 # relire_reponses : lues comme du texte, jamais exécutées, et contrôlées de nouveau.
 relire_reponses() {
 	local v
-	[ -s "$REPONSES" ] || arreter "$REPONSES est absent"
-	for v in NOM UTILISATEURS ADMINS CIBLES; do
+	for v in NOM DNS DOMAINE NTP PAYS FUSEAU; do
 		printf -v "$v" '%s' "$(sed -n "s/^$v=//p" "$REPONSES" | tail -n 1 | tr -d "[:space:]\"'")"
 	done
-	nom_valable "$NOM" || arreter "NOM n'est ni un nom complet ni une adresse IPv4 dans $REPONSES"
-	for v in UTILISATEURS ADMINS CIBLES; do
-		reseaux_valables "${!v}" || arreter "$v n'est pas un réseau valable dans $REPONSES"
-	done
+	reponses_valables
 }
 
-questions() {
-	local interface adresse reseau p admins
-	titre "2/7 Réglages"
-	if [ -e "$EN_COURS" ] && [ -s "$REPONSES" ]; then
-		relire_reponses
-		echo "Reprise avec les réponses déjà données : bastion $NOM, portail $UTILISATEURS, SSH $ADMINS, cibles $CIBLES."
-		demander "Les garder ? O pour oui, N pour répondre de nouveau" O
-		[ "${REPONSE^^}" = N ] || return 0
-	fi
-	interface="$(ip -4 route show default | sed -nE 's/.* dev ([^ ]+).*/\1/p' | head -n 1)"
-	adresse="$(ip -4 -o addr show ${interface:+dev "$interface"} scope global | awk '{ sub("/.*", "", $4); print $4; exit }')"
-	reseau="$(ip -4 route show ${interface:+dev "$interface"} scope link proto kernel | awk '$1 ~ "/" { print $1; exit }')"
-	reseaux_valables "$reseau" || reseau=""
-
-	echo "Entrée garde la valeur entre crochets. En cas de doute, garder toutes les valeurs proposées."
-	echo
-	echo "Nom que les utilisateurs taperont dans leur navigateur, par exemple bastion.exemple.lan. Il doit exister dans"
-	echo "le DNS. Sans nom, garder l'adresse du serveur : les consoles web et les clés FIDO2 seront indisponibles."
+question_nom() {
+	echo "Nom que les utilisateurs taperont dans leur navigateur, par exemple bastion.exemple.lan. S'il n'existe pas"
+	echo "encore dans le DNS, la fin de l'installation dira quoi créer. Une adresse IP est acceptée, mais les consoles"
+	echo "web et les clés FIDO2 seront alors indisponibles."
 	while :; do
-		demander "Nom ou adresse du bastion" "$adresse"
+		demander "Nom du bastion" "$(nom_propose "$(domaine_du_serveur /etc/resolv.conf)")"
+		# Personne au clavier : l'adresse, qui marche sans rien créer dans le DNS.
+		[ "$SANS_CLAVIER" = 0 ] || REPONSE="$(adresse_serveur)"
 		NOM="${REPONSE,,}"
 		! nom_valable "$NOM" || break
 		echo "  Écrire un nom complet, avec au moins un point, ou une adresse IPv4."
-		[ -t 0 ] || arreter "nom de bastion refusé : $NOM"
+		[ "$SANS_CLAVIER" = 0 ] || arreter "nom de bastion refusé : $NOM"
 	done
+	! ipv4 "$NOM" || echo "  ATTENTION : avec une adresse IP, pas de consoles web. Un nom se donne plus tard avec changer-nom.sh."
+}
+
+question_dns() {
 	echo
-	demander_reseau "Réseau des personnes qui ouvriront le portail" "$reseau"
-	UTILISATEURS="$REPONSE"
-	admins="$UTILISATEURS"
-	for p in $(postes_ssh); do dans "$p" "$admins" || admins+=",$p/32"; done
-	demander_reseau "Réseau des postes qui administrent ce serveur en SSH" "$admins"
-	ADMINS="$REPONSE"
-	for p in $(postes_ssh); do
-		dans "$p" "$ADMINS" || echo "  ATTENTION : $p est connecté en SSH et n'est pas dans $ADMINS. Le pare-feu le bloquera."
+	echo "Serveur DNS interne, par exemple 192.168.1.10 : c'est lui qui connaît le nom des équipements. Facultatif."
+	DNS="" DOMAINE=""
+	while :; do
+		demander "Adresse du serveur DNS interne (Entrée : garder celui du réseau)" ""
+		[ -n "$REPONSE" ] || return 0
+		! ipv4 "$REPONSE" || break
+		echo "  Écrire une adresse IPv4, comme 192.168.1.10, ou rien."
 	done
-	demander_reseau "Réseau des équipements à atteindre (postes, serveurs, consoles)" "$UTILISATEURS"
-	CIBLES="$REPONSE"
+	DNS="$REPONSE"
+	DOMAINE="$(domaine_du_serveur /etc/resolv.conf)"
+	ipv4 "$NOM" || DOMAINE="${NOM#*.}"
+	while :; do
+		demander "Domaine interne que ce serveur connaît" "$DOMAINE"
+		DOMAINE="${REPONSE,,}"
+		if [ -z "$DOMAINE" ] || domaine_valable "$DOMAINE"; then return 0; fi
+		echo "  Écrire un domaine, comme exemple.lan."
+		DOMAINE=""
+	done
+}
+
+question_heure() {
+	local actuel choix i defaut
+	echo
+	echo "Serveur de temps interne, par exemple 192.168.1.10 : souvent le contrôleur de domaine. Facultatif."
+	while :; do
+		demander "Nom ou adresse du serveur de temps interne (Entrée : serveurs publics)" ""
+		NTP="$REPONSE"
+		if [ -z "$NTP" ] || nom_ou_adresse "$NTP"; then break; fi
+		echo "  Écrire un nom, une adresse IPv4, ou rien."
+	done
+
+	# Le fuseau ne sert qu'à l'affichage et aux plages horaires : les codes TOTP suivent l'heure universelle.
+	PAYS="" FUSEAU=""
+	[ -f "$ZONES/iso3166.tab" ] || return 0
+	actuel="$(timedatectl show -p Timezone --value 2>/dev/null)" || actuel=""
+	defaut="$(awk -F '\t' -v f="$actuel" '!/^#/ && $3 == f { print substr($1, 1, 2); exit }' "$ZONES/zone.tab" 2>/dev/null)" || defaut=""
+	echo
+	echo "Pays où se trouve ce serveur, par son code (FR) ou son nom (France) : il donne le fuseau horaire."
+	while :; do
+		demander "Pays" "${defaut:-FR}"
+		[ "$SANS_CLAVIER" = 0 ] || return 0 # personne au clavier : fuseau inchangé
+		! PAYS="$(pays_connu "$REPONSE" "$ZONES")" || break
+		echo "  Pays inconnu. Écrire son code à deux lettres : FR, BE, CH, CA..."
+	done
+	mapfile -t choix < <(fuseaux "$PAYS" "$ZONES")
+	case "${#choix[@]}" in
+	0) return 0 ;;
+	1) FUSEAU="${choix[0]}" ;;
+	*)
+		echo "Ce pays a plusieurs fuseaux :"
+		defaut=1
+		for i in "${!choix[@]}"; do
+			printf '  %2d  %s\n' "$((i + 1))" "${choix[i]}"
+			[ "${choix[i]}" != "$actuel" ] || defaut=$((i + 1))
+		done
+		while :; do
+			demander "Numéro du fuseau" "$defaut"
+			if [[ "$REPONSE" =~ ^[1-9][0-9]?$ ]] && [ "$REPONSE" -le "${#choix[@]}" ]; then break; fi
+			echo "  Écrire un numéro de la liste."
+		done
+		FUSEAU="${choix[REPONSE - 1]}"
+		;;
+	esac
+}
+
+questions() {
+	titre "1/6 Réglages"
+	if [ -e "$EN_COURS" ] && [ -s "$REPONSES" ]; then
+		relire_reponses
+		echo "Reprise avec les réponses déjà données : bastion $NOM, DNS ${DNS:-du réseau}, heure ${NTP:-publique}, fuseau ${FUSEAU:-inchangé}."
+		demander "Les garder ? O pour oui, N pour répondre de nouveau" O
+		[ "${REPONSE^^}" = N ] || return 0
+	fi
+	echo "Entrée garde la valeur entre crochets."
+	echo
+	question_nom
+	question_dns
+	question_heure
+	reponses_valables
 
 	install -d -m 0700 "$SECRETS" "$SECRETS/tls"
 	{
-		echo "# Réponses données à l'installation. Après un changement : installer.sh --pare-feu (INSTALLATION.md)."
-		printf 'NOM=%s\nUTILISATEURS=%s\nADMINS=%s\nCIBLES=%s\n' "$NOM" "$UTILISATEURS" "$ADMINS" "$CIBLES"
+		echo "# Réponses données à l'installation. Pour changer : changer-nom.sh, regler-dns.sh, regler-heure.sh ($PREFIX)."
+		printf 'NOM=%s\nDNS=%s\nDOMAINE=%s\nNTP=%s\nPAYS=%s\nFUSEAU=%s\n' "$NOM" "$DNS" "$DOMAINE" "$NTP" "$PAYS" "$FUSEAU"
 	} >"$REPONSES"
 	touch "$EN_COURS"
 }
 
 fichiers() {
 	local f scripts
-	titre "3/7 Programme et comptes système"
+	titre "3/6 Programme et comptes système"
 	install -D -m 0755 "$SOURCE/bastion" "$PREFIX/bastion"
 	# La liste des scripts installés n'existe qu'à un endroit : celui qui les renouvelle.
 	read -ra scripts < <(sed -n 's/^SCRIPTS=(\(.*\))$/\1/p' "$ICI/mettre-a-jour.sh")
@@ -220,8 +235,8 @@ fichiers() {
 }
 
 secrets() {
-	local neuf noms
-	titre "4/7 Clé du coffre et certificat"
+	local neuf
+	titre "4/6 Clé du coffre et certificat"
 	if [ -s "$SECRETS/vault-key" ]; then
 		echo "Clé du coffre déjà présente : gardée."
 	else
@@ -248,33 +263,24 @@ secrets() {
 
 	if [ -s "$SECRETS/tls/cert.pem" ] && [ -s "$SECRETS/tls/key.pem" ]; then
 		echo "Certificat déjà présent : gardé."
+		certificat_couvre "$SECRETS/tls/cert.pem" "$NOM" ||
+			echo "ATTENTION : il ne couvre pas toutes les adresses de $NOM. Le refaire ensuite : $PREFIX/changer-nom.sh"
 	else
-		noms="DNS:$NOM,DNS:console.$NOM"
-		! nombre "$NOM" >/dev/null || noms="IP:$NOM"
-		(
-			umask 077
-			openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -sha256 \
-				-subj "/CN=Vigilium" -addext "subjectAltName=$noms" -addext "extendedKeyUsage=serverAuth" \
-				-keyout "$SECRETS/tls/key.pem" -out "$SECRETS/tls/cert.pem" 2>/dev/null
-		) || arreter "certificat impossible à créer"
-		chmod 0400 "$SECRETS/tls/key.pem" "$SECRETS/tls/cert.pem"
+		creer_certificat "$NOM" "$SECRETS/tls" || arreter "certificat impossible à créer"
 		echo "Certificat auto-signé créé pour $NOM. Le navigateur affichera un avertissement."
 	fi
 }
 
 demarrer() {
-	local s
-	titre "5/7 Démarrage des services"
-	# Surcharges, comme « systemctl edit » : une mise à jour ne les touche pas.
-	for s in portal gateway; do install -d -m 0755 "/etc/systemd/system/bastion-$s.service.d"; done
+	titre "5/6 Démarrage des services"
+	# Surcharge, comme « systemctl edit » : une mise à jour ne la touche pas.
+	install -d -m 0755 /etc/systemd/system/bastion-portal.service.d
 	printf '[Service]\nEnvironment=BASTION_HOST=%s\n' "$NOM" >/etc/systemd/system/bastion-portal.service.d/installation.conf
-	printf '[Service]\nEnvironment=BASTION_RESEAUX=%s\n' "$CIBLES" >/etc/systemd/system/bastion-gateway.service.d/installation.conf
 	systemctl daemon-reload
 	systemctl enable --quiet bastion-gateway bastion-portal bastion-maj.timer bastion-verifs.timer
 	systemctl restart bastion-gateway bastion-portal bastion-maj.timer bastion-verifs.timer
-	# « curl -k » : le serveur se parle à lui-même, sans secret, pour savoir si le portail répond.
 	for _ in $(seq 30); do
-		if curl -fsk --noproxy '*' --max-time 5 --resolve "$NOM:443:127.0.0.1" "https://$NOM/login" -o /dev/null; then
+		if portail_repond ""; then
 			echo "Le portail répond."
 			return
 		fi
@@ -286,7 +292,7 @@ demarrer() {
 
 administrateur() {
 	local sortie
-	titre "6/7 Premier administrateur"
+	titre "6/6 Premier administrateur"
 	for _ in 1 2 3; do
 		demander "Identifiant" admin
 		IDENTIFIANT="${REPONSE,,}"
@@ -303,60 +309,7 @@ administrateur() {
 	arreter "compte non créé : journalctl -t bastion"
 }
 
-# regles : le modèle livré, avec les réseaux de ce serveur.
-regles() {
-	sed -E "s#^define USERS .*#define USERS    = { ${UTILISATEURS//,/, } }#
-		s#^define CIBLES .*#define CIBLES   = { ${CIBLES//,/, } }#
-		/set admin_ssh/,/}/ s#elements = .*#elements = { ${ADMINS//,/, } }#
-		s/^([[:space:]]*)# (meta skuid \"?bastion-maj\"? tcp dport 443 accept)/\1\2/" "$SOURCE/deploy/bastion.nft"
-}
-
-parefeu() {
-	titre "7/7 Pare-feu"
-	echo "Entrées permises : portail (443) depuis $UTILISATEURS, SSH (22) depuis $ADMINS. Le reste est bloqué."
-	regles >"$REGLES"
-	nft -c -f "$REGLES" || arreter "règles refusées par nftables : $REGLES"
-	{
-		echo 'flush ruleset'
-		cat "$REGLES"
-	} >"$REGLES.complet"
-	{
-		echo 'flush ruleset'
-		nft list ruleset
-	} >/etc/bastion-precedent.nft
-
-	# Retour automatique, tenu par systemd : il a lieu même si cette connexion est coupée.
-	systemctl stop "$RETOUR.timer" 2>/dev/null || true
-	systemd-run --quiet --collect --unit="$RETOUR" --on-active=300 --timer-property=AccuracySec=1s \
-		/bin/sh -c 'nft -f /etc/bastion-precedent.nft || { nft flush ruleset; ufw reload; }'
-	nft -f "$REGLES.complet"
-	echo
-	echo "Pare-feu en place POUR 5 MINUTES. Sans confirmation, l'ancien réglage revient tout seul."
-	echo "  - En SSH : ouvrir une DEUXIÈME connexion à ce serveur. Si elle marche, revenir ici et taper OUI."
-	echo "  - Au clavier et à l'écran du serveur : taper OUI."
-	if ! continuer "Le serveur est toujours joignable ?"; then
-		systemctl stop "$RETOUR.timer" 2>/dev/null || true
-		nft -f /etc/bastion-precedent.nft || nft flush ruleset
-		rm -f "$REGLES.complet"
-		echo "Pare-feu retiré : ce serveur n'est PAS filtré. Le poser plus tard : bash $ICI/installer.sh --pare-feu"
-		return
-	fi
-	systemctl stop "$RETOUR.timer" 2>/dev/null || true
-	nft -f "$REGLES.complet" # confirmé après le délai : le retour a déjà retiré les règles
-	[ ! -e /etc/nftables.conf ] || [ -e /etc/nftables.conf.origine ] || cp /etc/nftables.conf /etc/nftables.conf.origine
-	mv -T "$REGLES.complet" /etc/nftables.conf
-	if command -v ufw >/dev/null && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null; then
-		ufw disable >/dev/null 2>&1 || true
-		nft -f /etc/nftables.conf
-		echo "ufw est désactivé : ces règles le remplacent."
-	fi
-	systemctl enable --quiet nftables
-	echo "Pare-feu actif, y compris après un redémarrage."
-}
-
 resume() {
-	local empreinte
-	empreinte="$(openssl x509 -in "$SECRETS/tls/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=//')"
 	rm -f "$EN_COURS"
 	systemctl start bastion-verifs 2>/dev/null || true
 	titre "Vérification"
@@ -366,18 +319,32 @@ resume() {
 ================================================================================
  VIGILIUM EST INSTALLÉ
 
- 1. Ouvrir dans un navigateur :  https://$NOM
+ 1. LE NOM DANS LE DNS
+$(conseil_dns "$NOM" "$(adresse_serveur)")
+
+ 2. PARE-FEU : CE SERVEUR N'EST PAS FILTRÉ. Aucune règle n'a été posée, aucune n'a été changée.
+    À l'administrateur du réseau de le protéger, ici ou sur le pare-feu de l'entreprise :
+      Vers ce serveur   TCP 443 depuis les utilisateurs, TCP 22 depuis les administrateurs, rien d'autre
+      Vers le réseau    TCP et UDP 53 (DNS), UDP 123 et TCP 4460 (heure)
+      Vers Internet     TCP 80 et 443 (correctifs Ubuntu, versions de Vigilium)
+      Équipements       TCP 5900 (VNC), 22 (SSH), 443 (consoles web), ou les ports réglés sur leurs fiches
+    Un modèle facultatif, à adapter, est livré : $SOURCE/deploy/bastion.nft
+
+ 3. SE CONNECTER :  https://$NOM
     Avec le certificat créé ici, le navigateur affiche un avertissement. Avant de
     l'accepter, comparer l'empreinte SHA-256 du certificat :
-    $empreinte
+    $(empreinte_certificat "$SECRETS/tls/cert.pem")
 
- 2. Se connecter :
       Identifiant             $IDENTIFIANT
       Mot de passe provisoire $PROVISOIRE
+
     Il vaut 24 heures et ne sera plus affiché. Préparer sur un téléphone une
     application de codes (TOTP) : elle est demandée tout de suite.
 
- 3. Copier la clé du coffre HORS de ce serveur, dans un gestionnaire de mots de
+ 4. RÉSEAU DES ÉQUIPEMENTS : dans le portail, page « Paramètres », donner la plage où ils se
+    trouvent, par exemple 192.168.1.0/24. Tant qu'elle est vide, les consoles web sont refusées.
+
+ 5. Copier la clé du coffre HORS de ce serveur, dans un gestionnaire de mots de
     passe. Sans elle, les sauvegardes sont illisibles. Pour l'afficher :
     cat $SECRETS/vault-key
 ================================================================================
@@ -385,8 +352,8 @@ FIN
 }
 
 principal() {
-	if [ $# -gt 1 ] || { [ $# = 1 ] && [ "$1" != --pare-feu ]; }; then
-		sed -n '2,9s/^# \{0,1\}//p' "$0" >&2
+	if [ $# -gt 0 ]; then
+		sed -n '2,8s/^# \{0,1\}//p' "$0" >&2
 		exit 2
 	fi
 	ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -394,20 +361,13 @@ principal() {
 	# shellcheck source=deploy/scripts/lib-maj.sh
 	. "$ICI/lib-maj.sh"
 	trap a_la_sortie EXIT
-	if [ $# = 1 ]; then
-		[ "$(id -u)" = 0 ] || arreter "ce script se lance en root. Taper d'abord : sudo -i"
-		relire_reponses
-		parefeu
-		return
-	fi
 	controler_depart
-	paquets
 	questions
+	paquets
 	fichiers
 	secrets
 	demarrer
 	administrateur
-	parefeu
 	resume
 }
 
