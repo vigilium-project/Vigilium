@@ -16,7 +16,7 @@ import (
 // cibles, TOTP inscrit pour alex.
 func prepRehome(t *testing.T) (*env, string) {
 	e := setup(t)
-	e.exec(`INSERT INTO role_perms VALUES(5,'targets',2)`)
+	e.exec(`INSERT INTO role_perms VALUES(5,'targets',2),(5,'accounts',2)`)
 	e.cibleRotation(1, "svc", "ancien", "127.0.0.0/8")
 	return e, e.enrolTOTP(1)
 }
@@ -90,7 +90,7 @@ func TestRehome(t *testing.T) {
 			t.Errorf("secret non re-scellé pour les nouveaux réseaux : lisible %q", sec)
 		}
 		var nb int
-		e.d.QueryRow(`SELECT count(*) FROM audit WHERE event='cible.adresse_changee'`).Scan(&nb)
+		e.d.QueryRow(`SELECT count(*) FROM audit WHERE event='cible.adresse_changee' AND detail LIKE '%motif : changement d''adresse'`).Scan(&nb)
 		if nb != 1 {
 			t.Errorf("journal cible.adresse_changee = %d, attendu 1", nb)
 		}
@@ -147,11 +147,16 @@ func TestRehome(t *testing.T) {
 		}
 	})
 
-	t.Run("droit d'édition des cibles exigé", func(t *testing.T) {
-		e, secret := prepRehome(t)
-		e.exec(`DELETE FROM role_perms WHERE role_id=5 AND perm='targets'`)
-		if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24"}); st != 403 {
-			t.Errorf("attendu 403 sans droit, reçu %d", st)
-		}
-	})
+	for _, perm := range []string{"targets", "accounts"} {
+		t.Run("droit d'édition exigé : "+perm, func(t *testing.T) {
+			e, secret := prepRehome(t)
+			e.exec(`DELETE FROM role_perms WHERE role_id=5 AND perm=?`, perm)
+			if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24"}); st != 403 {
+				t.Errorf("attendu 403 sans droit, reçu %d", st)
+			}
+			if h, _, _ := e.etatCible(t); h != "127.0.0.1" {
+				t.Errorf("adresse modifiée sans droit : %q", h)
+			}
+		})
+	}
 }

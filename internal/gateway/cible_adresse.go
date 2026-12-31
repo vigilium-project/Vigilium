@@ -55,7 +55,7 @@ func netsPour(host, champ string) (string, error) {
 }
 
 // targetRehome change l'adresse d'une cible SSH ou VNC. Tout est revérifié ici, jamais par le portail :
-// droit d'édition des cibles, motif, facteur frais (TOTP ou code e-mail, sans quoi aucun changement).
+// droits d'édition des cibles ET des comptes (le secret est re-scellé), motif, facteur frais (TOTP ou code e-mail, sans quoi aucun changement).
 // La passerelle lit le secret du compte avec l'ANCIEN contexte (réseaux actuels), puis le re-scelle avec
 // les NOUVEAUX réseaux : le secret ne peut ainsi partir que vers une adresse acceptée ici, après facteur
 // frais. L'empreinte de clé d'hôte SSH est conservée : une autre machine à la nouvelle adresse sera
@@ -68,16 +68,20 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
-	lvl := 0
-	if s != nil {
-		if lvl, err = access.Level(ctx, g.DB, s.UserID, "targets"); err != nil {
+	if s == nil {
+		reply(w, 403, map[string]string{"error": "accès refusé"})
+		return
+	}
+	for _, perm := range []string{"targets", "accounts"} {
+		lvl, err := access.Level(ctx, g.DB, s.UserID, perm)
+		if err != nil {
 			g.fail(w, err)
 			return
 		}
-	}
-	if lvl != access.Edit {
-		reply(w, 403, map[string]string{"error": "accès refusé"})
-		return
+		if lvl != access.Edit {
+			reply(w, 403, map[string]string{"error": "accès refusé"})
+			return
+		}
 	}
 	var in struct {
 		Machine                 int64
@@ -87,8 +91,9 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	if !body(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Motif) == "" {
-		reply(w, 400, map[string]string{"error": "motif requis"})
+	in.Motif = strings.TrimSpace(in.Motif)
+	if in.Motif == "" || len(in.Motif) > 600 {
+		reply(w, 400, map[string]string{"error": "motif requis (150 caractères au plus)"})
 		return
 	}
 	// Action sensible : facteur frais AVANT toute lecture ou écriture. Sans lui, rien ne change.
@@ -174,7 +179,7 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 		etatSecret = "re-scellé pour les nouveaux réseaux"
 	}
 
-	detail := fmt.Sprintf("%s : %s vers %s, réseaux %s, %s ; empreinte SSH conservée", name, oldHost, host, nets, etatSecret)
+	detail := fmt.Sprintf("%s : %s vers %s, réseaux %s, %s ; empreinte SSH conservée ; motif : %s", name, oldHost, host, nets, etatSecret, in.Motif)
 	// Trace de la demande AVANT la transaction : le journal écrit via la base, la transaction tient
 	// le verrou d'écriture. Une demande sans issue est ensuite marquée en échec.
 	if err := audit.Log(ctx, g.DB, s.Name, clientIP(r), "cible.adresse_demandee", detail); err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/vigilium-project/vigilium/internal/fond"
 )
@@ -26,48 +27,61 @@ func (p *Portal) fondPage(c *req) error {
 	if err := c.p.db.QueryRowContext(c.ctx(), `SELECT type FROM fond_connexion WHERE id=1`).Scan(&typ); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	fr, err := c.frais()
+	if err != nil {
+		return err
+	}
 	return c.render("fond", "fond", "Fond de connexion", "Image affichée derrière la page de connexion.",
-		map[string]any{"Present": typ != "", "Type": typ})
+		map[string]any{"Present": typ != "", "Max": fond.MaxFichier >> 20, "Frais": fr})
 }
 
-// fondPost relaie un changement de fond à la passerelle, qui vérifie le droit complet, le facteur frais
-// et traite l'image. Le portail borne la lecture à la taille de l'image et ne la décode jamais.
+// fondPost règle ou remet par défaut le fond de la page de connexion. La route est réservée à
+// l'administrateur complet ; la passerelle tranche le facteur frais, exigé avant de toucher à l'image.
+// L'image est traitée ICI (contenu, dimensions, réencodage) et jamais dans la passerelle, qui détient la
+// clé du coffre. Rien n'est écrit si l'image est refusée. Le changement est journalisé avant d'être fait.
 func (p *Portal) fondPost(c *req) error {
-	if err := c.r.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
-		return bad("Formulaire invalide ou image trop volumineuse.")
+	if err := c.r.ParseMultipartForm(fond.MaxFichier); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		return bad(fmt.Sprintf("Formulaire invalide, ou image trop grande (%d Mio au plus).", fond.MaxFichier>>20))
 	}
-	payload := map[string]any{"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": "totp"}
-	texte := "Fond de connexion enregistré."
-	if c.f("do") == "defaut" {
-		payload["Reset"] = true
-		texte = "Fond de connexion remis par défaut."
-	} else {
+	motif := c.f("motif")
+	if motif == "" || len(motif) > 600 {
+		return bad("Un motif est requis (150 caractères au plus).")
+	}
+	defaut := c.f("do") == "defaut"
+	var data []byte
+	if !defaut {
 		fh, _, err := c.r.FormFile("fichier")
 		if err != nil {
 			return bad("Choisissez une image PNG, JPEG ou WebP.")
 		}
 		defer fh.Close()
-		data, err := io.ReadAll(io.LimitReader(fh, fond.MaxFichier+1))
-		if err != nil {
+		if data, err = io.ReadAll(io.LimitReader(fh, fond.MaxFichier+1)); err != nil {
 			return bad("Lecture de l'image impossible.")
 		}
-		if len(data) > fond.MaxFichier {
-			return bad(fmt.Sprintf("Image trop grande : %d Mio au plus.", fond.MaxFichier>>20))
-		}
-		payload["Image"] = data
 	}
-	code, out, err := c.call("/fond/definir", payload)
+	msg, err := c.totpFrais("Code refusé : le fond n'a pas été changé.")
 	if err != nil {
 		return err
 	}
-	if code != 200 {
-		msg, _ := out["error"].(string)
-		if msg == "" {
-			msg = "Fond refusé."
-		}
+	if msg != "" {
 		return bad(msg)
 	}
-	return c.done(texte, "/fond")
+	if defaut {
+		if err := c.change("fond.connexion.remis", "fond par défaut ; motif : "+motif, c.sql(`DELETE FROM fond_connexion WHERE id=1`)); err != nil {
+			return err
+		}
+		return c.done("Fond de connexion remis par défaut.", "/fond")
+	}
+	sur, typ, err := fond.Traiter(data)
+	if err != nil {
+		return bad("Image refusée : " + err.Error() + ".")
+	}
+	if err := c.change("fond.connexion.regle", fmt.Sprintf("%s, %d o ; motif : %s", typ, len(sur), motif), c.sql(
+		`INSERT INTO fond_connexion(id,type,image,maj) VALUES(1,?,?,?)
+ON CONFLICT(id) DO UPDATE SET type=excluded.type, image=excluded.image, maj=excluded.maj`, typ, sur, time.Now().Unix())); err != nil {
+		return err
+	}
+	return c.done("Fond de connexion enregistré.", "/fond")
 }
 
 // fondImage sert le fond de connexion : route fixe, sans authentification (la page de connexion en a

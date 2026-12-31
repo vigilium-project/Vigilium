@@ -3,6 +3,9 @@
 // TOUJOURS réencodée (métadonnées retirées, EXIF compris), réduite si elle est trop grande, et ses
 // dimensions sont lues et bornées AVANT tout décodage (bombe de décompression). Les décodages
 // simultanés sont limités.
+//
+// Le traitement tourne dans le portail, jamais dans la passerelle : un décodeur d'images lit des octets
+// venus de l'extérieur, et le processus qui détient la clé du coffre n'a pas à en porter le risque.
 package fond
 
 import (
@@ -13,18 +16,19 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"runtime/debug"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // décodeur WebP, enregistré pour image.DecodeConfig et image.Decode
 )
 
 const (
-	MaxFichier = 2 << 20    // octets acceptés pour l'image d'origine
+	MaxFichier = 8 << 20    // octets acceptés pour l'image d'origine
 	MaxCote    = 8000       // plus grande dimension d'origine acceptée (pixels)
-	MaxPixels  = 36_000_000 // largeur × hauteur d'origine acceptés avant décodage
+	MaxPixels  = 16_000_000 // largeur × hauteur d'origine acceptés : un décodage tient dans la mémoire du portail (512 Mio)
 	MaxRendu   = 1920       // plus grand côté de l'image conservée
 	MaxSortie  = 1 << 20    // au-delà de cette taille en PNG, on réencode en JPEG
-	decodages  = 2          // décodages simultanés au plus ; un de plus est refusé, sans file d'attente
+	decodages  = 1          // un seul décodage à la fois ; un de plus est refusé, sans file d'attente
 )
 
 var sem = make(chan struct{}, decodages)
@@ -76,7 +80,10 @@ func Traiter(data []byte) (out []byte, typ string, err error) {
 
 	select {
 	case sem <- struct{}{}:
-		defer func() { <-sem }()
+		defer func() {
+			debug.FreeOSMemory() // rendre la mémoire du décodage avant d'en accepter un autre
+			<-sem
+		}()
 	default:
 		return nil, "", ErrOccupe
 	}

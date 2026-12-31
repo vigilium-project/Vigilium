@@ -617,10 +617,10 @@ func (p *Portal) targetPost(c *req) error {
 		return err
 	}
 	if c.f("do") == "adresse" {
-		// Changement d'adresse : seule voie, la passerelle revérifie droit, motif, TOTP frais et réseaux,
+		// Changement d'adresse : seule voie, la passerelle revérifie droits, motif, facteur frais et réseaux,
 		// puis écrit tout en une fois (adresse, réseaux du compte, secret re-scellé).
 		code, out, err := c.call("/target/rehome", map[string]any{"Machine": c.id(), "Host": c.f("newhost"), "Nets": c.f("acc_nets"),
-			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": "totp"})
+			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur")})
 		if err != nil {
 			return err
 		}
@@ -773,7 +773,7 @@ func (p *Portal) targetPost(c *req) error {
 	}
 	if m.host != old["host"].(string) {
 		// Pas de changement d'adresse par ce formulaire : il ne passe pas par la passerelle.
-		return bad("Pour changer l'adresse, utilisez le bloc « Changer l'adresse » (motif et code TOTP exigés).")
+		return bad("Pour changer l'adresse, utilisez le bloc « Changer l'adresse » (motif et code de validation exigés).")
 	}
 	l := c.ids("group")
 	if err := c.change("cible.modifiee", fmt.Sprintf("%s (%s), %s:%d, groupes : %s", m.name, m.kind, m.host, m.port, c.names("mgroups", l...)), func(tx *sql.Tx) error {

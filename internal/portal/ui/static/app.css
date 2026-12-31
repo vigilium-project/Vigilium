@@ -59,6 +59,7 @@ p.t{font-weight:500;margin:12px 0 5px}
 .panel ul{padding-left:18px}
 label.t{display:block;font-weight:500;margin:12px 0 5px}
 label.t:first-child{margin-top:0}
+label>span.t{display:block;font-weight:500;margin:12px 0 5px}
 input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;border:1px solid #9fb0b7;border-radius:8px;padding:9px 12px;background:#fff;color:var(--ink);font:inherit}
 input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,input[type=search]:focus,select:focus,textarea:focus{border-color:var(--acc)}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--acc);margin:2px 0 0}

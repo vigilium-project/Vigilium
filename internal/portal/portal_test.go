@@ -1619,19 +1619,23 @@ func TestPageMaj(t *testing.T) {
 	}
 }
 
-// TestFichierEnvoiPlafondPortail : la route /fichier/envoi accepte au-delà de 64 Kio jusqu'au
-// plafond de transfert (relayé sans être chargé en mémoire), refuse au-delà avec un message de taille,
-// et refuse net quand le transfert est désactivé côté serveur. Les autres routes restent à 64 Kio.
+// TestFichierEnvoiPlafondPortail : la route /fichier/envoi relaie au-delà de 64 Kio sans plafond propre
+// (la passerelle, seule à connaître BASTION_FT_CAP, décide) et rend tel quel le refus de la passerelle.
+// Les autres routes restent à 64 Kio.
 func TestFichierEnvoiPlafondPortail(t *testing.T) {
 	s := setup(t)
 	full := s.user(1, 6, auth.StageFull)
-	recu := -1
+	recu, refus := -1, false
 	sock := filepath.Join(t.TempDir(), "gw.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gw := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refus {
+			http.Error(w, "fichier trop grand (plafond 1 Mio)", http.StatusRequestEntityTooLarge)
+			return
+		}
 		n, _ := io.Copy(io.Discard, r.Body)
 		recu = int(n)
 		w.WriteHeader(http.StatusOK)
@@ -1651,28 +1655,21 @@ func TestFichierEnvoiPlafondPortail(t *testing.T) {
 		return w
 	}
 
-	p.FichierCap = 1 << 20
-	t.Run("200 Kio passent le portail", func(t *testing.T) {
-		w := envoi(200 << 10)
-		if w.Code != 200 || recu != 200<<10 {
-			t.Errorf("code %d, octets reçus par la passerelle %d, attendu 200 et %d", w.Code, recu, 200<<10)
-		}
-	})
-	t.Run("au-delà du plafond : 413, rien relayé", func(t *testing.T) {
+	t.Run("2 Mio passent le portail", func(t *testing.T) {
 		w := envoi(2 << 20)
-		if w.Code != http.StatusRequestEntityTooLarge || recu != -1 {
-			t.Errorf("code %d, relayé %d octets ; attendu 413 et rien relayé", w.Code, recu)
+		if w.Code != 200 || recu != 2<<20 {
+			t.Errorf("code %d, octets reçus par la passerelle %d, attendu 200 et %d", w.Code, recu, 2<<20)
 		}
 	})
-	t.Run("transfert désactivé côté serveur : refus net", func(t *testing.T) {
-		p.FichierCap = 0
-		w := envoi(10)
-		if w.Code != http.StatusForbidden || recu != -1 || !strings.Contains(w.Body.String(), "désactivé") {
-			t.Errorf("code %d, relayé %d ; attendu 403 sans relais", w.Code, recu)
+	t.Run("le refus de la passerelle arrive au navigateur", func(t *testing.T) {
+		refus = true
+		defer func() { refus = false }()
+		w := envoi(2 << 20)
+		if w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "fichier trop grand") {
+			t.Errorf("code %d, corps %q ; attendu le 413 de la passerelle", w.Code, w.Body)
 		}
 	})
 	t.Run("la limite de 64 Kio reste sur les autres routes", func(t *testing.T) {
-		p.FichierCap = 1 << 20
 		r := httptest.NewRequest("POST", "https://bastion.test/login", bytes.NewReader(make([]byte, 200<<10)))
 		r.AddCookie(&http.Cookie{Name: gateway.Cookie, Value: full})
 		w := httptest.NewRecorder()
