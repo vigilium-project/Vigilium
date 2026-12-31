@@ -147,10 +147,12 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	cible := adresseCible(scheme, p.host, port)
 	bocal := g.bocal(p.web.session)
+	transport, fermer := g.transportWeb(p, port, &act, r.Header.Get("Upgrade") != "")
+	defer fermer()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = scheme
-			pr.Out.URL.Host = cible // cosmétique : la connexion réelle passe par DialContext/DialTLSContext
+			pr.Out.URL.Host = cible // cosmétique : la connexion réelle passe par transportWeb
 			pr.Out.Host = cible
 			pr.Out.URL.Path = cheminWeb(pr.In)
 			pr.Out.URL.RawPath = strings.TrimPrefix(pr.In.URL.RawPath, "/web")
@@ -177,31 +179,7 @@ func (g *Gateway) serveWeb(w http.ResponseWriter, r *http.Request) {
 			}
 			return versConsole(res, r.Host)
 		},
-		Transport: &http.Transport{
-			// HTTPS : la seule façon de joindre la cible est une connexion TLS épinglée anti-SSRF.
-			// HTTP : connexion en clair, toujours validée anti-SSRF (dialPort enforceNet=true). Le
-			// proxy choisit l'un ou l'autre selon le scheme de l'URL de sortie. On ignore network/addr
-			// fournis par le transport ; la cible vient du plan vérifié.
-			DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				c, err := g.webDial(ctx, p, port)
-				if err != nil {
-					return nil, err
-				}
-				act.suivre(c)
-				return connActive{c, &act}, nil
-			},
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				c, err := g.dialPort(ctx, p, port, true)
-				if err != nil {
-					return nil, err
-				}
-				act.suivre(c)
-				return connActive{c, &act}, nil
-			},
-			// Pas de mise en commun entre requêtes : chaque requête rouvre une connexion.
-			// Plus lent (un handshake par requête en HTTPS) mais simple et sûr ; optimisation possible plus tard.
-			DisableKeepAlives: true,
-		},
+		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("relais web", "machine", p.mName, "err", err)
 			direWeb(w, http.StatusBadGateway, "Console web arrêtée. "+messageWeb(err))
@@ -296,7 +274,8 @@ func (g *Gateway) webMagasin(ctx context.Context, machineID int64) (*confiance.M
 // appartenir aux réseaux du compte, p.networks, TOUJOURS exigés pour le web comme pour le SSH), puis
 // épinglée par empreinte via webproxy.ConfigTLS. Si aucune empreinte n'est épinglée, ConfigTLS rend
 // confiance.ErrVide (remonté tel quel) : la première confiance doit être faite avant tout accès.
-func (g *Gateway) webDial(ctx context.Context, p *plan, port int) (*tls.Conn, error) {
+// annonces liste les protocoles proposés (ALPN), sans effet sur la confiance.
+func (g *Gateway) webDial(ctx context.Context, p *plan, port int, annonces ...string) (*tls.Conn, error) {
 	mag, err := g.webMagasin(ctx, p.machine)
 	if err != nil {
 		return nil, err
@@ -305,6 +284,7 @@ func (g *Gateway) webDial(ctx context.Context, p *plan, port int) (*tls.Conn, er
 	if err != nil {
 		return nil, err // ErrVide si rien n'est épinglé : première confiance requise
 	}
+	cfg.NextProtos = annonces
 	raw, err := g.dialPort(ctx, p, port, true)
 	if err != nil {
 		return nil, err
@@ -335,6 +315,7 @@ func (g *Gateway) webInspecter(ctx context.Context, p *plan, port int) (confianc
 	}
 	defer raw.Close()
 	cfg, insp := webproxy.ConfigInspection(p.host)
+	cfg.NextProtos = []string{"h2", "http/1.1"} // sans annonce, certains équipements ferment la connexion
 	tc := tls.Client(raw, cfg)
 	err = tc.HandshakeContext(ctx) // renvoie webproxy.ErrInspection ; le certificat est capturé au passage
 	tc.Close()

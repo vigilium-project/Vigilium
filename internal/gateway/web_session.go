@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -289,13 +290,34 @@ type activiteWeb struct {
 	vu           atomic.Int64               // instant du dernier envoi vers la cible
 	recu, envoye atomic.Int64               // octets
 	adresse      atomic.Pointer[netip.Addr] // adresse de l'équipement réellement jointe
+
+	mu    sync.Mutex // protège conns et finie
+	conns []net.Conn
+	finie bool
 }
 
-// suivre note l'adresse jointe.
+// suivre note l'adresse jointe et garde la connexion, pour la fermer avec la requête.
 func (a *activiteWeb) suivre(c net.Conn) {
 	if t, ok := c.RemoteAddr().(*net.TCPAddr); ok {
 		ip := t.AddrPort().Addr().Unmap()
 		a.adresse.Store(&ip)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.finie { // la requête s'est arrêtée pendant la connexion
+		c.Close()
+		return
+	}
+	a.conns = append(a.conns, c)
+}
+
+// fermer ferme les connexions de la requête vers l'équipement.
+func (a *activiteWeb) fermer() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.finie = true
+	for _, c := range a.conns {
+		c.Close()
 	}
 }
 
