@@ -552,6 +552,23 @@ func (g *Gateway) refuserHorsUltra(ctx context.Context, w http.ResponseWriter, u
 	return true
 }
 
+// refusFichier dit pourquoi un transfert ne peut pas avoir lieu, une condition à la fois : zone de
+// transfert désactivée côté serveur (BASTION_FT_CAP à 0), droit d'envoi ou de réception absent de
+// l'autorisation. Renvoie ok à vrai si les deux conditions sont réunies. Le droit reste exigé ici,
+// côté passerelle ; le portail ne décide jamais.
+func (g *Gateway) refusFichier(p *plan, droit access.Features) (string, bool) {
+	if g.depot == nil {
+		return "transfert de fichiers désactivé sur le serveur (BASTION_FT_CAP)", false
+	}
+	if !p.grant.Features.Has(droit) {
+		if droit == access.FileSend {
+			return p.mName + " : droit d'envoi de fichier absent de l'autorisation", false
+		}
+		return p.mName + " : droit de réception de fichier absent de l'autorisation", false
+	}
+	return "", true
+}
+
 // fichierEnvoi reçoit un fichier du navigateur (HTTPS, relayé par le portail) et le pousse vers le
 // poste. Tout est revérifié ici : session, ticket, autorisation et droit FileSend. Le fichier est
 // d'abord déposé dans la zone dédiée (plafond, quota, SHA-256 exacts) puis envoyé sur une connexion
@@ -574,15 +591,21 @@ func (g *Gateway) fichierEnvoi(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "accès refusé", http.StatusForbidden)
 		return
 	}
-	if g.depot == nil || !p.grant.Features.Has(access.FileSend) {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : envoi de fichier non autorisé")
-		http.Error(w, "transfert non autorisé", http.StatusForbidden)
+	if msg, ok := g.refusFichier(p, access.FileSend); !ok {
+		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
+		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
 	st, err := g.depot.recevoir(r.URL.Query().Get("nom"), http.MaxBytesReader(w, r.Body, g.FichierCap+1))
 	if err != nil {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+err.Error())
-		http.Error(w, "fichier refusé : "+err.Error(), http.StatusBadRequest)
+		code, msg := http.StatusBadRequest, "fichier refusé : "+err.Error()
+		if errors.Is(err, errFichierTropGrand) {
+			code, msg = http.StatusRequestEntityTooLarge, "fichier trop grand (plafond "+strconv.FormatInt(g.FichierCap>>20, 10)+" Mio)"
+		} else if errors.Is(err, errQuotaDepot) {
+			code, msg = http.StatusInsufficientStorage, "quota de la zone de transfert atteint"
+		}
+		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
+		http.Error(w, msg, code)
 		return
 	}
 	defer g.depot.supprimer(st)
@@ -651,9 +674,9 @@ func (g *Gateway) fichierReception(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "accès refusé", http.StatusForbidden)
 		return
 	}
-	if g.depot == nil || !p.grant.Features.Has(access.FileRecv) {
-		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : réception de fichier non autorisée")
-		http.Error(w, "transfert non autorisé", http.StatusForbidden)
+	if msg, ok := g.refusFichier(p, access.FileRecv); !ok {
+		audit.Log(ctx, g.DB, name, ip, "session.fichier_refuse", p.mName+" : "+msg)
+		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
 	nom := r.URL.Query().Get("nom")

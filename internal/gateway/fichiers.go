@@ -11,6 +11,13 @@ import (
 	"sync"
 )
 
+// Erreurs typées du dépôt : elles permettent à la passerelle de répondre par un message distinct
+// (fichier trop grand pour le plafond, ou zone pleine) au lieu d'un refus générique.
+var (
+	errFichierTropGrand = errors.New("fichier trop grand")
+	errQuotaDepot       = errors.New("quota de la zone de transfert atteint")
+)
+
 // nomSur assainit un nom de fichier reçu pour un transfert. Il n'autorise qu'un nom simple,
 // sans chemin : pas de séparateur, pas de « . » ni « .. », pas de caractère de contrôle, taille
 // bornée. C'est la première barrière contre la traversée de chemin (modèle courtier : le fichier
@@ -111,7 +118,7 @@ func (d *depot) recevoir(nom string, r io.Reader) (*fichierStocke, error) {
 		limite = reste
 	}
 	if limite <= 0 {
-		return nil, errors.New("quota du dépôt atteint")
+		return nil, errQuotaDepot
 	}
 
 	f, err := os.CreateTemp(d.racine, "ft-*")
@@ -133,7 +140,10 @@ func (d *depot) recevoir(nom string, r io.Reader) (*fichierStocke, error) {
 	}
 	if n > limite {
 		os.Remove(chemin)
-		return nil, errors.New("fichier trop grand ou quota dépassé")
+		if n > d.capFichier {
+			return nil, errFichierTropGrand
+		}
+		return nil, errQuotaDepot
 	}
 	return &fichierStocke{chemin: chemin, nom: sr, taille: n, sha: hex.EncodeToString(h.Sum(nil))}, nil
 }
@@ -164,7 +174,7 @@ func (d *depot) recevoirDepuis(nom string, lire func(w io.Writer, borne int64) (
 		limite = reste
 	}
 	if limite <= 0 {
-		return nil, errors.New("quota du dépôt atteint")
+		return nil, errQuotaDepot
 	}
 
 	f, err := os.CreateTemp(d.racine, "ft-*")

@@ -546,6 +546,60 @@ func TestFichierEnvoi(t *testing.T) {
 	})
 }
 
+// TestFichierRefusDistinct vérifie que chaque condition manquante du transfert a son propre message,
+// journalisé, et non le même « transfert non autorisé » : serveur désactivé, droit d'envoi absent,
+// droit de réception absent, fichier trop grand (413).
+func TestFichierRefusDistinct(t *testing.T) {
+	e := setup(t)
+	port, _ := e.cibleFichier()
+	e.exec(`UPDATE machines SET port=? WHERE id=1`, port)
+	petit := []byte("abc")
+
+	t.Run("serveur : transfert désactivé (plafond 0)", func(t *testing.T) {
+		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend|access.FileRecv)
+		e.g.FichierCap = 0
+		if err := e.g.PreparerFichiers(); err != nil {
+			t.Fatal(err)
+		}
+		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", petit)
+		if code != http.StatusForbidden || !strings.Contains(corps, "désactivé sur le serveur") {
+			t.Errorf("serveur désactivé : code %d, corps %q", code, corps)
+		}
+	})
+
+	e.g.FichierDir = t.TempDir()
+	e.g.FichierCap = 1 << 20
+	e.g.FichierQuota = 4 << 20
+	if err := e.g.PreparerFichiers(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("droit d'envoi absent", func(t *testing.T) {
+		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileRecv)
+		code, corps := e.posterFichier(e.ticket(1, nil), "a.txt", petit)
+		if code != http.StatusForbidden || !strings.Contains(corps, "droit d'envoi") {
+			t.Errorf("droit d'envoi absent : code %d, corps %q", code, corps)
+		}
+	})
+
+	t.Run("droit de réception absent", func(t *testing.T) {
+		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
+		code, corps, _ := e.getFichier(e.ticket(1, nil), "export.bin")
+		if code != http.StatusForbidden || !strings.Contains(corps, "droit de réception") {
+			t.Errorf("droit de réception absent : code %d, corps %q", code, corps)
+		}
+	})
+
+	t.Run("fichier au-delà du plafond : 413", func(t *testing.T) {
+		e.exec(`UPDATE grants SET features=? WHERE id=1`, access.FileSend)
+		code, corps := e.posterFichier(e.ticket(1, nil), "gros.bin", bytes.Repeat([]byte("x"), 2<<20))
+		if code != http.StatusRequestEntityTooLarge || !strings.Contains(corps, "trop grand") {
+			t.Errorf("fichier trop grand : code %d, corps %q", code, corps)
+		}
+		e.depotVide()
+	})
+}
+
 // servirReception joue le rôle du poste pour un téléchargement : il lit la demande, envoie l'en-tête
 // (nom + sizeH), puis le contenu en un bloc brut, puis la fin de transfert.
 func servirReception(c net.Conn, contenu []byte) {

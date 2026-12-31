@@ -56,6 +56,11 @@ type Portal struct {
 
 	CertCouvre func(nom string) bool // le certificat servi couvre-t-il ce nom DNS (nil si inconnu)
 
+	// Plafond d'un fichier transféré, en octets (BASTION_FT_CAP, même valeur que la passerelle). Il ne
+	// sert qu'à borner la seule route /fichier/envoi ; la passerelle reste seule à décider. 0 = transfert
+	// désactivé côté serveur.
+	FichierCap int64
+
 	// Annuaires AD/LDAP connus, par nom (la valeur d'auth_source d'un utilisateur). Vide = aucun
 	// annuaire configuré : tous les comptes s'authentifient localement. Rempli par cmd/bastion.
 	Annuaires map[string]ldapauth.Config
@@ -302,9 +307,42 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if r.URL.Path == "/fichier/envoi" && r.Method == http.MethodPost {
+			// Route de transfert seule : plafond aligné sur BASTION_FT_CAP et délai de lecture relevé
+			// (le délai du serveur coupe un envoi long). Le fichier est relayé, jamais chargé en mémoire.
+			if p.bornerEnvoi(w, r) {
+				return
+			}
+		} else {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			if r.URL.Path == "/fichier/reception" && r.Method == http.MethodGet {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fichierDelai))
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// fichierDelai borne la durée d'un transfert de fichier côté portail (lecture d'un envoi, écriture
+// d'un téléchargement). Il rejoint le délai de la passerelle (cinq minutes).
+const fichierDelai = 5 * time.Minute
+
+// bornerEnvoi applique à /fichier/envoi son plafond propre : refus net si le transfert est désactivé
+// côté serveur, refus 413 si la taille annoncée dépasse le plafond, sinon corps borné au plafond et
+// délai de lecture relevé. Renvoie vrai si la réponse est déjà écrite (refus) ; faux si l'envoi est
+// accepté et doit être relayé.
+func (p *Portal) bornerEnvoi(w http.ResponseWriter, r *http.Request) bool {
+	if p.FichierCap <= 0 {
+		http.Error(w, "transfert de fichiers désactivé sur le serveur (BASTION_FT_CAP)", http.StatusForbidden)
+		return true
+	}
+	if r.ContentLength > p.FichierCap {
+		http.Error(w, "fichier trop grand (plafond "+strconv.FormatInt(p.FichierCap>>20, 10)+" Mio)", http.StatusRequestEntityTooLarge)
+		return true
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, p.FichierCap+1)
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(fichierDelai))
+	return false
 }
 
 func clientIP(r *http.Request) string {
