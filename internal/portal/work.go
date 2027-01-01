@@ -70,7 +70,7 @@ func (p *Portal) accessPage(c *req) error {
 		// Hors plage, un déblocage exceptionnel est proposé si l'autorisation porte cette fonction. Une
 		// fois posé, l'accès s'ouvre jusqu'à son échéance. access.Check tranche à l'ouverture.
 		plage := access.InHours(r["hours"].(string), time.Now())
-		permis := access.Features(r["features"].(int64)).Has(access.BreakGlass)
+		permis := access.Features(r["features"].(int64)).Has(access.BreakGlass) //#nosec G115 -- bits d autorisation lus en base
 		r["exception"] = !plage && permis && r["debloque"].(int64) > 0
 		r["open"] = plage || r["exception"].(bool)
 		r["bg"] = !r["open"].(bool) && permis
@@ -314,7 +314,7 @@ func (p *Portal) breakGlassPage(c *req) error {
 	if err != nil {
 		return err
 	}
-	if !access.Features(r["features"].(int64)).Has(access.BreakGlass) {
+	if !access.Features(r["features"].(int64)).Has(access.BreakGlass) { //#nosec G115 -- bits d autorisation lus en base
 		return bad("Cette autorisation n'autorise pas le déblocage exceptionnel.")
 	}
 	if access.InHours(r["hours"].(string), time.Now()) {

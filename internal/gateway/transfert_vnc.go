@@ -181,7 +181,7 @@ func (u *posteUltra) Envoyer(_ context.Context, l []string, taille int64, f *os.
 	}
 	stop := context.AfterFunc(u.fin, func() { u.conn.Close() })
 	defer stop()
-	if err := u.t.Envoyer(chemin.Joindre(chemin.VNC, ici, nom), uint64(taille), time.Now(), f); err != nil {
+	if err := u.t.Envoyer(chemin.Joindre(chemin.VNC, ici, nom), uint64(taille), time.Now(), f); err != nil { //#nosec G115 -- taille de fichier positive
 		return traduire(err)
 	}
 	if es, err = u.t.Lister(ici, maxEntrees); err != nil {

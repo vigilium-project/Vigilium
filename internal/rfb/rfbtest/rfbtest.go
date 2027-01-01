@@ -27,7 +27,7 @@ func message(ct byte, param uint16, size uint32, data []byte) []byte {
 	b := []byte{7, ct}
 	b = binary.LittleEndian.AppendUint16(b, param)
 	b = binary.BigEndian.AppendUint32(b, size)
-	b = binary.BigEndian.AppendUint32(b, uint32(len(data)))
+	b = binary.BigEndian.AppendUint32(b, uint32(len(data))) //#nosec G115 -- longueur d un message de test borne
 	return append(b, data...)
 }
 
@@ -91,8 +91,8 @@ func (p Poste) Servir(c io.ReadWriter) {
 				c.Write(append(message(4, 0, erreur, data), 0xFF, 0xFF, 0xFF, 0xFF))
 				continue
 			}
-			c.Write(append(message(4, 0, uint32(len(contenu)), append(data, ",12/31/2026 10:00"...)), 0, 0, 0, 0))
-			if _, err := io.ReadFull(c, h[:]); err != nil || h[1] != 4 { // feu vert du client
+			c.Write(append(message(4, 0, uint32(len(contenu)), append(data, ",12/31/2026 10:00"...)), 0, 0, 0, 0)) //#nosec G115 -- longueur d un contenu de test borne
+			if _, err := io.ReadFull(c, h[:]); err != nil || h[1] != 4 {                                           // feu vert du client
 				return
 			}
 			if binary.BigEndian.Uint32(h[4:]) == erreur {
@@ -168,10 +168,10 @@ func (p Poste) dossier(c io.Writer, nom string, large bool) {
 			attributs = 0x410
 		}
 		binary.LittleEndian.PutUint32(b, attributs)
-		ft := uint64(info.ModTime().Unix())*10000000 + 116444736000000000
-		binary.LittleEndian.PutUint32(b[20:], uint32(ft))
+		ft := uint64(info.ModTime().Unix())*10000000 + 116444736000000000 //#nosec G115 -- horodatage de test
+		binary.LittleEndian.PutUint32(b[20:], uint32(ft))                 //#nosec G115 -- horodatage de test, octets bas
 		binary.LittleEndian.PutUint32(b[24:], uint32(ft>>32))
-		binary.LittleEndian.PutUint32(b[32:], uint32(info.Size()))
+		binary.LittleEndian.PutUint32(b[32:], uint32(info.Size())) //#nosec G115 -- taille de fichier de test
 		param := uint16(1)
 		if large {
 			param |= 0x8000

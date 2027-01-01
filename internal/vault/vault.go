@@ -137,7 +137,7 @@ func (r *Recorder) block(p []byte, last bool) error {
 	b := r.v.Seal(recCtx(r.name, r.n, last), p)
 	r.n++
 	var h [4]byte
-	binary.BigEndian.PutUint32(h[:], uint32(len(b)))
+	binary.BigEndian.PutUint32(h[:], uint32(len(b))) //#nosec G115 -- longueur d une trame en memoire bornee
 	frame := append(h[:], b...)
 	if _, err := r.w.Write(frame); err != nil {
 		return err

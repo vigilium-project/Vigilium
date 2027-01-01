@@ -133,6 +133,8 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Aucun secret dans le code ni dans l'historique
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner .
+      - name: Analyse statique de sécurité (gosec)
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0 -quiet -include=G115 ./...
 
   parcours:
     name: Parcours complet dans un navigateur

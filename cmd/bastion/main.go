@@ -51,7 +51,7 @@ func envMiB(k string, defMiB uint64) uint64 {
 // capFichier est le plafond d'un fichier transféré, en octets (BASTION_FT_CAP, en Mio). Le défaut
 // est 100 Mio : une valeur de 0 coupe le transfert, et une valeur déjà posée est respectée.
 func capFichier() int64 {
-	return int64(envMiB("BASTION_FT_CAP", 100))
+	return int64(envMiB("BASTION_FT_CAP", 100)) //#nosec G115 -- plafond en Mio pose par l exploitant via variable d environnement
 }
 
 // envInt lit un entier dans une variable d'environnement.
@@ -206,7 +206,7 @@ func runGateway(ctx context.Context) error {
 	// le transfert ; le droit FileSend/FileRecv reste requis par autorisation.
 	g.FichierDir = env("BASTION_FT_DIR", filepath.Join(dataDir(), "transfert"))
 	g.FichierCap = capFichier()
-	g.FichierQuota = int64(envMiB("BASTION_FT_QUOTA", 2048))
+	g.FichierQuota = int64(envMiB("BASTION_FT_QUOTA", 2048)) //#nosec G115 -- quota en Mio pose par l exploitant via variable d environnement
 	if err := g.PreparerFichiers(); err != nil {
 		return err
 	}

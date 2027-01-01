@@ -265,7 +265,7 @@ func clientInit(c io.ReadWriter, extra bool, info, method string) ([]byte, strin
 		if len(u) > 127 {
 			u = u[:127]
 		}
-		msg = []byte{1 | 2 | 4, byte(len(u) * 2)}
+		msg = []byte{1 | 2 | 4, byte(len(u) * 2)} //#nosec G115 -- longueur bornee a 127 caracteres UTF-16 juste au-dessus
 		for _, x := range u {
 			msg = binary.LittleEndian.AppendUint16(msg, x)
 		}

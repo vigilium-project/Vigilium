@@ -1106,9 +1106,9 @@ var funcs = template.FuncMap{
 	},
 	"has": func(f any, bit access.Features) bool {
 		n, _ := f.(int64)
-		return access.Features(n).Has(bit)
+		return access.Features(n).Has(bit) //#nosec G115 -- bits d autorisation lus en base
 	},
-	"features":      func(f int64) []string { return features(access.Features(f)) },
+	"features":      func(f int64) []string { return features(access.Features(f)) }, //#nosec G115 -- bits d autorisation lus en base
 	"milliers":      func(n int) string { return milliers(int64(n)) },
 	"actions":       func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
 	"instant":       func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },

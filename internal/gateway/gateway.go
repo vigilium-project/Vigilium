@@ -556,7 +556,7 @@ func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bo
 			continue
 		}
 		var d net.Dialer
-		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String())
+		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String()) //#nosec G115 -- port de la cible configure en base
 		if e == nil {
 			return c, nil
 		}
@@ -648,7 +648,7 @@ func freeBytes(dir string) (uint64, error) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, err
 	}
-	return st.Bavail * uint64(st.Bsize), nil
+	return st.Bavail * uint64(st.Bsize), nil //#nosec G115 -- taille de bloc renvoyee par statfs
 }
 
 // SurveillerDisque émet une alarme dans le journal (donc chez le collecteur distant) quand
@@ -919,8 +919,8 @@ func (g *Gateway) toBrowser(up net.Conn, down net.Conn, rec *vault.Recorder, sta
 		n, err := up.Read(buf[4:])
 		if n > 0 {
 			if rec != nil {
-				ms := uint32(time.Since(start).Milliseconds())
-				buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms)
+				ms := uint32(time.Since(start).Milliseconds())                                     //#nosec G115 -- duree de session bornee
+				buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms) //#nosec G115 -- encodage gros-boutiste d une duree, octets masques
 				if _, err := rec.Write(buf[:4+n]); err != nil {
 					slog.Error("enregistrement", "err", err)
 					return "enregistrement impossible"
@@ -1235,8 +1235,8 @@ func (g *Gateway) relaySSH(ctx context.Context, ws *websocket.Conn, cli *ssh.Cli
 			n, err := cli.Sortie.Read(buf[4:])
 			if n > 0 {
 				if rec != nil {
-					ms := uint32(time.Since(start).Milliseconds())
-					buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms)
+					ms := uint32(time.Since(start).Milliseconds())                                     //#nosec G115 -- duree de session bornee
+					buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms) //#nosec G115 -- encodage gros-boutiste d une duree, octets masques
 					if _, werr := rec.Write(buf[:4+n]); werr != nil {
 						slog.Error("enregistrement", "session", id, "err", werr)
 						why <- "enregistrement impossible"

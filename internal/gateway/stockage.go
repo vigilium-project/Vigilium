@@ -73,7 +73,7 @@ func (g *Gateway) relever(ctx context.Context) (*releveStockage, error) {
 			continue
 		}
 		if info, err := e.Info(); err == nil {
-			l.octets += uint64(info.Size())
+			l.octets += uint64(info.Size()) //#nosec G115 -- taille de fichier renvoyee par le systeme, positive
 			l.nombre++
 			presents[e.Name()] = true
 		}
@@ -178,6 +178,6 @@ func espace(dir string) (libres, total uint64, err error) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, 0, err
 	}
-	bloc := uint64(st.Bsize)
+	bloc := uint64(st.Bsize) //#nosec G115 -- taille de bloc renvoyee par statfs
 	return st.Bavail * bloc, (st.Blocks - st.Bfree + st.Bavail) * bloc, nil
 }

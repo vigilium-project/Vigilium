@@ -153,7 +153,7 @@ func (c *req) points(m mesure) []point {
 		taille := ""
 		if t, err := c.one(`SELECT page_count*page_size AS n FROM pragma_page_count(),pragma_page_size()`); err == nil {
 			n, _ := t["n"].(int64)
-			taille = humanBytes(uint64(n)) + ", "
+			taille = humanBytes(uint64(n)) + ", " //#nosec G115 -- compteur d octets positif lu en base
 		}
 		l = append(l, point{"base", "Base de données", "ok", "Opérationnelle", "lecture et écriture, " + taille + controle})
 	} else {
