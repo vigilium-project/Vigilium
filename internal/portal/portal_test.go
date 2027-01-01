@@ -564,6 +564,53 @@ func TestCibleVNCChiffre(t *testing.T) {
 	}
 }
 
+// Le panneau d'inspection/épinglage du certificat VeNCrypt n'apparaît que pour une cible VNC dont le
+// chiffrement est activé. L'inspection appelle la passerelle (/cible/empreinte-vnc) et propose
+// l'empreinte lue ; l'épinglage puis le retrait écrivent la même table machine_certs que les
+// consoles web.
+func TestCibleVNCInspectionEpinglage(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull) // rôle 1 : targets=2 (édition)
+	s.exec(`INSERT INTO accounts(id,name,username,networks) VALUES(1,'c','adm','127.0.0.1/32')`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,vnc_chiffre,account_id) VALUES(1,'poste','127.0.0.1',5900,'none',0,'vnc',1,1)`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,vnc_chiffre) VALUES(2,'clair','127.0.0.2',5900,'none',0,'vnc',0)`)
+
+	const fp = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+
+	// Le panneau n'apparaît que si le chiffrement est activé.
+	if b := s.do(admin, "GET", "/targets/1", "").Body.String(); !strings.Contains(b, "Certificat du poste VNC") {
+		t.Fatal("panneau d'épinglage VNC absent alors que le chiffrement est activé")
+	}
+	if b := s.do(admin, "GET", "/targets/2", "").Body.String(); strings.Contains(b, "Certificat du poste VNC") {
+		t.Fatal("panneau d'épinglage VNC présent alors que le chiffrement est désactivé")
+	}
+
+	// Inspection : la passerelle renvoie l'empreinte, la page la propose à l'épinglage.
+	recus := s.repond(200, map[string]any{"empreinte": fp, "expire": 1900000000})
+	w := s.do(admin, "POST", "/targets/1", "do=inspect-vnc")
+	if b := w.Body.String(); w.Code != 200 || !strings.Contains(b, fp) || !strings.Contains(b, "Épingler cette empreinte") {
+		t.Fatalf("inspection VNC : %d, empreinte proposée absente", w.Code)
+	}
+	if len(*recus) != 1 || !strings.HasPrefix((*recus)[0], "/cible/empreinte-vnc ") {
+		t.Fatalf("appel passerelle attendu sur /cible/empreinte-vnc : %q", *recus)
+	}
+
+	// Épinglage : écrit machine_certs.
+	s.do(admin, "POST", "/targets/1", "do=pin&fingerprint="+fp+"&expires=1900000000")
+	var n int
+	s.d.QueryRow(`SELECT count(*) FROM machine_certs WHERE machine_id=1 AND fingerprint=?`, fp).Scan(&n)
+	if n != 1 {
+		t.Fatalf("empreinte non épinglée : %d", n)
+	}
+
+	// Retrait : supprime la ligne.
+	s.do(admin, "POST", "/targets/1", "do=unpin&fingerprint="+fp)
+	s.d.QueryRow(`SELECT count(*) FROM machine_certs WHERE machine_id=1`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("empreinte non retirée : %d", n)
+	}
+}
+
 // À la création d'une cible, les identifiants saisis créent un compte relié à la cible (1 pour
 // 1), avec le réseau autorisé déduit de l'IP (/32). SSH exige un identifiant ; un hôte DNS sans
 // réseau explicite est refusé ; sans rien saisir, la cible est créée seule.

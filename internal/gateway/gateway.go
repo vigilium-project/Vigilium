@@ -170,7 +170,8 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /coffre/lier", g.coffreLier)
 	m.HandleFunc("POST /cible/cle-ssh", g.cleSSHLire)
 	m.HandleFunc("POST /cible/cle-ssh/valider", g.cleSSHValider)
-	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
+	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte)     // inspection du cert d'une console web (première confiance)
+	m.HandleFunc("POST /cible/empreinte-vnc", g.vncEmpreinte) // inspection du cert VeNCrypt d'une cible VNC (première confiance)
 	m.HandleFunc("POST /stockage", g.stockage)
 	m.HandleFunc("POST /fichier/ouvrir", g.fichierOuvrir)
 	m.HandleFunc("POST /fichier/liste", g.fichierListe)
@@ -788,6 +789,81 @@ func (g *Gateway) tlsVNC(ctx context.Context, p *plan) (*tls.Config, error) {
 		return nil, confiance.ErrVide
 	}
 	return webproxy.ConfigTLS(p.host, mag, nil)
+}
+
+// vncInspecter ouvre une connexion d'INSPECTION vers le serveur VeNCrypt d'une cible VNC (dial
+// anti-SSRF, poignée RFB puis VeNCrypt jusqu'à la poignée TLS, qui capture le certificat feuille et
+// s'interrompt) et rend son empreinte SHA-256 ainsi que sa date d'expiration (NotAfter). À n'utiliser
+// que pour la première confiance : montrer l'empreinte à l'administrateur avant épinglage. Aucune
+// donnée ne transite ; la poignée TLS est volontairement refusée (webproxy.ErrInspection).
+func (g *Gateway) vncInspecter(ctx context.Context, p *plan) (confiance.Empreinte, time.Time, error) {
+	var zero confiance.Empreinte
+	// Sous le délai du portail (15 s), pour qu'il reçoive la raison au lieu d'abandonner avant.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	raw, err := g.dialPort(ctx, p, p.port, true)
+	if err != nil {
+		return zero, time.Time{}, err
+	}
+	defer raw.Close()
+	cfg, insp := webproxy.ConfigInspection(p.host)
+	err = rfb.InspecterVeNCrypt(raw, cfg) // renvoie webproxy.ErrInspection ; le certificat est capturé au passage
+	if insp.Feuille == nil {
+		if err == nil || errors.Is(err, webproxy.ErrInspection) {
+			err = confiance.ErrSansCert
+		}
+		return zero, time.Time{}, err
+	}
+	return confiance.Calculer(insp.Feuille), insp.Feuille.NotAfter, nil
+}
+
+// vncEmpreinte lit et renvoie l'empreinte SHA-256 du certificat présenté par le serveur VeNCrypt
+// d'une cible VNC (première confiance), pour que l'administrateur la vérifie puis l'épingle au
+// portail. Jamais d'épinglage automatique : ce point ne fait que LIRE l'empreinte. Réservé au droit
+// « targets » (édition). Aucune donnée ne transite (vncInspecter interrompt la poignée). L'anti-SSRF
+// reste exigé : la cible est jointe via les réseaux de son compte, comme pour un accès ; un compte
+// relié est donc nécessaire (il donne le réseau où la cible peut être jointe).
+func (g *Gateway) vncEmpreinte(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s, err := g.session(r)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	niveau := 0
+	if s != nil {
+		if niveau, err = access.Level(ctx, g.DB, s.UserID, "targets"); err != nil {
+			g.fail(w, err)
+			return
+		}
+	}
+	if niveau < access.Edit {
+		reply(w, 403, map[string]string{"error": "accès refusé"})
+		return
+	}
+	var in struct{ Machine int64 }
+	if !body(w, r, &in) {
+		return
+	}
+	p := &plan{sess: s, machine: in.Machine}
+	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,m.port,a.networks FROM machines m JOIN accounts a ON a.id=m.account_id WHERE m.id=? AND m.kind='vnc'`, in.Machine).
+		Scan(&p.mName, &p.host, &p.port, &p.networks)
+	if errors.Is(err, sql.ErrNoRows) {
+		reply(w, 400, map[string]string{"error": "enregistrez d'abord les identifiants de cette cible VNC : ils donnent le réseau où elle peut être jointe"})
+		return
+	}
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	emp, exp, err := g.vncInspecter(ctx, p)
+	if err != nil {
+		slog.Warn("inspection VNC", "machine", in.Machine, "err", err)
+		repondreRaison(w, 502, raisonWeb(err))
+		return
+	}
+	audit.Log(ctx, g.DB, s.Name, clientIP(r), "cible.cert_inspecte", fmt.Sprintf("machine %d (VNC) : %s", in.Machine, emp.String()))
+	reply(w, 200, map[string]any{"empreinte": emp.String(), "expire": exp.Unix()})
 }
 
 func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip string) string {

@@ -810,6 +810,25 @@ func (p *Portal) targetPost(c *req) error {
 		exp, _ := out["expire"].(float64)
 		return c.target(map[string]any{"Inspected": fp, "Expire": int64(exp)})
 	}
+	if c.f("do") == "inspect-vnc" {
+		// Inspection VeNCrypt : la passerelle borne l'accès sur les réseaux du compte relié à la
+		// cible VNC (un compte est donc requis). L'empreinte lue est proposée à l'épinglage (do=pin),
+		// qui écrit la même table machine_certs que les consoles web.
+		code, out, err := c.call("/cible/empreinte-vnc", map[string]any{"Machine": c.id()})
+		if err != nil {
+			return err
+		}
+		if code != 200 {
+			msg, _ := out["error"].(string)
+			if msg == "" {
+				msg = "Inspection impossible."
+			}
+			return bad(msg)
+		}
+		fp, _ := out["empreinte"].(string)
+		exp, _ := out["expire"].(float64)
+		return c.target(map[string]any{"Inspected": fp, "Expire": int64(exp)})
+	}
 	if c.f("do") == "pin" {
 		fp := c.f("fingerprint")
 		if _, err := confiance.ParseEmpreinte(fp); err != nil {
