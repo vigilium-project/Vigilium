@@ -96,7 +96,7 @@ Les lignes sont en JSON. Une ligne `"level":"ERROR"` signale un vrai problème.
 
 Recommandé avant toute mise en service. Deux voies, au choix.
 
-**Le plus simple : l'envoi intégré.** Dans **Paramètres → Journal distant**, indiquer l'adresse et le port du
+**Le plus simple : l'envoi intégré.** Dans la page **Paramètres**, section **Journal distant**, indiquer l'adresse et le port du
 collecteur (6514 par défaut), au besoin épingler son certificat (PEM), puis activer. La passerelle recopie
 alors chaque ligne du journal vers le collecteur en TCP chiffré par TLS (RFC 5424), reprend sans trou ni
 doublon après une coupure, et le bouton **Tester l'envoi** vérifie l'adresse et le certificat. Enregistrer

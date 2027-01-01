@@ -20,8 +20,7 @@
 {{if .P.full}}<a href="/maj" {{if eq .Nav "maj"}}aria-current="page"{{end}}>{{icone "download"}}<span class="nom">Mise à jour</span></a>
 <a href="/parametres" {{if eq .Nav "parametres"}}aria-current="page"{{end}}>{{icone "settings"}}<span class="nom">Paramètres</span></a>
 <a href="/fond" {{if eq .Nav "fond"}}aria-current="page"{{end}}>{{icone "image"}}<span class="nom">Fond de connexion</span></a>
-<a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>{{icone "mail"}}<span class="nom">Réglages SMTP</span></a>
-<a href="/syslog" {{if eq .Nav "syslog"}}aria-current="page"{{end}}>{{icone "scroll-text"}}<span class="nom">Journal distant</span></a>{{end}}
+<a href="/smtp" {{if eq .Nav "smtp"}}aria-current="page"{{end}}>{{icone "mail"}}<span class="nom">Réglages SMTP</span></a>{{end}}
 </div>
 <div class="me"><details class="profil"><summary title="{{.Me.Display}}, {{.Role}} : mon compte"><span class="avatar" aria-hidden="true">{{initiales .Me.Display}}</span><span class="nom"><b>{{.Me.Display}}</b><small>{{.Role}}</small><small>{{.Facteur}}</small></span>{{icone "chevron-up"}}</summary><div class="compte"><a href="/password">{{icone "lock"}}Mot de passe</a><a href="/profil">{{icone "fingerprint"}}Mes clés</a></div></details><form method="post" action="/logout"><button title="Se déconnecter" aria-label="Se déconnecter">{{icone "log-out"}}</button></form></div></nav>
 <div class="corps">{{if or .Cherche .Cloche}}<div class="haut">{{if .Cherche}}<form class="cherche" role="search" method="get" action="/recherche">{{icone "search"}}<input type="search" name="q" maxlength="64" minlength="2" required placeholder="Rechercher un équipement, un utilisateur, une session" aria-label="Recherche dans tout le bastion"></form>{{end}}{{with .Cloche}}<a class="cloche" href="/alertes" title="Centre d'alertes" aria-label="Centre d'alertes">{{icone "bell"}}{{template "compte" .}}</a>{{end}}</div>{{end}}
@@ -83,21 +82,6 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <div class="actions"><button class="btn s" {{if or (not .D.Moi) (not $s.host)}}disabled{{end}}>Tester l'envoi</button></div></form></div>
 {{template "end"}}{{end}}
 
-{{define "syslog"}}{{template "top" .}}{{$s := .D.S}}
-<div class="cols"><form class="panel" method="post"><h2 class="titre">{{icone "scroll-text"}}Collecteur distant (syslog)</h2>
-<p class="etat">{{if $s.enabled}}<span class="tag ok">Envoi activé</span>{{else}}<span class="tag">Envoi désactivé</span>{{end}}</p><p class="note">Recopie chaque ligne du journal d'audit vers un collecteur syslog distant, en TCP chiffré par TLS (RFC 5424). Le journal local reste la référence : cette copie permet de repérer un effacement (numéro manquant) ou une altération (empreinte). Enregistrer est une action sensible : elle exige un facteur frais.</p>
-<label class="chk"><input type="checkbox" name="enabled" value="1" {{if $s.enabled}}checked{{end}}><span>Activer l'envoi vers le collecteur</span></label>
-<div class="paire"><div><label class="t" for="h">Collecteur</label><input id="h" type="text" name="host" value="{{$s.host}}" maxlength="255" placeholder="collecteur.exemple.fr"></div>
-<div><label class="t" for="po">Port</label><input id="po" type="number" name="port" min="1" max="65535" value="{{$s.port}}"></div></div>
-<label class="t" for="ca">Certificat du collecteur (PEM, facultatif)</label><textarea id="ca" name="ca" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{$s.ca_cert}}</textarea><small class="note">Épingle le certificat (ou le CA) du collecteur : seul lui est alors accepté. Laissé vide : vérification par les autorités de certification du système.</small>
-<h3>Validation</h3>
-{{template "frais" .D.Frais}}
-<div class="actions"><button class="btn">Enregistrer</button></div></form>
-<form class="panel" method="post"><h2 class="titre">{{icone "play"}}Tester l'envoi</h2><input type="hidden" name="do" value="tester">
-<p class="note">Ouvre une connexion au collecteur <b>enregistré</b> et lui envoie une ligne d'essai, même si l'envoi n'est pas encore activé. La cause d'un échec est affichée telle quelle.</p>
-<div class="actions"><button class="btn s" {{if not $s.host}}disabled{{end}}>Tester l'envoi</button></div></form></div>
-{{template "end"}}{{end}}
-
 {{define "parametres"}}{{template "top" .}}{{$g := .D.Plage}}
 <div class="cols"><form class="panel" method="post" action="/parametres/plage" id="plage"><h2 class="titre">{{icone "network"}}Plage des équipements</h2>
 <p class="note">Adresses que les consoles web peuvent joindre, ainsi que les postes VNC sans mot de passe. Tout ce qui est en dehors est refusé. La boucle locale et les adresses de lien local sont toujours refusées.</p>
@@ -133,6 +117,17 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <label class="t" for="tf">Numéro de la fiche</label><input id="tf" type="number" name="fiche" min="1" required>
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn s">Lire la fiche</button></div></form>{{end}}</div>
+{{$s := .D.S}}<div class="cols" id="syslog"><form class="panel" method="post" action="/parametres/syslog"><h2 class="titre">{{icone "scroll-text"}}Journal distant (collecteur syslog)</h2>
+<p class="etat">{{if $s.enabled}}<span class="tag ok">Envoi activé</span>{{else}}<span class="tag">Envoi désactivé</span>{{end}}</p><p class="note">Recopie chaque ligne du journal d'audit vers un collecteur syslog distant, en TCP chiffré par TLS (RFC 5424). Le journal local reste la référence : cette copie permet de repérer un effacement (numéro manquant) ou une altération (empreinte). Enregistrer est une action sensible : elle exige un facteur frais.</p>
+<label class="chk"><input type="checkbox" name="enabled" value="1" {{if $s.enabled}}checked{{end}}><span>Activer l'envoi vers le collecteur</span></label>
+<div class="paire"><div><label class="t" for="h">Collecteur</label><input id="h" type="text" name="host" value="{{$s.host}}" maxlength="255" placeholder="collecteur.exemple.fr"></div>
+<div><label class="t" for="po">Port</label><input id="po" type="number" name="port" min="1" max="65535" value="{{$s.port}}"></div></div>
+<label class="t" for="ca">Certificat du collecteur (PEM, facultatif)</label><textarea id="ca" name="ca" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{$s.ca_cert}}</textarea><small class="note">Épingle le certificat (ou le CA) du collecteur : seul lui est alors accepté. Laissé vide : vérification par les autorités de certification du système.</small>
+{{template "frais" .D.Frais}}
+<div class="actions"><button class="btn">Enregistrer</button></div></form>
+<form class="panel" method="post" action="/parametres/syslog"><h2 class="titre">{{icone "play"}}Tester l'envoi</h2><input type="hidden" name="do" value="tester">
+<p class="note">Ouvre une connexion au collecteur <b>enregistré</b> et lui envoie une ligne d'essai, même si l'envoi n'est pas encore activé. La cause d'un échec est affichée telle quelle.</p>
+<div class="actions"><button class="btn s" {{if not $s.host}}disabled{{end}}>Tester l'envoi</button></div></form></div>
 {{template "end"}}{{end}}
 
 {{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><form class="panel" method="post" action="{{.Action}}"><img class="brandmark" src="/static/logo.svg" alt=""><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>

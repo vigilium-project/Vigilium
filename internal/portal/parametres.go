@@ -50,8 +50,14 @@ func (c *req) parametres(lu map[string]any) error {
 	if err != nil {
 		return err
 	}
+	// Réglages du collecteur syslog distant (non secrets : état, hôte, port, certificat, curseur). La
+	// passerelle seule les écrit ; ici, simple lecture pour afficher la section « Journal distant ».
+	s, err := c.one(`SELECT enabled,host,port,ca_cert,envoye FROM syslog WHERE id=1`)
+	if err != nil {
+		return err
+	}
 	return c.render("parametres", "parametres", "Paramètres", "Réglages du bastion.", map[string]any{"Plage": d, "Lue": lue, "Frais": fr,
-		"Commune": pourquoi, "Consoles": c.p.consoleHost, "Coffre": coffre, "CoffreLu": t != nil})
+		"Commune": pourquoi, "Consoles": c.p.consoleHost, "Coffre": coffre, "CoffreLu": t != nil, "S": s})
 }
 
 // plagePost relaie la plage des équipements à la passerelle, qui seule la valide, exige le facteur

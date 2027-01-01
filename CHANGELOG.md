@@ -17,7 +17,7 @@ audit externe n'a eu lieu.
 
 - **Envoi du journal vers un collecteur syslog distant**, optionnel et désactivé au départ : TCP chiffré par
   TLS (RFC 5424), certificat du collecteur épinglé en option, reprise sans trou ni doublon après une coupure,
-  bouton **Tester l'envoi**. Réglé dans **Paramètres → Journal distant**
+  bouton **Tester l'envoi**. Réglé dans la page **Paramètres**, section **Journal distant**
   ([journaux](docs/administration/logs.md#envoyer-le-journal-vers-un-collecteur)). Le journal local chaîné
   reste la référence ; la passerelle ne fait que recopier les lignes déjà inscrites.
 
