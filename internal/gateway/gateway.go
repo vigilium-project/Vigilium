@@ -788,13 +788,21 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 	stop := context.AfterFunc(ctx, func() { up.Close() })
 	defer stop()
 	up.SetDeadline(time.Now().Add(consentTimeout))
-	_, init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
+	fluxCible, init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
 		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)"})
 	clear(p.secret)
 	if err != nil {
 		return refused(err)
 	}
 	up.SetDeadline(time.Time{})
+
+	// flux est la connexion à relayer : la connexion brute, ou le canal TLS si VeNCrypt a été
+	// négocié. up reste la connexion brute, gardée pour l'échéance et la fermeture (fermer up
+	// interrompt aussi le canal TLS qui s'appuie dessus).
+	flux, ok := fluxCible.(net.Conn)
+	if !ok {
+		flux = up
+	}
 
 	// Journal et enregistrement d'abord : s'ils échouent, la session n'a pas lieu.
 	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(?,?,?,?,?,?,?,?,'vnc')`,
@@ -856,7 +864,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 			slog.Warn("audit chat", "session", id, "err", err)
 		}
 	}
-	reason := g.relay(ctx, ws, up, init, p, id, ip, rec, logChat)
+	reason := g.relay(ctx, ws, flux, init, p, id, ip, rec, logChat)
 	closeRec() // ferme l'enregistrement avant d'en publier l'empreinte
 	if rec != nil && recOK {
 		// Empreinte du fichier d'enregistrement, émise dans le journal donc déportée hors du
