@@ -298,7 +298,7 @@ func main() {
 func latency(ctx context.Context, b *bench) {
 	pass := strings.TrimSpace(string(must(os.ReadFile(filepath.Join(*dir, "vncpass")))))
 	raw := must(net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", *target)))
-	init, _, _, err := rfb.Connect(raw, rfb.Options{Mode: "vnc", Password: pass})
+	_, init, _, _, err := rfb.Connect(raw, rfb.Options{Mode: "vnc", Password: pass})
 	if err != nil {
 		log.Fatal(err)
 	}

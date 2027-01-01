@@ -169,7 +169,7 @@ func TestTransfertX11vnc(t *testing.T) {
 		io.Reader
 		io.Writer
 	}{io.MultiReader(strings.NewReader("RFB 003.008\n"), c), c}
-	if _, _, _, err := rfb.Connect(flux, rfb.Options{Mode: "none", AllowWeak: true}); err != nil {
+	if _, _, _, _, err := rfb.Connect(flux, rfb.Options{Mode: "none", AllowWeak: true}); err != nil {
 		t.Fatalf("connexion : %v", err)
 	}
 	tr, err := rfb.OuvrirTransfert(c)

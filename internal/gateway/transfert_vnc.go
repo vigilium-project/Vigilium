@@ -26,7 +26,7 @@ func (g *Gateway) connecterUltra(v *vivante, p *plan, dossier string) (distant, 
 	stop := context.AfterFunc(v.ctx, func() { up.Close() })
 	defer stop()
 	up.SetDeadline(time.Now().Add(consentTimeout))
-	_, _, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
+	_, _, _, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
 		Password: string(p.secret), Info: p.sess.Display + " (transfert via le bastion)"})
 	if err == nil && !ultra {
 		err = errHorsUltra

@@ -788,7 +788,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 	stop := context.AfterFunc(ctx, func() { up.Close() })
 	defer stop()
 	up.SetDeadline(time.Now().Add(consentTimeout))
-	init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
+	_, init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
 		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)"})
 	clear(p.secret)
 	if err != nil {

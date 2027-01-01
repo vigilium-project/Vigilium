@@ -10,11 +10,13 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math/bits"
+	"net"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -39,6 +41,12 @@ type Options struct {
 	AllowWeak      bool   // autorise MS-Logon III
 	User, Password string
 	Info           string // affiché par UltraVNC dans la demande d'accord
+
+	// TLS active le chiffrement VeNCrypt quand la cible le propose : non nil, la passerelle
+	// retient le type de sécurité VeNCrypt (sous-type X509) et met la connexion à niveau en TLS
+	// avec cette configuration, qui porte l'épinglage du certificat de la cible. Nil (défaut) :
+	// VeNCrypt n'est jamais retenu et le comportement est inchangé.
+	TLS *tls.Config
 }
 
 // Refused : la cible a répondu, mais refuse ; le message est présentable à l'utilisateur.
@@ -67,49 +75,71 @@ func readReason(r io.Reader) string {
 // ultra indique que la cible a proposé le type de sécurité UltraVNC (17) : les fonctions
 // avancées (écran, chat, blocage, fichiers) ne sont envisageables que dans ce cas. Un poste
 // VNC simple (TigerVNC/x11vnc) ne le propose pas, et ces fonctions restent alors masquées.
-func Connect(c io.ReadWriter, o Options) (serverInit []byte, method string, ultra bool, err error) {
+func Connect(c io.ReadWriter, o Options) (conn io.ReadWriter, serverInit []byte, method string, ultra bool, err error) {
 	var ver [12]byte
 	if _, err = io.ReadFull(c, ver[:]); err != nil {
-		return nil, "", false, err
+		return nil, nil, "", false, err
 	}
 	var major, minor int
 	if n, _ := fmt.Sscanf(string(ver[:]), "RFB %03d.%03d\n", &major, &minor); n != 2 || major != 3 || minor < 7 {
 		// Des serveurs annoncent 3.3 pour refuser sans négocier, par exemple après trop d'essais.
 		var typ uint32
 		if n == 2 && major == 3 && minor == 3 && binary.Read(c, binary.BigEndian, &typ) == nil && typ == 0 {
-			return nil, "", false, Refused{"connexion refusée par le poste : " + readReason(c)}
+			return nil, nil, "", false, Refused{"connexion refusée par le poste : " + readReason(c)}
 		}
-		return nil, "", false, Refused{"le serveur VNC utilise une version de protocole trop ancienne"}
+		return nil, nil, "", false, Refused{"le serveur VNC utilise une version de protocole trop ancienne"}
 	}
 	if minor > 8 {
 		minor = 8
 	}
 	if _, err = fmt.Fprintf(c, "RFB 003.%03d\n", minor); err != nil {
-		return nil, "", false, err
+		return nil, nil, "", false, err
 	}
-	extra, ultraDone := false, false
+	extra, ultraDone, viaVeNCrypt := false, false, false
 	for range 3 {
 		var n [1]byte
 		if _, err = io.ReadFull(c, n[:]); err != nil {
-			return nil, "", ultra, err
+			return nil, nil, "", ultra, err
 		}
 		if n[0] == 0 {
-			return nil, "", ultra, Refused{"connexion refusée par le poste : " + readReason(c)}
+			return nil, nil, "", ultra, Refused{"connexion refusée par le poste : " + readReason(c)}
 		}
 		types := make([]byte, n[0])
 		if _, err = io.ReadFull(c, types); err != nil {
-			return nil, "", ultra, err
+			return nil, nil, "", ultra, err
 		}
 		extra = extra || slices.Contains(types, secExtraInfo)
 		ultra = ultra || slices.Contains(types, secUltra)
 		var pick byte
-		if !ultraDone && slices.Contains(types, secUltra) {
+		switch {
+		case !ultraDone && slices.Contains(types, secUltra):
 			pick, ultraDone = secUltra, true
-		} else if pick, method, err = choose(types, o); err != nil {
-			return nil, "", ultra, err
+		case o.TLS != nil && slices.Contains(types, secVeNCrypt):
+			pick = secVeNCrypt
+		default:
+			if pick, method, err = choose(types, o); err != nil {
+				return nil, nil, "", ultra, err
+			}
 		}
 		if _, err = c.Write([]byte{pick}); err != nil {
-			return nil, "", ultra, err
+			return nil, nil, "", ultra, err
+		}
+		if pick == secVeNCrypt {
+			nc, ok := c.(net.Conn)
+			if !ok {
+				return nil, nil, "", ultra, errors.New("VeNCrypt exige une connexion réseau")
+			}
+			var interne byte
+			if c, interne, err = negocierVeNCrypt(nc, o); err != nil {
+				return nil, nil, "", ultra, err
+			}
+			// La suite (authentification puis ServerInit) passe par le canal TLS.
+			viaVeNCrypt, pick = true, interne
+			if interne == secVNC {
+				method = "chiffré VeNCrypt, mot de passe VNC"
+			} else {
+				method = "chiffré VeNCrypt"
+			}
 		}
 		switch pick {
 		case secVNC:
@@ -118,28 +148,28 @@ func Connect(c io.ReadWriter, o Options) (serverInit []byte, method string, ultr
 			err = authMsLogon(c, o.User, o.Password, pick == secMsLogon4)
 		}
 		if err != nil {
-			return nil, "", ultra, err
+			return nil, nil, "", ultra, err
 		}
-		if pick == secNone && minor < 8 { // RFB 3.7 n'envoie pas de résultat pour « None »
+		if pick == secNone && minor < 8 && !viaVeNCrypt { // RFB 3.7 n'envoie pas de résultat pour « None »
 			serverInit, method, err = clientInit(c, extra, o.Info, method)
-			return serverInit, method, ultra, err
+			return c, serverInit, method, ultra, err
 		}
 		var res uint32
 		if err = binary.Read(c, binary.BigEndian, &res); err != nil {
-			return nil, "", ultra, err
+			return nil, nil, "", ultra, err
 		}
 		switch {
 		case res == 0 && pick != secUltra:
 			serverInit, method, err = clientInit(c, extra, o.Info, method)
-			return serverInit, method, ultra, err
+			return c, serverInit, method, ultra, err
 		case res == resultMore && pick == secUltra:
 			continue
 		case minor < 8:
-			return nil, "", ultra, Refused{"authentification refusée par le poste"}
+			return nil, nil, "", ultra, Refused{"authentification refusée par le poste"}
 		}
-		return nil, "", ultra, Refused{"authentification refusée par le poste : " + readReason(c)}
+		return nil, nil, "", ultra, Refused{"authentification refusée par le poste : " + readReason(c)}
 	}
-	return nil, "", ultra, errors.New("négociation VNC trop longue")
+	return nil, nil, "", ultra, errors.New("négociation VNC trop longue")
 }
 
 func choose(types []byte, o Options) (byte, string, error) {
