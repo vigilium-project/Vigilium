@@ -46,7 +46,9 @@ func FromKey(s string) (*Vault, error) {
 
 // Seal lie le secret à son contexte : recopié ailleurs, il devient illisible.
 func (v *Vault) Seal(context string, plain []byte) []byte {
-	n := make([]byte, v.aead.NonceSize(), v.aead.NonceSize()+len(plain)+v.aead.Overhead())
+	// Tranche du nonce seul ; Seal y ajoute le chiffré et agrandit au besoin. Pas de calcul de
+	// capacité (somme d'entiers) qui puisse théoriquement déborder : sortie identique, nonce || chiffré.
+	n := make([]byte, v.aead.NonceSize())
 	rand.Read(n)
 	return v.aead.Seal(n, n, plain, []byte(context))
 }
