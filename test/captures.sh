@@ -9,7 +9,7 @@ if [ -z "${ISOLE:-}" ]; then
 	W=$(mktemp -d "${TMPDIR:-/tmp}/bastion-captures.XXXXXX")
 	trap 'rm -rf -- "$W"' EXIT
 	cd "$ICI"
-	go build -ldflags "-X main.version=v0.13.0" -o "$W/bastion" ./cmd/bastion
+	go build -ldflags "-X main.version=v0.18.0" -o "$W/bastion" ./cmd/bastion
 	go build -o "$W/faux-ssh" ./test/captures/ssh
 	mkdir -p "${1:-docs/images/screenshots}"
 	ISOLE="$W" unshare --map-root-user --net "$ICI/test/captures.sh" "$(realpath "${1:-docs/images/screenshots}")"

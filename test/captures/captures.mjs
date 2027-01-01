@@ -23,7 +23,7 @@ writeFileSync(`${W}/verifs.json`, JSON.stringify({ calcule: maintenant, points: 
   point('Espace disque', '212 Gio libres'), point('Secrets du serveur', 'clé du coffre et clé du certificat réservées à root'),
   point('Sauvegarde', 'la dernière date de 7 h'), point('Pare-feu', 'nftables chargé au démarrage'),
   point('Clé des versions', 'les mises à jour signées peuvent être contrôlées'), point('Recherche sur GitHub', 'active, une fois par jour')] }));
-writeFileSync(`${W}/disponible.json`, JSON.stringify({ version: 'v0.13.0', publiee: maintenant - 3 * jour, controle: maintenant - 3600 }));
+writeFileSync(`${W}/disponible.json`, JSON.stringify({ version: 'v0.18.0', publiee: maintenant - 3 * jour, controle: maintenant - 3600 }));
 writeFileSync(`${W}/maj-systeme.json`, JSON.stringify({ securite: 0, total: 0, controle: maintenant - 3600, calcule: maintenant - 3600 }));
 
 // TOTP (RFC 6238). Un code ne sert qu'une fois : chaque compte avance d'un pas à chaque usage.
@@ -149,7 +149,6 @@ await web.getByText('Ventilateur 3').waitFor(); await photo(web, 'console-web');
 
 // ---- L'administratrice contrôle
 await aller(chef, '/dashboard'); await photo(chef, 'tableau-de-bord');
-await chef.emulateMedia({ colorScheme: 'dark' }); await photo(chef, 'tableau-de-bord-sombre'); await chef.emulateMedia({ colorScheme: 'light' });
 await aller(chef, '/grants'); await chef.locator('tr', { hasText: 'Support des postes' }).locator('a').click(); await photo(chef, 'autorisation');
 await aller(chef, '/maj'); await photo(chef, 'mise-a-jour');
 await aller(chef, '/alertes'); await photo(chef, 'alertes');

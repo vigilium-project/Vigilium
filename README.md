@@ -15,10 +15,7 @@
 
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/tableau-de-bord-sombre.png">
-  <img src="docs/images/screenshots/tableau-de-bord.png" alt="Tableau de bord : sessions en cours, alertes, activité récente et santé du bastion">
-</picture>
+<img src="docs/images/screenshots/tableau-de-bord.png" alt="Tableau de bord : sessions en cours, alertes, activité récente et santé du bastion">
 
 Vigilium est un bastion d'administration. Les techniciens ouvrent un poste, un serveur ou une console
 matérielle **depuis leur navigateur**, sans jamais recevoir le mot de passe de la cible. L'administrateur
