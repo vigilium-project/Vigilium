@@ -7,10 +7,13 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
-## v0.18.0 (en préparation)
+## v0.18.0 (2027-01-01)
 
 **Conformité NIS2.** Un rapport de conformité exportable et une revue trimestrielle des habilitations. Aucun
 audit externe n'a eu lieu.
+
+Première version publiée depuis la v0.12.0. Elle contient aussi les versions v0.13.0 à v0.17.0, jamais publiées
+séparément : lire leurs sections plus bas dans `CHANGELOG.md`, **y compris leurs rubriques « Mise à niveau »**.
 
 ### Ajouté
 
@@ -21,6 +24,8 @@ audit externe n'a eu lieu.
 - **Revue des habilitations** (menu *Revue des habilitations*, droit *autorisations*). La page liste les
   autorisations en cours et signale quand la dernière revue remonte à plus d'un trimestre. Marquer la revue
   inscrit une preuve au journal d'audit, protégée par la chaîne de hachage.
+- **Fiche d'un groupe**, pour les personnes et pour les équipements. Un clic sur le groupe montre ce qu'il contient, permet
+  d'y ajouter plusieurs éléments existants d'un coup et d'en retirer un. Il fallait jusqu'ici passer par chaque fiche.
 
 ### Modifié
 
@@ -35,8 +40,12 @@ audit externe n'a eu lieu.
 - Les deux vues ne lisent que le journal d'audit et les autorisations ; elles ne modifient aucun accès ni aucun
   secret. Le rapport ne compte que des événements réels du journal : la ventilation est par personne, car le
   journal d'audit ne comporte pas de colonne « équipement ».
+- La fiche d'un groupe suit les règles déjà en place : droit de modifier les utilisateurs ou les équipements, personne ne
+  change ses propres groupes, et sortir un équipement d'un groupe qui porte des conditions demande le droit de modifier les
+  autorisations. Chaque ajout et chaque retrait est inscrit au journal (`groupe.ajout`, `groupe.retrait`,
+  `groupe_cibles.ajout`, `groupe_cibles.retrait`).
 
-## v0.17.0 (en préparation)
+## v0.17.0 (non publiée, incluse dans v0.18.0)
 
 **Amélioration de sécurité.** Chiffrement optionnel du flux VNC entre le bastion et le poste. Aucun audit externe
 n'a eu lieu.
@@ -61,7 +70,7 @@ n'a eu lieu.
   proposent VeNCrypt (TigerVNC, x11vnc) ; un poste UltraVNC classique reste en clair. Le trafic entre le navigateur
   et le bastion reste, lui, toujours chiffré en HTTPS.
 
-## v0.16.0 (en préparation)
+## v0.16.0 (non publiée, incluse dans v0.18.0)
 
 **Amélioration de sécurité.** Rotation de la clé du coffre. Aucun audit externe n'a eu lieu.
 
@@ -79,7 +88,7 @@ n'a eu lieu.
 
 - Aucune action requise. La rotation est un outil à lancer à la demande, jamais automatiquement.
 
-## v0.15.0 (en préparation)
+## v0.15.0 (non publiée, incluse dans v0.18.0)
 
 **Amélioration de sécurité.** Envoi du journal d'audit vers un collecteur distant, analyse statique gosec, et
 documentation précisée de l'anti-SSRF des postes VNC sans mot de passe. La base passe à la version 26. Aucun
@@ -108,7 +117,7 @@ audit externe n'a eu lieu.
   l'interface, sinon par les seuls blocages permanents (boucle locale, adresses non « global unicast »).
   `BASTION_RESEAUX` ne confine pas un poste sans mot de passe. Comportement inchangé.
 
-## v0.14.0 (en préparation)
+## v0.14.0 (non publiée, incluse dans v0.18.0)
 
 **Correctif de sécurité.** Relecture complète du code, corrections et contrôles plus stricts, coffre TeamPass facultatif, durcissement du
 serveur et veille quotidienne. La base passe à la version 25. Aucun audit externe n'a eu lieu.
@@ -153,7 +162,7 @@ serveur et veille quotidienne. La base passe à la version 25. Aucun audit exter
   plage, rôles, unités systemd.
 - Après la mise à jour ou une restauration, une ligne `reperes.crees` ou `journal.repere_different` est normale, une seule fois.
 
-## v0.13.0 (en préparation)
+## v0.13.0 (non publiée, incluse dans v0.18.0)
 
 Nouvelle interface, plus claire, et des pages pour mieux contrôler le bastion. L'authentification, les rôles, les droits et les
 connexions aux équipements ne changent pas. La base passe à la version 22.

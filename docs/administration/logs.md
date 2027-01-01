@@ -36,7 +36,7 @@ sudo /opt/bastion/bastion audit-verify      # « journal intact : N lignes »
 | Fichiers et chat | `session.fichiers_ouverts` (explorateur ouvert, avec le dossier autorisé), `session.fichier` (transfert réussi : sens, nom, taille, SHA-256), `session.fichier_dossier` (dossier créé), `session.fichier_refuse`, `session.fichier_echec`, `session.chat` |
 | Accès refusé | `acces.refuse` : ouverture refusée par la passerelle, avec l'équipement et la cause (droits, plage horaire, déblocage, code). Des refus identiques et rapprochés sont regroupés |
 | Hors plage horaire | `acces.debloque`, `acces.debloque.annule` (déblocage non abouti) |
-| Droits | `autorisation.*`, `role.*`, `plage.*` (plages horaires), `groupe.*`, `groupe_cibles.*`, dont `groupe_cibles.conditions` (motif et code exigés par un groupe) |
+| Droits | `autorisation.*`, `role.*`, `plage.*` (plages horaires), `groupe.*`, `groupe_cibles.*`, dont les ajouts et retraits de membres (`.ajout`, `.retrait`) et `groupe_cibles.conditions` (motif et code exigés par un groupe) |
 | Paramètres | `plage.modifiee` (plage des équipements, avec l'ancienne et la nouvelle valeur), `plage.modifiee.annule`, `fond.connexion.regle`, `fond.connexion.remis` |
 | TeamPass | `coffre.modifie` (réglages), `coffre.essai`, `coffre.lien`, `coffre.lien_retire`, `coffre.echec` (mot de passe non lu, accès refusé, avec la cause). Jamais un mot de passe |
 | Comptes et cibles | `utilisateur.*`, `cible.*`, `compte.*` (identifiant d'une cible), `secret.modifie`, `secret.rotation*`, `totp.inscrit`, `cle.*`, `motdepasse.change`, et `cible.adresse_demandee`, `cible.adresse_changee`, `cible.adresse_echec` (adresse d'une cible, avec le motif) |
