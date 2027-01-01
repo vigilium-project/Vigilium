@@ -242,6 +242,8 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /fond", access.Full, access.Edit, p.fondPost)
 	on("GET /smtp", access.Full, access.View, p.smtpPage)
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
+	on("GET /syslog", access.Full, access.View, p.syslogPage)
+	on("POST /syslog", access.Full, access.View, p.syslogPost)
 	on("GET /parametres", access.Full, access.View, p.parametresPage)
 	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
 	on("POST /parametres/coffre", access.Full, access.View, p.coffrePost)
@@ -692,6 +694,65 @@ func (c *req) smtpTester() error {
 		c.say(texte, false)
 	}
 	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
+	return nil
+}
+
+// syslogPage affiche les réglages du collecteur distant. Pleine session, administrateur complet.
+func (p *Portal) syslogPage(c *req) error {
+	m, err := c.one(`SELECT enabled,host,port,ca_cert,envoye FROM syslog WHERE id=1`)
+	if err != nil {
+		return err
+	}
+	fr, err := c.frais()
+	if err != nil {
+		return err
+	}
+	return c.render("syslog", "syslog", "Journal distant", "Envoi du journal d'audit vers un collecteur syslog (TCP + TLS).", map[string]any{"S": m, "Frais": fr})
+}
+
+// syslogPost relaie les réglages à la passerelle, qui seule les écrit et exige un facteur frais.
+func (p *Portal) syslogPost(c *req) error {
+	if c.f("do") == "tester" {
+		return c.syslogTester()
+	}
+	port := c.num("port")
+	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
+		return bad("Port invalide.")
+	}
+	in := map[string]any{
+		"Enabled": c.on("enabled"),
+		"Host":    c.f("host"),
+		"Port":    int(port),
+		"Ca":      c.r.PostFormValue("ca"),
+		"Code":    c.f("code"),
+		"Facteur": c.f("facteur"),
+	}
+	code, out, err := c.call("/syslog/save", in)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Réglages refusés : %v.", out["error"]), true)
+	} else {
+		c.say("Réglages du journal distant enregistrés.", false)
+	}
+	http.Redirect(c.w, c.r, "/syslog", http.StatusSeeOther)
+	return nil
+}
+
+// syslogTester demande à la passerelle une ligne d'essai vers le collecteur enregistré et rend la cause
+// exacte d'un échec.
+func (c *req) syslogTester() error {
+	code, out, err := c.callDelai("/syslog/tester", map[string]any{}, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
+	} else {
+		c.say("Message d'essai accepté par le collecteur.", false)
+	}
+	http.Redirect(c.w, c.r, "/syslog", http.StatusSeeOther)
 	return nil
 }
 

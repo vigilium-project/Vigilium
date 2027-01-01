@@ -232,7 +232,15 @@ CREATE TABLE alertes_vues(
 -- dernier numéro donné, par sorte de fiche : un numéro d'équipement ne sert jamais deux fois.
 CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
 INSERT INTO numeros VALUES('machine',0);
-PRAGMA user_version=25;
+-- réglages de l'envoi du journal d'audit vers un collecteur syslog distant (TCP+TLS, RFC 5424). Désactivé
+-- au départ. ca_cert : PEM du CA ou du certificat épinglé du collecteur (vide = racines système). envoye :
+-- id du dernier événement transmis, pour reprendre sans trou ni doublon après un redémarrage.
+CREATE TABLE syslog(
+  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+  host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
+  ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO syslog(id) VALUES(1);
+PRAGMA user_version=26;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -267,7 +275,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 25
+const latestVersion = 26
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -439,6 +447,14 @@ ALTER TABLE machines ADD COLUMN echange_le INTEGER NOT NULL DEFAULT 0;`,
 INSERT INTO coffre(id) VALUES(1);
 ALTER TABLE accounts ADD COLUMN coffre_fiche INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN coffre_sceau BLOB;`,
+	// Journal distant : une table pour les réglages de l'envoi du journal d'audit vers un collecteur
+	// syslog (TCP+TLS), désactivé au départ. Table nouvelle, rien d'existant n'est touché. Réversible
+	// par restauration de la sauvegarde.
+	25: `CREATE TABLE syslog(
+  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+  host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
+  ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO syslog(id) VALUES(1);`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

@@ -156,6 +156,8 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /email-notice", g.emailNotice)
 	m.HandleFunc("POST /smtp/save", g.smtpSave)
 	m.HandleFunc("POST /smtp/tester", g.smtpTester)
+	m.HandleFunc("POST /syslog/save", g.syslogSave)
+	m.HandleFunc("POST /syslog/tester", g.syslogTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
 	m.HandleFunc("POST /coffre", g.coffreLire)

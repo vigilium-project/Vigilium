@@ -253,6 +253,7 @@ func runGateway(ctx context.Context) error {
 	go g.SurveillerWeb(ctx)
 	go g.SurveillerJournal(ctx)
 	go g.PurgerEnregistrements(ctx)
+	go g.SurveillerSyslog(ctx)
 	slog.Info("passerelle prête", "socket", sock, "version", version, "commit", commit)
 	sdnotify.Ready()
 	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
