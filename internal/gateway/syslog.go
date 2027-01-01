@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -136,6 +137,9 @@ func (g *Gateway) lignesSyslog(ctx context.Context, apres int64) ([]audit.Entry,
 // dialSyslog ouvre la connexion TLS au collecteur. Un CA épinglé (PEM) est seul admis quand il est réglé ;
 // sinon les racines du système valent. Le nom du serveur est toujours vérifié (jamais de TLS désactivé).
 func (g *Gateway) dialSyslog(ctx context.Context, cfg syslogCfg) (net.Conn, error) {
+	if cfg.port < 1 || cfg.port > 65535 {
+		return nil, errors.New("port du collecteur invalide")
+	}
 	conf := &tls.Config{ServerName: cfg.host, MinVersion: tls.VersionTLS12}
 	if strings.TrimSpace(cfg.ca) != "" {
 		pool := x509.NewCertPool()
@@ -146,8 +150,33 @@ func (g *Gateway) dialSyslog(ctx context.Context, cfg syslogCfg) (net.Conn, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: connectTimeout}, Config: conf}
-	return d.DialContext(ctx, "tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
+	// Le collecteur est joint sur une adresse vérifiée, comme une cible : jamais la boucle locale (sauf
+	// essais locaux) ni une adresse non routable (lien-local, multicast, non spécifiée). Les adresses
+	// privées routables restent permises : un collecteur interne est légitime. Résolution unique puis
+	// connexion à l'IP retenue, sans seconde résolution (pas de bascule d'adresse entre contrôle et
+	// connexion). Le nom reste vérifié par TLS (ServerName).
+	resoudre := g.resoudre
+	if resoudre == nil {
+		resoudre = net.DefaultResolver.LookupNetIP
+	}
+	ips, err := resoudre(ctx, "ip", cfg.host)
+	if err != nil {
+		return nil, fmt.Errorf("collecteur introuvable : %w", err)
+	}
+	var dernier error = errors.New("adresse du collecteur refusée (boucle locale ou adresse non routable)")
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if !g.allowedEx(ip, &plan{}, false) {
+			continue
+		}
+		d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: connectTimeout}, Config: conf}
+		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(cfg.port)).String()) //#nosec G115 -- port borné à [1,65535] ci-dessus
+		if e == nil {
+			return c, nil
+		}
+		dernier = e
+	}
+	return nil, dernier
 }
 
 // messageSyslog met une ligne au format RFC 5424, encadrée par compte d'octets (RFC 5425, transport TLS).

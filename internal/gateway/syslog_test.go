@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -85,6 +86,42 @@ func TestMessageSyslog(t *testing.T) {
 	}
 }
 
+// dialSyslog refuse une adresse de collecteur non routable (boucle locale hors essais, lien-local,
+// multicast) et laisse passer une adresse routable (qui échoue ensuite à se connecter, mais pas avec le
+// motif « refusée »). Empêche un repointage du collecteur vers une adresse interne non routable.
+func TestDialSyslogAdresse(t *testing.T) {
+	ctx := context.Background()
+	stub := func(g *Gateway, ips ...string) {
+		g.resoudre = func(context.Context, string, string) ([]netip.Addr, error) {
+			var out []netip.Addr
+			for _, s := range ips {
+				out = append(out, netip.MustParseAddr(s))
+			}
+			return out, nil
+		}
+	}
+	refusee := func(t *testing.T, g *Gateway, ip string) {
+		t.Helper()
+		stub(g, ip)
+		_, err := g.dialSyslog(ctx, syslogCfg{host: "collecteur", port: 6514})
+		if err == nil || !strings.Contains(err.Error(), "refusée") {
+			t.Errorf("%s devrait être refusée, err=%v", ip, err)
+		}
+	}
+	g := &Gateway{} // AllowLoopback=false : la boucle locale est refusée
+	refusee(t, g, "127.0.0.1")
+	refusee(t, g, "169.254.1.1") // lien-local
+	refusee(t, g, "ff02::1")     // multicast
+
+	// Avec AllowLoopback (essais locaux), la boucle locale passe le filtre ; la connexion échoue ensuite
+	// (personne n'écoute), mais pas avec le motif « refusée » : l'adresse n'est pas le point bloquant.
+	gl := &Gateway{AllowLoopback: true}
+	stub(gl, "127.0.0.1")
+	if _, err := gl.dialSyslog(ctx, syslogCfg{host: "collecteur", port: 6514}); err != nil && strings.Contains(err.Error(), "refusée") {
+		t.Errorf("boucle locale autorisée par le filtre avec AllowLoopback, err=%v", err)
+	}
+}
+
 // pousserSyslog : recopie vers un collecteur TLS (certificat épinglé), avance envoye au dernier id envoyé,
 // et n'envoie rien une seconde fois.
 func TestPousserSyslog(t *testing.T) {
@@ -95,7 +132,9 @@ func TestPousserSyslog(t *testing.T) {
 	}
 	defer d.Close()
 	v, _ := vault.FromKey(vault.NewKey())
-	g := &Gateway{DB: d, Vault: v}
+	// Collecteur d'essai sur la boucle locale : AllowLoopback (essais locaux), comme en production la
+	// boucle locale est refusée pour un collecteur.
+	g := &Gateway{DB: d, Vault: v, AllowLoopback: true}
 
 	if err := audit.Log(ctx, d, "alex", "10.0.0.1", "test.un", "detail un"); err != nil {
 		t.Fatal(err)
