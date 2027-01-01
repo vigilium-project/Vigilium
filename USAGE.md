@@ -113,7 +113,8 @@ Après une réinstallation du serveur, la connexion est refusée jusqu'au rempla
 
 ![Fiche d'une autorisation](docs/images/screenshots/autorisation.png)
 
-1. Placer les personnes dans un groupe d'utilisateurs, les équipements dans un groupe d'équipements.
+1. Placer les personnes dans un groupe d'utilisateurs, les équipements dans un groupe d'équipements : cliquer sur le groupe,
+   cocher, puis *Ajouter au groupe*. Le bouton *Retirer* de la même page enlève un élément du groupe sans le supprimer.
 2. Choisir ou créer une **plage horaire**.
 3. **Autorisations**, *Nouvelle autorisation* : relier les deux groupes, cocher les fonctions et les conditions.
 4. Relire la phrase en haut de la fiche : elle résume l'accès donné.

@@ -126,6 +126,13 @@ async function profile(login, groups, roles) {
 }
 await profile('alice', ['Techniciens'], ['Utilisateur']);
 await profile('bob', ['Techniciens'], ['Utilisateur']);
+// Fiche d'un groupe : ouverte en cliquant sur son nom, elle retire puis remet une personne.
+await go(chef, '/users'); await chef.getByRole('link', { name: 'Techniciens', exact: true }).click();
+ok('groupe : ses membres sont affichés', /2 personnes/.test(await chef.textContent('main h2')));
+await chef.getByRole('button', { name: 'Retirer Bob Leroy du groupe' }).click();
+ok('groupe : retrait enregistré', /Retrait enregistré/.test(await flash(chef)) && /1 personne /.test(await chef.textContent('main h2')));
+await chef.locator('.choix').getByLabel('Bob Leroy').check(); await chef.getByRole('button', { name: 'Ajouter au groupe' }).click();
+ok('groupe : ajout enregistré', /Ajout enregistré/.test(await flash(chef)) && /2 personnes/.test(await chef.textContent('main h2')));
 ok('rôles donnés', /Rôles enregistrés/.test(await profile('carl', [], ['Auditeur'])));
 ok('cumul interdit refusé', /cumul refusé/.test(await profile('carl', [], ['Auditeur', 'Utilisateur'])));
 await go(chef, '/targets');

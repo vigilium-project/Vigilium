@@ -228,6 +228,10 @@ func (p *Portal) Handler() http.Handler {
 	// Rotation du mot de passe d'un compte cible SSH : réservée au droit « comptes » en édition.
 	// La passerelle revérifie tout (verrou, droit, TOTP frais, motif) : c'est elle qui fait foi.
 	on("POST /targets/{id}/rotate", "accounts", access.Edit, p.targetRotate)
+	on("GET /groupes/utilisateurs/{id}", "users", 1, groupePersonnes.page)
+	on("POST /groupes/utilisateurs/{id}", "users", 2, groupePersonnes.post)
+	on("GET /groupes/equipements/{id}", "targets", 1, groupeEquipements.page)
+	on("POST /groupes/equipements/{id}", "targets", 2, groupeEquipements.post)
 	on("GET /timeframes", "grants", 1, p.timeframesPage)
 	on("POST /timeframes", "grants", 2, p.timeframesPost)
 	on("GET /timeframes/{id}", "grants", 1, p.timeframePage)

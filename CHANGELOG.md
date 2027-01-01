@@ -21,6 +21,8 @@ audit externe n'a eu lieu.
 - **Revue des habilitations** (menu *Revue des habilitations*, droit *autorisations*). La page liste les
   autorisations en cours et signale quand la dernière revue remonte à plus d'un trimestre. Marquer la revue
   inscrit une preuve au journal d'audit, protégée par la chaîne de hachage.
+- **Fiche d'un groupe**, pour les personnes et pour les équipements. Un clic sur le groupe montre ce qu'il contient, permet
+  d'y ajouter plusieurs éléments existants d'un coup et d'en retirer un. Il fallait jusqu'ici passer par chaque fiche.
 
 ### Modifié
 
@@ -35,6 +37,10 @@ audit externe n'a eu lieu.
 - Les deux vues ne lisent que le journal d'audit et les autorisations ; elles ne modifient aucun accès ni aucun
   secret. Le rapport ne compte que des événements réels du journal : la ventilation est par personne, car le
   journal d'audit ne comporte pas de colonne « équipement ».
+- La fiche d'un groupe suit les règles déjà en place : droit de modifier les utilisateurs ou les équipements, personne ne
+  change ses propres groupes, et sortir un équipement d'un groupe qui porte des conditions demande le droit de modifier les
+  autorisations. Chaque ajout et chaque retrait est inscrit au journal (`groupe.ajout`, `groupe.retrait`,
+  `groupe_cibles.ajout`, `groupe_cibles.retrait`).
 
 ## v0.17.0 (en préparation)
 

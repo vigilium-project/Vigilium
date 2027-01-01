@@ -48,7 +48,7 @@ bord, au centre d'alertes et au journal. Le bastion prévient aussi quand il n'y
 
 1. **Utilisateurs et groupes**, *Nouvel utilisateur*. Le mot de passe provisoire s'affiche une fois et vaut
    24 heures : le transmettre de vive voix.
-2. Sur sa fiche, cocher ses groupes.
+2. Sur sa fiche, cocher ses groupes. Pour plusieurs personnes à la fois, [ouvrir plutôt le groupe](#voir-et-changer-le-contenu-dun-groupe).
 3. Lui attribuer ses rôles. Cela demande la permission **Rôles** : avec les rôles fournis, c'est une autre
    personne que celle qui a créé le compte.
 4. Si elle doit recevoir ses codes par e-mail, régler son [deuxième facteur](#deuxième-facteur-dun-compte) maintenant.
@@ -82,6 +82,16 @@ en e-mail seul ne peut pas ouvrir une session VNC/SSH exigeant un code à la con
 **Désactiver** ferme ses sessions et garde le compte. **Supprimer** est définitif, mais conserve son historique
 dans le journal. À chaque départ, désactiver le compte **dans le bastion**, en plus de l'annuaire : un compte
 local continue sinon de fonctionner.
+
+## Voir et changer le contenu d'un groupe
+
+Dans **Utilisateurs et groupes** ou **Équipements et groupes**, cliquer sur le nom du groupe. La page montre ce qu'il contient,
+avec un bouton *Retirer* par ligne, et la liste de ce qu'on peut y ajouter.
+
+- Un ajout ouvre aussitôt les accès que les autorisations donnent à ce groupe. Un retrait les ferme et coupe les sessions
+  en cours concernées ; le compte ou l'équipement n'est pas supprimé.
+- Personne ne change ses propres groupes : un autre administrateur doit le faire.
+- Chaque ajout et chaque retrait est inscrit au journal.
 
 ## Autorisations
 
