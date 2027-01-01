@@ -537,6 +537,11 @@ func (g *Gateway) dial(ctx context.Context, p *plan) (net.Conn, error) {
 func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bool) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
+	// Le port vient de la base (table machines) ou d'une table de ports dédiée ; il est borné ici avant
+	// toute conversion en uint16, pour qu'une valeur hors plage soit refusée plutôt que repliée.
+	if port < 1 || port > 65535 {
+		return nil, refusCible{rfb.Refused{Msg: "port de la cible invalide"}, RaisonRefusee}
+	}
 	resoudre := g.resoudre
 	if resoudre == nil {
 		resoudre = net.DefaultResolver.LookupNetIP
@@ -558,7 +563,7 @@ func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bo
 			continue
 		}
 		var d net.Dialer
-		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String()) //#nosec G115 -- port de la cible configure en base
+		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String()) //#nosec G115 -- port borné à [1,65535] ci-dessus
 		if e == nil {
 			return c, nil
 		}
