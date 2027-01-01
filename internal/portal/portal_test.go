@@ -342,9 +342,10 @@ func TestPagesAndReaders(t *testing.T) {
 		if method == "POST" {
 			// /password, /logout, /profil/* et l'envoi d'un code e-mail pour une action sensible sont en
 			// libre-service (chacun gère son compte, ses clés, ou demande un code à sa propre adresse) :
-			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal et /audit/export
-			// l'envoie : ils demandent le droit de le lire (TestVerifierJournal, journal_test.go).
-			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && path != "/audit/verifier" && path != "/audit/export" && !strings.HasPrefix(path, "/profil/") {
+			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal, /audit/export
+			// et /conformite/export l'exportent : ils demandent le droit de le lire, pas de l'écrire
+			// (TestVerifierJournal journal_test.go, TestConformiteDroits conformite_test.go).
+			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && path != "/audit/verifier" && path != "/audit/export" && path != "/conformite/export" && !strings.HasPrefix(path, "/profil/") {
 				if w := s.do(reader, "POST", path, "do=delete&name=x"); w.Code != 403 {
 					t.Errorf("%s par un lecteur : %d", route, w.Code)
 				}

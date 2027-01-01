@@ -7,6 +7,27 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.18.0 (en préparation)
+
+**Conformité NIS2.** Un rapport de conformité exportable et une revue trimestrielle des habilitations. Aucun
+audit externe n'a eu lieu.
+
+### Ajouté
+
+- **Rapport de conformité** (menu *Rapport de conformité*, droit *journal d'audit*). Sur une période choisie
+  (30 jours, 3 mois par défaut, 12 mois) : récapitulatif des connexions au portail, des codes d'authentification
+  par e-mail, des sessions ouvertes, des accès refusés et des déblocages exceptionnels, avec une ventilation par
+  personne. Exportable en CSV, dont l'empreinte SHA-256 est inscrite au journal comme pour l'export du journal.
+- **Revue des habilitations** (menu *Revue des habilitations*, droit *autorisations*). La page liste les
+  autorisations en cours et signale quand la dernière revue remonte à plus d'un trimestre. Marquer la revue
+  inscrit une preuve au journal d'audit, protégée par la chaîne de hachage.
+
+### Sécurité
+
+- Les deux vues ne lisent que le journal d'audit et les autorisations ; elles ne modifient aucun accès ni aucun
+  secret. Le rapport ne compte que des événements réels du journal : la ventilation est par personne, car le
+  journal d'audit ne comporte pas de colonne « équipement ».
+
 ## v0.17.0 (en préparation)
 
 **Amélioration de sécurité.** Chiffrement optionnel du flux VNC entre le bastion et le poste. Aucun audit externe

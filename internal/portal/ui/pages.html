@@ -8,10 +8,12 @@
 {{if or .P.sessions .P.audit .P.recordings}}<h6><span>Supervision</span></h6>{{end}}
 {{if or .P.sessions .P.recordings}}<a href="/sessions" {{if eq .Nav "sessions"}}aria-current="page"{{end}}>{{icone "monitor"}}<span class="nom">Sessions</span></a>{{end}}
 {{if .P.audit}}<a href="/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>{{icone "scroll-text"}}<span class="nom">Journal d'audit</span></a>
-<a href="/alertes" {{if eq .Nav "alertes"}}aria-current="page"{{end}}>{{icone "bell"}}<span class="nom">Centre d'alertes</span>{{template "compte" .Cloche}}</a>{{end}}
+<a href="/alertes" {{if eq .Nav "alertes"}}aria-current="page"{{end}}>{{icone "bell"}}<span class="nom">Centre d'alertes</span>{{template "compte" .Cloche}}</a>
+<a href="/conformite" {{if eq .Nav "conformite"}}aria-current="page"{{end}}>{{icone "clipboard"}}<span class="nom">Rapport de conformité</span></a>{{end}}
 {{if or .P.sessions .P.recordings}}<a href="/supervision" {{if eq .Nav "supervision"}}aria-current="page"{{end}}>{{icone "activity"}}<span class="nom">Santé du bastion</span></a>{{end}}
 {{if or .P.grants .P.users .P.targets}}<h6><span>Accès</span></h6>{{end}}
-{{if .P.grants}}<a href="/grants" {{if eq .Nav "grants"}}aria-current="page"{{end}}>{{icone "shield-check"}}<span class="nom">Autorisations</span></a>{{end}}
+{{if .P.grants}}<a href="/grants" {{if eq .Nav "grants"}}aria-current="page"{{end}}>{{icone "shield-check"}}<span class="nom">Autorisations</span></a>
+<a href="/revue" {{if eq .Nav "revue"}}aria-current="page"{{end}}>{{icone "clipboard"}}<span class="nom">Revue des habilitations</span></a>{{end}}
 {{if .P.users}}<a href="/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>{{icone "users"}}<span class="nom">Utilisateurs et groupes</span></a>{{end}}
 {{if .P.targets}}<a href="/targets" {{if eq .Nav "targets"}}aria-current="page"{{end}}>{{icone "server"}}<span class="nom">Équipements et groupes</span></a>{{end}}
 {{if .P.grants}}<a href="/timeframes" {{if eq .Nav "timeframes"}}aria-current="page"{{end}}>{{icone "clock"}}<span class="nom">Plages horaires</span></a>{{end}}
@@ -423,6 +425,21 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <div class="actions"><a class="btn s sm" href="{{.auteur}}">Rechercher « {{.actor}} »</a>{{if gt .id 1}}<a class="btn s sm" href="{{.avant}}">Ligne précédente</a>{{end}}</div></aside>{{end}}</div>
 {{template "end"}}{{end}}
 
+{{define "conformite"}}{{template "top" .}}
+<div class="panel"><div class="journal-filtres">{{icone "funnel"}}<div class="puces" role="group" aria-label="Période">{{range .D.Periodes}}<a href="{{.URL}}"{{if .Choisi}} aria-current="true"{{end}}>{{.Nom}}</a>{{end}}</div><p class="note">Depuis le {{.D.Depuis}}</p></div>
+<form method="post" action="/conformite/export"><input type="hidden" name="periode" value="{{.D.PeriodeCle}}"><button class="btn s">{{icone "download"}}Exporter en CSV, avec empreinte SHA-256</button></form></div>
+<div class="panel"><h2 class="titre">{{icone "shield-check"}}Récapitulatif — {{.D.Periode}}</h2><table>
+<tr><td>Connexions au portail réussies</td><td class="r">{{.D.Recap.conn_ok}}</td></tr>
+<tr><td>Connexions au portail refusées</td><td class="r">{{.D.Recap.conn_ko}}</td></tr>
+<tr><td>Codes d'authentification e-mail envoyés</td><td class="r">{{.D.Recap.mfa}}</td></tr>
+<tr><td>Sessions ouvertes (VNC, SSH, console web)</td><td class="r">{{.D.Recap.sessions}}</td></tr>
+<tr><td>Accès aux cibles refusés</td><td class="r">{{.D.Recap.refus}}</td></tr>
+<tr><td>Déblocages exceptionnels hors plage</td><td class="r">{{.D.Recap.deblocages}}</td></tr>
+</table></div>
+<div class="panel"><h2 class="titre">{{icone "users"}}Par personne</h2>{{if .D.Gens}}<table><tr><th>Personne</th><th class="r">Sessions ouvertes</th><th class="r">Accès refusés</th><th class="r">Déblocages hors plage</th></tr>{{range .D.Gens}}<tr><td>{{.actor}}</td><td class="r">{{.sessions}}</td><td class="r">{{.refus}}</td><td class="r">{{.deblocages}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune activité d'accès sur la période.</p>{{end}}
+<p class="note">La ventilation est par personne. Le journal d'audit ne comporte pas de colonne « équipement » ; une ventilation par cible demanderait une évolution du schéma.</p></div>
+{{template "end"}}{{end}}
+
 {{define "typejournal"}}<span class="tag{{if eq .famille "Session"}} acc{{end}}">{{.famille}}</span>{{if .refus}}<span class="tag bad">Refus ou échec</span>{{else if .surveiller}}<span class="tag warn">À surveiller</span>{{end}}{{end}}
 
 {{define "groups"}}{{$to := .Sel}}{{if .List}}<table>{{range .List}}<tr><td>{{.name}}<small>{{.n}} {{if eq $to "/users"}}personne{{else}}équipement{{end}}{{if gt .n 1}}s{{end}}</small></td><td class="r"><form method="post" action="{{$to}}"><input type="hidden" name="do" value="delgroup"><input type="hidden" name="id" value="{{.id}}"><button class="btn d sm" aria-label="Supprimer le groupe {{.name}}">{{icone "trash-2"}}Supprimer</button></form></td></tr>{{end}}</table>{{else}}<p class="note">Aucun groupe.</p>{{end}}
@@ -528,6 +545,13 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 {{define "timeframe"}}{{template "top" .}}<form class="panel" method="post"><h2 class="titre">{{icone "clock"}}Plage horaire</h2><fieldset {{if lt .P.grants 2}}disabled{{end}}><label class="t" for="n">Nom</label><input id="n" type="text" name="name" value="{{.D.T.name}}" maxlength="64" required><p class="t">Heures autorisées</p><p class="note">Une case bleue est une heure ouverte.</p>
 <table class="hours"><tr><th></th>{{range .D.Hours}}<th>{{.}}</th>{{end}}</tr>{{range .D.Grid}}<tr><th>{{.Day}}</th>{{range .Cells}}<td><label><input type="checkbox" name="h" value="{{.Key}}" aria-label="{{.Name}}" {{if .On}}checked{{end}}></label></td>{{end}}</tr>{{end}}</table><p class="note">La case 7 couvre de 7 h à 8 h.</p>
 {{if ge .P.grants 2}}<div class="actions"><button class="btn">Enregistrer</button></div><div class="danger"><button class="btn d" name="do" value="delete">{{icone "trash-2"}}Supprimer la plage</button><p class="note">Refusé tant qu'une autorisation l'utilise.</p></div>{{end}}</fieldset></form>
+{{template "end"}}{{end}}
+
+{{define "revue"}}{{template "top" .}}
+<div class="panel"><p class="etat">{{if .D.Jamais}}<span class="tag warn">{{icone "triangle-alert"}}Jamais revue</span>{{else}}<span class="tag{{if .D.Arefaire}} warn{{else}} ok{{end}}">{{if .D.Arefaire}}{{icone "triangle-alert"}}Revue à refaire{{else}}{{icone "check"}}Revue à jour{{end}}</span> <span class="note">Dernière revue le {{.D.Derniere}} par {{.D.Qui}}</span>{{end}}</p>
+<p class="note">La revue trimestrielle confirme que les autorisations en cours restent justifiées. La marquer inscrit une preuve au journal d'audit, protégée par la chaîne. La retrouver : <a href="/audit?q=habilitations.revue">lignes habilitations.revue</a>.</p>
+{{if ge .P.grants 2}}<form method="post" action="/revue"><button class="btn">{{icone "shield-check"}}Marquer les {{.D.N}} habilitations comme revues</button></form>{{else}}<p class="note">Votre rôle permet de consulter la revue, pas de la marquer.</p>{{end}}</div>
+<div class="panel"><h2 class="titre">{{icone "shield-check"}}Habilitations en cours ({{.D.N}})</h2>{{if .D.Rows}}<table><tr><th>Autorisation</th><th>Utilisateurs</th><th>Équipements</th><th>Compte cible</th><th>Plage horaire</th><th>État</th></tr>{{range .D.Rows}}<tr><td>{{.name}}</td><td>{{.ugroup}}</td><td>{{.mgroup}}</td><td>{{dash .account}}</td><td>{{.timeframe}}</td><td>{{if .enabled}}<span class="tag ok">Active</span>{{else}}<span class="tag">Désactivée</span>{{end}}</td></tr>{{end}}</table>{{else}}<p class="note">Aucune autorisation. Sans autorisation, tout accès est refusé.</p>{{end}}</div>
 {{template "end"}}{{end}}
 
 {{define "grants"}}{{template "top" .}}

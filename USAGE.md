@@ -173,6 +173,12 @@ sauvegarde, dépendances, certificat. Chaque défaut est suivi de ce qu'il faut 
   [contrôler une copie](docs/administration/logs.md#chercher-et-exporter).
 - **Sessions**, *Relire* : relecture d'une session enregistrée, en lecture seule. La relecture est elle-même
   inscrite au journal.
+- **Rapport de conformité** : sur une période (30 jours, 3 mois, 12 mois), un récapitulatif des connexions, des
+  codes d'authentification par e-mail, des sessions ouvertes, des accès refusés et des déblocages, ventilé par
+  personne. *Exporter en CSV* inscrit l'empreinte du fichier au journal, comme l'export du journal.
+- **Revue des habilitations** : la liste des autorisations en cours, avec la date de la dernière revue. Au-delà
+  d'un trimestre, la page signale qu'elle est à refaire. *Marquer les habilitations comme revues* inscrit une
+  preuve au journal.
 
 Signification des événements : [journaux](docs/administration/logs.md#principaux-événements).
 

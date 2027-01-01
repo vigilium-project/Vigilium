@@ -215,6 +215,8 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /releve", "recordings", 1, p.releve)
 	on("GET /audit", "audit", 1, p.auditPage)
 	on("POST /audit/export", "audit", 1, p.auditExport) // lecture : POST parce que l'export s'inscrit au journal
+	on("GET /conformite", "audit", 1, p.conformitePage)
+	on("POST /conformite/export", "audit", 1, p.conformiteExport) // POST : l'export s'inscrit au journal
 	on("GET /users", "users", 1, p.usersPage)
 	on("POST /users", "users", 2, p.usersPost)
 	on("GET /users/{id}", "users", 1, p.userPage)
@@ -233,6 +235,8 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /grants", "grants", 1, p.grantsPage)
 	on("GET /grants/{id}", "grants", 1, p.grantPage)
 	on("POST /grants/{id}", "grants", 2, p.grantPost)
+	on("GET /revue", "grants", 1, p.revuePage)
+	on("POST /revue", "grants", 2, p.revueMarquer) // marque la revue trimestrielle des habilitations au journal
 	on("GET /roles", "roles", 1, p.rolesPage)
 	on("POST /roles", "roles", 2, p.rolesPost)
 	// Réservées à l'administrateur complet.
