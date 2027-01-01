@@ -25,6 +25,10 @@ audit externe n'a eu lieu.
 
 - Analyse statique **gosec** (conversions d'entiers, règle G115) ajoutée aux contrôles GitHub. Les conversions
   existantes, toutes portant sur des longueurs ou tailles bornées, sont annotées après vérification.
+- **Adresse du collecteur syslog bornée.** L'envoi vers le collecteur résout le nom puis se connecte à
+  l'adresse vérifiée, comme pour une cible : boucle locale, lien-local, multicast et adresses non routables
+  sont refusés ; un collecteur distant ou interne légitime reste joignable. Défense en profondeur contre un
+  repointage de l'envoi vers une adresse interne.
 
 ### Modifié
 
