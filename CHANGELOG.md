@@ -22,6 +22,14 @@ audit externe n'a eu lieu.
   autorisations en cours et signale quand la dernière revue remonte à plus d'un trimestre. Marquer la revue
   inscrit une preuve au journal d'audit, protégée par la chaîne de hachage.
 
+### Modifié
+
+- **Le portail occupe toute la largeur de l'écran.** Le contenu s'arrêtait à 1 500 pixels. Les textes longs et les champs
+  gardent une longueur lisible. Menu, pages et fonctions sont inchangés.
+- **Thème clair pour tout le monde**, pensé pour un usage prolongé : ni blanc pur ni noir pur, couleurs moins vives, textes à
+  4,5 de contraste au moins (WCAG AA), contrôlés par un test. Le portail ne suit plus le réglage sombre du système. Les
+  écrans de session VNC et SSH gardent leur fond sombre.
+
 ### Sécurité
 
 - Les deux vues ne lisent que le journal d'audit et les autorisations ; elles ne modifient aucun accès ni aucun
