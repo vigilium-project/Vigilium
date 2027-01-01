@@ -220,6 +220,15 @@ func TestMigrationV1VersV2(t *testing.T) {
 	if err := d.QueryRow(`SELECT count(*) FROM fond_connexion`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("fond_connexion après migration : %d ligne(s) (%v), attendu 0", n, err)
 	}
+	// La migration vers la version 27 a ajouté le chiffrement VNC en option, désactivé par défaut
+	// sur une ligne existante : le flux reste en clair tant que l'administrateur ne l'active pas.
+	var chiffre int
+	if err := d.QueryRow(`SELECT vnc_chiffre FROM machines WHERE id=1`).Scan(&chiffre); err != nil {
+		t.Fatalf("colonne vnc_chiffre absente après migration : %v", err)
+	}
+	if chiffre != 0 {
+		t.Fatalf("vnc_chiffre par défaut %d d'une ligne existante, attendu 0", chiffre)
+	}
 }
 
 // La reprise de la version 13 relie une cible à son compte quand une seule valeur la dessert, et

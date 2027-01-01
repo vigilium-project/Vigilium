@@ -45,6 +45,7 @@ CREATE TABLE machines(
   kind TEXT NOT NULL DEFAULT 'vnc' CHECK(kind IN('vnc','ssh','web')),
   scheme TEXT NOT NULL DEFAULT '' CHECK(scheme IN('','http','https')),
   ultravnc INTEGER NOT NULL DEFAULT 0,
+  vnc_chiffre INTEGER NOT NULL DEFAULT 0, -- chiffrer le flux VNC par VeNCrypt (TLS) quand la cible le propose
   account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
   dossier TEXT NOT NULL DEFAULT '',
   ssh_anciens INTEGER NOT NULL DEFAULT 0, echange TEXT NOT NULL DEFAULT '', echange_le INTEGER NOT NULL DEFAULT 0) STRICT;
@@ -240,7 +241,7 @@ CREATE TABLE syslog(
   host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
   ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
 INSERT INTO syslog(id) VALUES(1);
-PRAGMA user_version=26;
+PRAGMA user_version=27;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -275,7 +276,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 26
+const latestVersion = 27
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -455,6 +456,9 @@ ALTER TABLE accounts ADD COLUMN coffre_sceau BLOB;`,
   host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
   ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
 INSERT INTO syslog(id) VALUES(1);`,
+	// Chiffrement VNC en option (VeNCrypt/TLS), activé par cible. Les cibles existantes restent
+	// en clair (défaut 0).
+	26: `ALTER TABLE machines ADD COLUMN vnc_chiffre INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

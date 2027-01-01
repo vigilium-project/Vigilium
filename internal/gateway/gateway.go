@@ -7,6 +7,7 @@ package gateway
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -31,10 +32,12 @@ import (
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/confiance"
 	"github.com/vigilium-project/vigilium/internal/courriel"
 	"github.com/vigilium-project/vigilium/internal/rfb"
 	"github.com/vigilium-project/vigilium/internal/ssh"
 	"github.com/vigilium-project/vigilium/internal/vault"
+	"github.com/vigilium-project/vigilium/internal/webproxy"
 )
 
 const (
@@ -429,6 +432,7 @@ type plan struct {
 	anciens           bool     // algorithmes SSH en SHA-1 acceptés pour cet équipement
 	sansCompte        bool     // aucun compte cible
 	plage             *string  // plage des équipements, opposée en plus des réseaux du compte ; nil : non opposée
+	vncChiffre        bool     // chiffrer le flux VNC par VeNCrypt (TLS), réglé sur la fiche cible
 }
 
 // compteCible donne l'id du compte à utiliser pour cette session : celui relié à la cible
@@ -466,8 +470,8 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		return p, access.ErrDenied
 	}
 	p.machine, p.reason = a.machine, a.motif
-	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0),ssh_anciens FROM machines WHERE id=?`, p.machine).
-		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount, &p.anciens); err != nil {
+	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0),ssh_anciens,vnc_chiffre FROM machines WHERE id=?`, p.machine).
+		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount, &p.anciens, &p.vncChiffre); err != nil {
 		return p, err
 	}
 	if p.grant, err = g.droits(ctx, s.UserID, a.grant, p.machine); err != nil {
@@ -768,6 +772,24 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	}
 }
 
+// tlsVNC construit la configuration TLS d'épinglage pour le chiffrement VeNCrypt d'une cible VNC,
+// ou nil si le chiffrement n'est pas activé pour cette cible (comportement en clair inchangé).
+// Le magasin vide est refusé (confiance.ErrVide) : rien n'est accepté tant que l'administrateur
+// n'a pas vérifié et épinglé le certificat de la cible (refus par défaut, comme les consoles web).
+func (g *Gateway) tlsVNC(ctx context.Context, p *plan) (*tls.Config, error) {
+	if !p.vncChiffre || p.kind != "vnc" {
+		return nil, nil
+	}
+	mag, err := g.webMagasin(ctx, p.machine)
+	if err != nil {
+		return nil, err
+	}
+	if mag.Vide() {
+		return nil, confiance.ErrVide
+	}
+	return webproxy.ConfigTLS(p.host, mag, nil)
+}
+
 func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip string) string {
 	name := p.sess.Name
 	refused := func(err error) string {
@@ -780,6 +802,13 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 		audit.Log(ctx, g.DB, name, ip, "session.echec", p.mName+" : "+msg)
 		return msg
 	}
+	tlsCfg, err := g.tlsVNC(ctx, p)
+	if err != nil {
+		if errors.Is(err, confiance.ErrVide) {
+			return refused(rfb.Refused{Msg: "chiffrement VNC activé, mais aucun certificat de la cible n'est encore épinglé : inspectez et épinglez-le d'abord"})
+		}
+		return refused(err)
+	}
 	up, err := g.dial(ctx, p)
 	if err != nil {
 		return refused(err)
@@ -789,7 +818,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 	defer stop()
 	up.SetDeadline(time.Now().Add(consentTimeout))
 	fluxCible, init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
-		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)"})
+		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)", TLS: tlsCfg})
 	clear(p.secret)
 	if err != nil {
 		return refused(err)
