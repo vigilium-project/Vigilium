@@ -7,6 +7,31 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.17.0 (en préparation)
+
+**Amélioration de sécurité.** Chiffrement optionnel du flux VNC entre le bastion et le poste. Aucun audit externe
+n'a eu lieu.
+
+### Ajouté
+
+- **Chiffrement du flux VNC par VeNCrypt + TLS**, à activer par cible (case *Chiffrer le flux vers la cible
+  (VeNCrypt)* sur la fiche). La cible est authentifiée par son certificat X.509, inspecté puis épinglé depuis la
+  fiche comme pour les consoles web (*Inspecter le certificat*, comparer l'empreinte, *Épingler cette empreinte*).
+
+### Sécurité
+
+- Seuls les sous-types VeNCrypt **X509** sont acceptés (le serveur présente un vrai certificat à épingler). Les
+  modes TLS anonymes et sans chiffrement sont refusés. Tant qu'aucun certificat n'est épinglé, l'accès chiffré est
+  refusé (refus par défaut, échec fermé). L'inspection passe par l'anti-SSRF, bornée aux réseaux du compte de la
+  cible, et ne fait transiter aucune donnée.
+
+### Mise à niveau
+
+- Migration additive appliquée au démarrage (schéma 27, colonne `machines.vnc_chiffre`). L'option est **décochée par
+  défaut** : sans action, le comportement VNC est inchangé (en clair). Le chiffrement n'aide que les serveurs VNC qui
+  proposent VeNCrypt (TigerVNC, x11vnc) ; un poste UltraVNC classique reste en clair. Le trafic entre le navigateur
+  et le bastion reste, lui, toujours chiffré en HTTPS.
+
 ## v0.16.0 (en préparation)
 
 **Amélioration de sécurité.** Rotation de la clé du coffre. Aucun audit externe n'a eu lieu.

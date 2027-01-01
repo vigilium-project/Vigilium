@@ -99,6 +99,12 @@ Utiliser sur la cible un compte réservé au bastion, avec les seuls droits util
 **Console web en HTTPS** : ouvrir la fiche, *Inspecter le certificat*, comparer l'empreinte affichée avec celle lue
 sur l'équipement lui-même, puis *Épingler cette empreinte*. Sans cela, l'accès reste refusé.
 
+**Chiffrer un poste VNC (VeNCrypt)** : sur un serveur VNC qui propose VeNCrypt (TigerVNC, x11vnc), cocher
+*Chiffrer le flux vers la cible (VeNCrypt)* sur la fiche, puis *Inspecter le certificat*, comparer l'empreinte avec
+celle du poste et *Épingler cette empreinte*. Sans empreinte épinglée, l'accès chiffré reste refusé. Un poste
+UltraVNC classique ne propose pas VeNCrypt : laisser l'option décochée, le flux vers le poste reste en clair (le
+trafic entre le navigateur et le bastion est, lui, toujours chiffré en HTTPS).
+
 **Serveur SSH** : ouvrir la fiche, *Inspecter la clé*, comparer l'empreinte avec celle lue sur le serveur lui-même, puis valider avec un
 motif et un nouveau code. Tant que ce n'est pas fait, la connexion reste possible, avec un avertissement et une ligne au journal.
 Après une réinstallation du serveur, la connexion est refusée jusqu'au remplacement de la clé, au même endroit.
