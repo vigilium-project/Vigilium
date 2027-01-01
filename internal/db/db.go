@@ -240,15 +240,7 @@ CREATE TABLE syslog(
   host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
   ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
 INSERT INTO syslog(id) VALUES(1);
--- Sceau des règles de droits. Chaque règle (qui a quel rôle, ce que porte un rôle, une autorisation,
--- l'appartenance à un groupe, une plage horaire, les exigences d'un groupe de cibles) porte un sceau
--- du coffre, posé par la SEULE passerelle, lié au contenu autorisant de la règle. Un portail compromis
--- qui écrirait une règle sans sceau, ou modifierait une règle scellée, produit une règle que la
--- passerelle refuse. genre = famille de règle ; cle = identité de la règle dans sa table. La passerelle
--- scelle l'existant à son démarrage (amorçage), donc une base d'avant ce changement n'est pas bloquée.
-CREATE TABLE droits_sceau(
-  genre TEXT NOT NULL, cle TEXT NOT NULL, sceau BLOB NOT NULL, PRIMARY KEY(genre,cle)) STRICT;
-PRAGMA user_version=27;
+PRAGMA user_version=26;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -283,7 +275,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 27
+const latestVersion = 26
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -463,10 +455,6 @@ ALTER TABLE accounts ADD COLUMN coffre_sceau BLOB;`,
   host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
   ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
 INSERT INTO syslog(id) VALUES(1);`,
-	// Sceau des règles de droits dans une table dédiée (voir le schéma frais). La passerelle scelle
-	// l'existant à son démarrage ; la seule migration ne bloque aucun accès.
-	26: `CREATE TABLE droits_sceau(
-  genre TEXT NOT NULL, cle TEXT NOT NULL, sceau BLOB NOT NULL, PRIMARY KEY(genre,cle)) STRICT;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

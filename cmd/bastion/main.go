@@ -254,11 +254,6 @@ func runGateway(ctx context.Context) error {
 	go g.SurveillerJournal(ctx)
 	go g.PurgerEnregistrements(ctx)
 	go g.SurveillerSyslog(ctx)
-	// Amorçage des sceaux de droits : sceller l'existant à froid, clé du coffre en main, avant de
-	// servir, pour ne verrouiller aucun accès légitime au premier démarrage après cette version.
-	if err := g.AmorcerDroits(ctx); err != nil {
-		slog.Error("amorçage des sceaux de droits", "err", err)
-	}
 	slog.Info("passerelle prête", "socket", sock, "version", version, "commit", commit)
 	sdnotify.Ready()
 	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
