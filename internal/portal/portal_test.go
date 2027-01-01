@@ -510,6 +510,60 @@ func TestCreationCibleParType(t *testing.T) {
 	}
 }
 
+// L'option « chiffrer le flux vers la cible (VeNCrypt) » d'une fiche VNC écrit machines.vnc_chiffre,
+// que la passerelle lit pour bâtir le tunnel TLS épinglé. La case suit la sémantique d'une case à
+// cocher : présente = activée, absente = désactivée. On vérifie la création (avec et sans) puis la
+// bascule par édition dans les deux sens.
+func TestCibleVNCChiffre(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull) // rôle 1 : targets=2 (édition)
+
+	lire := func(name string) int {
+		t.Helper()
+		var v int
+		if err := s.d.QueryRow(`SELECT vnc_chiffre FROM machines WHERE name=?`, name).Scan(&v); err != nil {
+			t.Fatalf("lecture vnc_chiffre de %q : %v", name, err)
+		}
+		return v
+	}
+
+	// Création avec la case cochée.
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=vnc&name=tiger&host=10.0.0.9&port=5900&auth=none&vnc_chiffre=1"); w.Code != 303 {
+		t.Fatalf("création VNC chiffrée : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 1 {
+		t.Fatalf("vnc_chiffre attendu 1 à la création, obtenu %d", v)
+	}
+
+	// Création sans la case : défaut 0.
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=vnc&name=clair&host=10.0.0.10&port=5900&auth=none"); w.Code != 303 {
+		t.Fatalf("création VNC en clair : %d %s", w.Code, w.Body)
+	}
+	if v := lire("clair"); v != 0 {
+		t.Fatalf("vnc_chiffre attendu 0 sans la case, obtenu %d", v)
+	}
+
+	// Édition de la cible chiffrée sans soumettre la case (décochée) : repasse à 0.
+	var id int64
+	if err := s.d.QueryRow(`SELECT id FROM machines WHERE name='tiger'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.do(admin, "POST", fmt.Sprintf("/targets/%d", id), "name=tiger&kind=vnc&host=10.0.0.9&port=5900&auth=none"); w.Code != 303 {
+		t.Fatalf("édition (décocher) : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 0 {
+		t.Fatalf("vnc_chiffre attendu 0 après décochage, obtenu %d", v)
+	}
+
+	// Ré-édition avec la case cochée : repasse à 1.
+	if w := s.do(admin, "POST", fmt.Sprintf("/targets/%d", id), "name=tiger&kind=vnc&host=10.0.0.9&port=5900&auth=none&vnc_chiffre=1"); w.Code != 303 {
+		t.Fatalf("édition (cocher) : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 1 {
+		t.Fatalf("vnc_chiffre attendu 1 après cochage, obtenu %d", v)
+	}
+}
+
 // À la création d'une cible, les identifiants saisis créent un compte relié à la cible (1 pour
 // 1), avec le réseau autorisé déduit de l'IP (/32). SSH exige un identifiant ; un hôte DNS sans
 // réseau explicite est refusé ; sans rien saisir, la cible est créée seule.

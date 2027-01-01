@@ -476,6 +476,7 @@ type machine struct {
 	weak                           bool
 	ultravnc                       bool
 	anciens                        bool // algorithmes SSH en SHA-1 acceptés
+	vncChiffre                     bool // flux VNC chiffré par VeNCrypt + TLS (cible TigerVNC/x11vnc)
 }
 
 // machine lit et valide une cible depuis le formulaire. Le TYPE (vnc, ssh ou web) décide des champs :
@@ -504,6 +505,11 @@ func (c *req) machine() (m machine, err error) {
 		// Poste UltraVNC : active les fonctions avancées même en authentification par mot de passe.
 		// MS-Logon implique déjà UltraVNC, donc le drapeau est surtout utile pour l'auth 'vnc'.
 		m.ultravnc = c.on("ultravnc") || m.auth == "mslogon"
+		// Chiffrement VeNCrypt + TLS vers la cible (opt-in). La passerelle refusera l'accès tant
+		// qu'aucune empreinte n'est épinglée : l'administrateur doit inspecter puis épingler le
+		// certificat de la cible. N'aide que les serveurs VNC qui proposent VeNCrypt (TigerVNC,
+		// x11vnc) ; un poste UltraVNC classique ne le propose pas et reste en clair.
+		m.vncChiffre = c.on("vnc_chiffre")
 	case "ssh":
 		m.auth, m.anciens = "none", c.on("ssh_anciens")
 	case "web":
@@ -550,8 +556,8 @@ func (p *Portal) targetsPost(c *req) error {
 			if mid, err = numeroMachine(c.ctx(), tx); err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,dossier) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier); err != nil {
+			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,dossier,vnc_chiffre) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, m.vncChiffre); err != nil {
 				return err
 			}
 			// Le port de service vit aussi dans la table par protocole, que la passerelle lit.
@@ -645,7 +651,7 @@ func (p *Portal) targetPage(c *req) error { return c.target(nil) }
 // target affiche la page d'une cible. extra ajoute des valeurs ponctuelles au gabarit (p. ex. une
 // empreinte tout juste inspectée à proposer à l'épinglage).
 func (c *req) target(extra map[string]any) error {
-	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,echange,echange_le,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
+	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,vnc_chiffre,echange,echange_le,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -929,8 +935,11 @@ func (p *Portal) targetPost(c *req) error {
 	if m.anciens {
 		detail += ", anciens algorithmes SSH acceptés"
 	}
+	if m.vncChiffre {
+		detail += ", VNC chiffré (VeNCrypt)"
+	}
 	if err := c.change("cible.modifiee", detail, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,ssh_anciens=?,dossier=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, c.id()); err != nil {
+		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,ssh_anciens=?,dossier=?,vnc_chiffre=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, m.vncChiffre, c.id()); err != nil {
 			return err
 		}
 		// Garder le port de service de la table par protocole en phase avec celui de la cible.

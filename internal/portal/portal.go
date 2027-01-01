@@ -1136,7 +1136,7 @@ var funcs = template.FuncMap{
 	"initiales": initiales,
 	"opts":      func(l []row, sel any) options { return options{l, sel} },
 	"newmachine": func() row {
-		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "ssh_anciens": int64(0), "dossier": ""}
+		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "ssh_anciens": int64(0), "vnc_chiffre": int64(0), "dossier": ""}
 	},
 	"when": func(ts any) string {
 		n, _ := ts.(int64)
