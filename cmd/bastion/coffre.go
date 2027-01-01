@@ -72,7 +72,7 @@ func coffreVerify(ctx context.Context, args []string, entree io.Reader, sortie i
 // re-scellement laisse la base intacte et l'ancienne clé valable.
 func coffreRotate(ctx context.Context, args []string, sortie io.Writer) error {
 	if len(args) != 1 || args[0] == "" {
-		return errors.New("usage : bastion vault-rotate FICHIER_NOUVELLE_CLE (passerelle arrêtée ; « - » pour la sortie standard). La nouvelle clé y est écrite ; garder l'ancienne pour les anciennes sauvegardes.")
+		return errors.New("usage : bastion vault-rotate FICHIER_NOUVELLE_CLE (passerelle arrêtée ; « - » pour la sortie standard) ; la nouvelle clé y est écrite, garder l'ancienne pour les anciennes sauvegardes")
 	}
 	// Lancée à la main (hors systemd), la commande n'a pas CREDENTIALS_DIRECTORY : la clé en service est à son
 	// emplacement installé, sauf BASTION_KEY_FILE.
