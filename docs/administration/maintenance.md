@@ -104,6 +104,34 @@ Facultatif. Le script propose trois réglages, un par un, et n'écrit que des fi
 `--voir` montre l'état sans rien changer, `--annuler` retire tout. Aucun pare-feu n'est posé : voir le
 [modèle à adapter](../architecture/network.md#pare-feu-du-serveur).
 
+## Changer la clé du coffre
+
+La clé du coffre ouvre tous les secrets chiffrés de la base. On peut la remplacer par une clé neuve, par exemple
+après un doute sur une fuite : tous les secrets de la base (mots de passe des cibles, codes TOTP, mot de passe
+SMTP, liens TeamPass, plage des équipements, validations de clés SSH) sont rescellés avec la nouvelle clé, même
+contenu. À faire **passerelle arrêtée**.
+
+```bash
+sudo systemctl stop bastion-gateway bastion-portal
+sudo /opt/bastion/bastion vault-rotate /etc/bastion/vault-key.neuve
+```
+
+La commande refuse d'agir si l'ancienne clé n'ouvre pas tous les secrets, prend d'abord une sauvegarde de la base
+(lisible avec l'**ancienne** clé), écrit la clé neuve dans le fichier indiqué, puis rescelle la base dans une
+transaction : un échec laisse la base intacte et l'ancienne clé valable. Installer ensuite la clé neuve et
+redémarrer :
+
+```bash
+sudo install -m 0400 -o root -g root /etc/bastion/vault-key.neuve /etc/bastion/vault-key
+sudo shred -u /etc/bastion/vault-key.neuve
+sudo systemctl start bastion-gateway bastion-portal
+```
+
+**Garder l'ancienne clé hors ligne** tant que d'anciennes sauvegardes ou d'anciens enregistrements doivent rester
+lisibles : la rotation ne rechiffre pas les enregistrements déjà écrits, qui restent liés à l'ancienne clé.
+Toujours [essayer la restauration](../procedures/restore.md#essai-complet) d'une sauvegarde **avant** de se fier à
+une clé neuve.
+
 ## Certificat du portail
 
 systemd remet une copie du certificat au portail **à son démarrage** : après un renouvellement, il faut redémarrer

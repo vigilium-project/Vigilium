@@ -7,6 +7,24 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.16.0 (en préparation)
+
+**Amélioration de sécurité.** Rotation de la clé du coffre. Aucun audit externe n'a eu lieu.
+
+### Ajouté
+
+- **Rotation de la clé du coffre** (`bastion vault-rotate FICHIER_CLE`), à lancer passerelle arrêtée : tous
+  les secrets scellés (mots de passe des comptes, codes TOTP, mot de passe SMTP, liens TeamPass, plage des
+  équipements, validations de clés SSH) sont rescellés sous une clé neuve, même contenu. La commande refuse
+  d'agir si l'ancienne clé n'ouvre pas tout, prend d'abord une sauvegarde (lisible avec l'ancienne clé), écrit
+  la clé neuve dans un fichier à part, puis rescelle dans une transaction (un échec laisse la base intacte).
+  Les repères sont réinitialisés comme après une restauration. **Fonction critique : tester la restauration
+  depuis une sauvegarde avant de s'y fier ; garder l'ancienne clé pour les anciennes sauvegardes.**
+
+### Mise à niveau
+
+- Aucune action requise. La rotation est un outil à lancer à la demande, jamais automatiquement.
+
 ## v0.15.0 (en préparation)
 
 **Amélioration de sécurité.** Envoi du journal d'audit vers un collecteur distant, analyse statique gosec, et

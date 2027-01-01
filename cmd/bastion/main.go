@@ -92,6 +92,8 @@ func main() {
 		err = verify(ctx)
 	case "vault-verify":
 		err = coffreVerify(ctx, os.Args[2:], os.Stdin, os.Stdout)
+	case "vault-rotate":
+		err = coffreRotate(ctx, os.Args[2:], os.Stdout)
 	case "portal":
 		protegerMemoire()
 		err = runPortal(ctx)
@@ -114,6 +116,7 @@ const usage = `usage :
   bastion backup FICHIER              copie cohérente de la base (sans sqlite3)
   bastion audit-verify                contrôle du journal
   bastion vault-verify FICHIER CLE    contrôle que la clé du coffre ouvre cette sauvegarde
+  bastion vault-rotate FICHIER_CLE    change la clé du coffre (passerelle arrêtée), clé neuve écrite dans FICHIER_CLE
   bastion user-add LOGIN "NOM"        crée un compte, sans aucun droit
   bastion user-reset LOGIN            nouveau mot de passe provisoire, TOTP à refaire
   bastion user-unlock LOGIN           efface les blocages après trop d'essais

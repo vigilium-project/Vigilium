@@ -25,7 +25,7 @@ défaut. Ne jamais écrire, dans un ticket ou une documentation, où sont gardé
 
 | Clé ou secret | Sauvegarde | Changer | Révoquer ou réagir à une fuite |
 | --- | --- | --- | --- |
-| Clé du coffre | Une fois, hors ligne, [à part des sauvegardes](../procedures/backup.md#quoi) | Pas de commande prévue : voir plus bas | [Fuite de la clé du coffre](#fuite-de-la-clé-du-coffre) |
+| Clé du coffre | Une fois, hors ligne, [à part des sauvegardes](../procedures/backup.md#quoi) | [Changer la clé du coffre](../administration/maintenance.md#changer-la-clé-du-coffre) | [Fuite de la clé du coffre](#fuite-de-la-clé-du-coffre) |
 | Mot de passe d'une cible | Avec la base | [À la main, ou par le bastion en SSH](../administration/maintenance.md#mot-de-passe-dune-cible) | Le changer sur la cible, puis sur sa fiche |
 | Mot de passe SMTP | Avec la base | Page **Réglages SMTP** | Le changer sur la messagerie, puis dans cette page |
 | Compte et clé d'API TeamPass | Avec la base | Page **Paramètres** | Les révoquer dans TeamPass, puis changer les mots de passe que ce compte pouvait lire |
@@ -41,9 +41,13 @@ défaut. Ne jamais écrire, dans un ticket ou une documentation, où sont gardé
 Elle est créée à l'installation et ouvre tous les secrets chiffrés de la base et tous les enregistrements. Perdue, ils
 sont illisibles. Volée avec une sauvegarde, tout est lisible.
 
-**Limite :** aucune commande ne rechiffre la base et les enregistrements avec une nouvelle clé. Remplacer le fichier
-`/etc/bastion/vault-key` rendrait donc illisible tout ce qui existe. La protection repose sur la séparation entre la clé et
-les sauvegardes.
+**Changer la clé :** la commande [`vault-rotate`](../administration/maintenance.md#changer-la-clé-du-coffre) rescelle
+tous les secrets de la base avec une clé neuve, passerelle arrêtée. Ne jamais remplacer le fichier
+`/etc/bastion/vault-key` à la main sans cette commande : tout ce que l'ancienne clé protégeait deviendrait illisible.
+
+**Limite :** `vault-rotate` ne rechiffre pas les enregistrements déjà écrits, qui restent liés à l'ancienne clé.
+Garder celle-ci hors ligne tant que d'anciens enregistrements ou d'anciennes sauvegardes doivent rester lisibles. La
+protection repose aussi sur la séparation entre la clé et les sauvegardes.
 
 ### Fuite de la clé du coffre
 
