@@ -246,6 +246,7 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
 	on("POST /parametres/coffre", access.Full, access.View, p.coffrePost)
 	on("POST /parametres/coffre/tester", access.Full, access.View, p.coffreTester)
+	on("POST /parametres/syslog", access.Full, access.View, p.syslogPost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {
@@ -695,6 +696,53 @@ func (c *req) smtpTester() error {
 	return nil
 }
 
+// syslogPost relaie les réglages à la passerelle, qui seule les écrit et exige un facteur frais. Le
+// réglage vit dans la page Paramètres (section « Journal distant »), pas d'entrée de menu à part.
+func (p *Portal) syslogPost(c *req) error {
+	if c.f("do") == "tester" {
+		return c.syslogTester()
+	}
+	port := c.num("port")
+	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
+		return bad("Port invalide.")
+	}
+	in := map[string]any{
+		"Enabled": c.on("enabled"),
+		"Host":    c.f("host"),
+		"Port":    int(port),
+		"Ca":      c.r.PostFormValue("ca"),
+		"Code":    c.f("code"),
+		"Facteur": c.f("facteur"),
+	}
+	code, out, err := c.call("/syslog/save", in)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Réglages refusés : %v.", out["error"]), true)
+	} else {
+		c.say("Réglages du journal distant enregistrés.", false)
+	}
+	http.Redirect(c.w, c.r, "/parametres#syslog", http.StatusSeeOther)
+	return nil
+}
+
+// syslogTester demande à la passerelle une ligne d'essai vers le collecteur enregistré et rend la cause
+// exacte d'un échec.
+func (c *req) syslogTester() error {
+	code, out, err := c.callDelai("/syslog/tester", map[string]any{}, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
+	} else {
+		c.say("Message d'essai accepté par le collecteur.", false)
+	}
+	http.Redirect(c.w, c.r, "/parametres#syslog", http.StatusSeeOther)
+	return nil
+}
+
 func (c *req) audit(event, detail string) error {
 	return audit.Log(c.ctx(), c.p.db, c.s.Name, c.ip, event, detail)
 }
@@ -1106,9 +1154,9 @@ var funcs = template.FuncMap{
 	},
 	"has": func(f any, bit access.Features) bool {
 		n, _ := f.(int64)
-		return access.Features(n).Has(bit)
+		return access.Features(n).Has(bit) //#nosec G115 -- bits d autorisation lus en base
 	},
-	"features":      func(f int64) []string { return features(access.Features(f)) },
+	"features":      func(f int64) []string { return features(access.Features(f)) }, //#nosec G115 -- bits d autorisation lus en base
 	"milliers":      func(n int) string { return milliers(int64(n)) },
 	"actions":       func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
 	"instant":       func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },

@@ -117,6 +117,17 @@ facteurs le compte peut présenter. S'insère dans un formulaire d'action sensib
 <label class="t" for="tf">Numéro de la fiche</label><input id="tf" type="number" name="fiche" min="1" required>
 {{template "frais" .D.Frais}}
 <div class="actions"><button class="btn s">Lire la fiche</button></div></form>{{end}}</div>
+{{$s := .D.S}}<div class="cols" id="syslog"><form class="panel" method="post" action="/parametres/syslog"><h2 class="titre">{{icone "scroll-text"}}Journal distant (collecteur syslog)</h2>
+<p class="etat">{{if $s.enabled}}<span class="tag ok">Envoi activé</span>{{else}}<span class="tag">Envoi désactivé</span>{{end}}</p><p class="note">Recopie chaque ligne du journal d'audit vers un collecteur syslog distant, en TCP chiffré par TLS (RFC 5424). Le journal local reste la référence : cette copie permet de repérer un effacement (numéro manquant) ou une altération (empreinte). Enregistrer est une action sensible : elle exige un facteur frais.</p>
+<label class="chk"><input type="checkbox" name="enabled" value="1" {{if $s.enabled}}checked{{end}}><span>Activer l'envoi vers le collecteur</span></label>
+<div class="paire"><div><label class="t" for="h">Collecteur</label><input id="h" type="text" name="host" value="{{$s.host}}" maxlength="255" placeholder="collecteur.exemple.fr"></div>
+<div><label class="t" for="po">Port</label><input id="po" type="number" name="port" min="1" max="65535" value="{{$s.port}}"></div></div>
+<label class="t" for="ca">Certificat du collecteur (PEM, facultatif)</label><textarea id="ca" name="ca" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{$s.ca_cert}}</textarea><small class="note">Épingle le certificat (ou le CA) du collecteur : seul lui est alors accepté. Laissé vide : vérification par les autorités de certification du système.</small>
+{{template "frais" .D.Frais}}
+<div class="actions"><button class="btn">Enregistrer</button></div></form>
+<form class="panel" method="post" action="/parametres/syslog"><h2 class="titre">{{icone "play"}}Tester l'envoi</h2><input type="hidden" name="do" value="tester">
+<p class="note">Ouvre une connexion au collecteur <b>enregistré</b> et lui envoie une ligne d'essai, même si l'envoi n'est pas encore activé. La cause d'un échec est affichée telle quelle.</p>
+<div class="actions"><button class="btn s" {{if not $s.host}}disabled{{end}}>Tester l'envoi</button></div></form></div>
 {{template "end"}}{{end}}
 
 {{define "password"}}{{template "head" "Mot de passe"}}<body><div class="gate"><form class="panel" method="post" action="{{.Action}}"><img class="brandmark" src="/static/logo.svg" alt=""><h1>{{if .First}}Choisir votre mot de passe{{else}}Changer de mot de passe{{end}}</h1><p class="note">14 caractères au moins. Une phrase de passe convient. Vos autres sessions seront fermées.</p>

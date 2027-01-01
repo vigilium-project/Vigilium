@@ -114,7 +114,7 @@ func (n *compteurNoms) Read(b []byte) (int, error) {
 func (n *compteurNoms) suivre(b []byte) {
 	for len(b) > 0 {
 		if n.reste > 0 {
-			k := min(uint32(len(b)), n.reste)
+			k := min(uint32(len(b)), n.reste) //#nosec G115 -- longueur d un tampon de lecture en memoire borne
 			n.reste -= k
 			b = b[k:]
 			continue
@@ -141,7 +141,7 @@ func (n *compteurNoms) finirTete() {
 		return
 	}
 	taille := binary.BigEndian.Uint32(n.tete[:4])
-	lu := uint32(n.lus - 4)
+	lu := uint32(n.lus - 4) //#nosec G115 -- en-tete SFTP borne a 13 octets
 	switch {
 	case taille == 0:
 	case lu == 0, n.tete[4] == paquetNoms && lu < min(taille, 9):

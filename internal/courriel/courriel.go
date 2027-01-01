@@ -182,7 +182,7 @@ func GenererCode(n int) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		b.WriteByte(byte('0' + d.Int64()))
+		b.WriteByte(byte('0' + d.Int64())) //#nosec G115 -- chiffre aleatoire entre 0 et 9
 	}
 	return b.String(), nil
 }

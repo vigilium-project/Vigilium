@@ -7,6 +7,31 @@ Tous les changements visibles de Vigilium. La forme s'inspire de
 Rubriques : **Ajouté**, **Modifié**, **Corrigé**, **Retiré**, **Sécurité**, et **Mise à niveau** pour ce que
 l'administrateur doit faire.
 
+## v0.15.0 (en préparation)
+
+**Amélioration de sécurité.** Envoi du journal d'audit vers un collecteur distant, analyse statique gosec, et
+documentation précisée de l'anti-SSRF des postes VNC sans mot de passe. La base passe à la version 26. Aucun
+audit externe n'a eu lieu.
+
+### Ajouté
+
+- **Envoi du journal vers un collecteur syslog distant**, optionnel et désactivé au départ : TCP chiffré par
+  TLS (RFC 5424), certificat du collecteur épinglé en option, reprise sans trou ni doublon après une coupure,
+  bouton **Tester l'envoi**. Réglé dans la page **Paramètres**, section **Journal distant**
+  ([journaux](docs/administration/logs.md#envoyer-le-journal-vers-un-collecteur)). Le journal local chaîné
+  reste la référence ; la passerelle ne fait que recopier les lignes déjà inscrites.
+
+### Sécurité
+
+- Analyse statique **gosec** (conversions d'entiers, règle G115) ajoutée aux contrôles GitHub. Les conversions
+  existantes, toutes portant sur des longueurs ou tailles bornées, sont annotées après vérification.
+
+### Modifié
+
+- Documentation précisée : un poste VNC sans mot de passe est borné par la plage des équipements réglée dans
+  l'interface, sinon par les seuls blocages permanents (boucle locale, adresses non « global unicast »).
+  `BASTION_RESEAUX` ne confine pas un poste sans mot de passe. Comportement inchangé.
+
 ## v0.14.0 (en préparation)
 
 **Correctif de sécurité.** Relecture complète du code, corrections et contrôles plus stricts, coffre TeamPass facultatif, durcissement du

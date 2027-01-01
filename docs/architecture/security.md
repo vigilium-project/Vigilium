@@ -33,6 +33,11 @@ pull request.
    sans être ressaisi** : mot de passe SMTP, compte TeamPass et lien vers une fiche suivent la même règle. TeamPass est joint
    par `dialPort`, dans ses propres réseaux, avec un certificat épinglé. La boucle locale et les adresses non « global unicast » restent bloquées dans tous
    les cas.
+   Un poste VNC **sans mot de passe** (mode « none ») n'a aucun compte dont opposer les réseaux : il est tenu à la plage des équipements
+   dès qu'elle est réglée dans l'interface (une plage vide vaut refus), et avant tout réglage il n'est borné que par ces blocages
+   permanents. C'est volontaire : forcer les réseaux d'un compte fermerait tout poste sans mot de passe, et relâcher les blocages
+   permanents rouvrirait la boucle locale. À la différence d'une console web, `BASTION_RESEAUX` ne confine pas un poste sans mot de passe :
+   seule la plage réglée et scellée dans l'interface le fait. Régler cette plage dès l'installation referme cette fenêtre.
 3. **Épinglage d'empreinte.** Certificat des consoles web (`internal/confiance`, `internal/webproxy`) et clé
    d'hôte SSH : refus d'un équipement modifié. En HTTPS, un équipement inconnu est refusé tant qu'un administrateur n'a
    pas épinglé son certificat. En SSH, la première clé vue est retenue. Tant que
