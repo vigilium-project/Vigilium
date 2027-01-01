@@ -68,7 +68,7 @@ func Filter(src io.Reader, dst io.Writer, f access.Features, active func(), onCh
 					out = append(out, msg[i:i+4]...)
 				}
 			}
-			binary.BigEndian.PutUint16(out[2:], uint16((len(out)-4)/4))
+			binary.BigEndian.PutUint16(out[2:], uint16((len(out)-4)/4)) //#nosec G115 -- nombre d encodages borne a 128
 			msg = out
 		case 3, 150: // demande d'image, mises à jour continues
 			err = more(9)

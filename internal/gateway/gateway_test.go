@@ -89,6 +89,9 @@ func setup(t *testing.T) *env {
 	v, _ := vault.FromKey(vault.NewKey())
 	e := &env{t: t, d: d, got: make(chan []byte, 10)}
 	e.g = &Gateway{DB: d, Vault: v, RecDir: t.TempDir(), AllowLoopback: true, Poll: 30 * time.Millisecond}
+	if err := os.Chmod(e.g.RecDir, 0o700); err != nil { // comme en service : à la passerelle seule
+		t.Fatal(err)
+	}
 	e.srv = httptest.NewServer(e.g.Handler())
 	t.Cleanup(e.srv.Close)
 	e.target()
@@ -111,7 +114,7 @@ func setup(t *testing.T) *env {
 
 func (e *env) ticket(machine int, req any) string {
 	k := auth.Token()
-	a := acces{hash: auth.Hash(k), session: auth.Hash(e.tok), machine: int64(machine), grant: 1, expire: time.Now().Unix() + 15}
+	a := acces{hash: auth.Hash(k), session: auth.Hash(e.tok), personne: 1, machine: int64(machine), grant: 1, expire: time.Now().Unix() + 15}
 	e.exec(`INSERT INTO tickets(hash,web_hash,machine_id,grant_id,request_id,reason,mfa,expires,preuve) VALUES(?,?,?,1,?,'',0,?,?)`,
 		a.hash, a.session, machine, req, a.expire, e.g.sceller(e.g.contexteBref("ticket", a)))
 	return k

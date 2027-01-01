@@ -29,6 +29,7 @@ flowchart LR
 | Sortie | TCP 636 | Portail | Annuaire, en LDAPS | Si un annuaire est configuré |
 | Sortie | TCP 6514 | rsyslog | Collecteur de journaux | Recommandé |
 | Sortie | TCP 587 ou 465 | Passerelle | Serveur SMTP, codes et avis par e-mail | Si le 2ᵉ facteur par e-mail est utilisé |
+| Sortie | TCP 443 | Passerelle | TeamPass | Si le [coffre TeamPass](../../CONFIGURATION.md#coffre-teampass) est utilisé |
 | Sortie | UDP et TCP 53 | Serveur | DNS | Oui |
 | Sortie | UDP 123 | Serveur | [Serveurs de temps](../administration/maintenance.md#heure-du-serveur) | Oui |
 | Sortie | TCP 4460 | Compte `_chrony` | `1.ntp.ubuntu.com` à `4.ntp.ubuntu.com`, `ntp-bootstrap.ubuntu.com` | Oui, avec les serveurs publics authentifiés (NTS) |

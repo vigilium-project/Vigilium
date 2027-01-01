@@ -264,7 +264,7 @@ chmod 0664 "$R/etc/bastion/signataires-autorises"
 intact "liste de signataires modifiable par d'autres : refus" "modifiables que par lui" v0.2.0 "$(archive v0.2.0)"
 chmod 0644 "$R/etc/bastion/signataires-autorises"
 
-cp -r "$A/v0.2.0" "$A/faux"
+cp -R "$A/v0.2.0" "$A/faux"
 faux="$A/faux/vigilium-v0.2.0-linux-amd64.tar.gz"
 signer "$tmp/intrus" vigilium-release "$A/faux"
 intact "signature d'une clé inconnue : refus" "signature refusée" v0.2.0 "$faux"
@@ -406,7 +406,7 @@ verifie "affichage coupé : services actifs" [ -e "$tmp/actif-bastion-portal" ]
 verifie "affichage coupé : rien ne traîne" [ -z "$(find "$R/var/backups/bastion" -name '.travail.*')" ]
 rm "$tmp/ecoute" "$tmp/joignable"
 
-cp -r "$S1" "$tmp/ailleurs"
+cp -R "$S1" "$tmp/ailleurs"
 printf '#!/bin/sh\ntouch "%s"\n' "$tmp/execute" >"$tmp/ailleurs/bastion"
 intact "--revenir vers un dossier étranger : refus" "pas une sauvegarde de" REVENIR --revenir "$tmp/ailleurs"
 verifie "--revenir n'a rien exécuté de ce dossier" [ ! -e "$tmp/execute" ]
@@ -442,7 +442,7 @@ echo "https://github.com/autre/depot/releases/tag/v0.2.0" >"$tmp/derniere"
 refuse "autre dépôt : échec" telecharge
 echo "$P/tag/v0.2.0" | tr '[:upper:]' '[:lower:]' >"$tmp/derniere" # GitHub ne distingue pas la casse du nom
 mkdir -p "$A/pirate"
-cp -r "$A/v0.2.0" "$A/pirate/v0.2.0"
+cp -R "$A/v0.2.0" "$A/pirate/v0.2.0"
 signer "$tmp/intrus" vigilium-release "$A/pirate/v0.2.0"
 echo pirate >"$tmp/source"
 refuse "version signée par un inconnu : ignorée" telecharge
@@ -572,6 +572,80 @@ touch "$tmp/recherche"
 verifie "recherche active" point "Recherche sur GitHub" ok "une fois par jour"
 touch "$tmp/recherche-ratee"
 verifie "recherche en échec : la cause est donnée" point "Recherche sur GitHub" attention "GitHub ne répond pas"
+
+# ------------------------------------------------------------------------------ durcissement du serveur
+
+P="$R/opt/bastion/durcir-serveur.sh"
+# Faux sshd : le premier réglage lu l'emporte, comme le vrai ; « sshd-refuse » lui fait rejeter le fichier.
+cat >"$tmp/bin/sshd" <<'S'
+#!/usr/bin/env bash
+R="$BASTION_RACINE_ESSAI"
+[ "$1" != -t ] || { [ ! -e "$R/../sshd-refuse" ]; exit; }
+{
+	cat "$R/etc/ssh/sshd_config.d/"*.conf 2>/dev/null
+	printf '%s\n' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication no' 'PermitRootLogin yes' 'X11Forwarding yes'
+} | grep -v '^#' | tr '[:upper:]' '[:lower:]' | awk '!vu[$1]++'
+S
+# Faux sysctl : une valeur par fichier.
+cat >"$tmp/bin/sysctl" <<'S'
+#!/usr/bin/env bash
+N="$BASTION_RACINE_ESSAI/../noyau"
+case "$*" in
+'-n '*) cat "$N/$2" 2>/dev/null ;;
+'-q -w '*) echo "${3#*=}" >"$N/${3%%=*}" ;;
+'-q -p '*) grep -v '^#' "$3" | while IFS== read -r c v; do echo "$v" >"$N/$c"; done ;;
+esac
+S
+# shellcheck disable=SC2016 # à développer par le faux programme
+printf '#!/bin/sh\ncat "$BASTION_RACINE_ESSAI"/etc/apt/apt.conf.d/* 2>/dev/null | grep "^$2 "\n' >"$tmp/bin/apt-config"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/unattended-upgrade"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = passwd ] && echo "$2:x:0:0::/root:/bin/bash"\n' >"$tmp/bin/getent.durcir"
+mv "$tmp/bin/getent" "$tmp/bin/getent.dns"
+mv "$tmp/bin/getent.durcir" "$tmp/bin/getent"
+chmod +x "$tmp/bin/"{sshd,sysctl,apt-config,unattended-upgrade,getent}
+mkdir -p "$tmp/noyau" "$R/root/.ssh"
+echo 1 >"$tmp/noyau/kernel.kptr_restrict"
+echo 2 >"$tmp/noyau/fs.suid_dumpable"
+echo 1 >"$tmp/noyau/kernel.dmesg_restrict"
+durcir() { # REPONSES [OPTION]
+	local rep="$1"
+	shift
+	# shellcheck disable=SC2059 # les réponses portent leurs retours à la ligne
+	printf "$rep" | env -u SUDO_USER "$P" "$@" >"$tmp/sortie" 2>&1
+}
+poses() { find "$R/etc/ssh" "$R/etc/sysctl.d" "$R/etc/apt" -type f 2>/dev/null | wc -l; }
+verifie "SSH par mot de passe : signalé au portail" point "SSH du serveur" attention "durcir-serveur.sh"
+verifie "correctifs automatiques coupés : simple information" point "Correctifs automatiques" info "désactivés"
+verifie "durcir --voir : répond" durcir '' --voir
+verifie "durcir --voir : ne change rien" [ "$(poses)" = 0 ]
+verifie "durcir, tout refusé : passe" durcir 'non\nnon\nnon\n'
+verifie "durcir, tout refusé : rien n'est posé" [ "$(poses)" = 0 ]
+verifie "durcir sans clé SSH : le dit" dit "n'a pas de clé SSH"
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/cle-admin"
+cp "$tmp/cle-admin.pub" "$R/root/.ssh/authorized_keys"
+verifie "deuxième connexion ratée : répond" durcir 'OUI\nnon\nnon\nnon\n'
+verifie "deuxième connexion ratée : SSH comme avant" [ "$(poses)" = 0 ]
+verifie "entrée coupée pendant l'essai : passe" durcir 'OUI\n'
+verifie "entrée coupée pendant l'essai : SSH comme avant" [ "$(poses)" = 0 ]
+touch "$tmp/sshd-refuse"
+refuse "réglage refusé par sshd : échec" durcir 'OUI\n'
+verifie "réglage refusé par sshd : retiré" [ "$(poses)" = 0 ]
+rm "$tmp/sshd-refuse"
+verifie "durcir, tout accepté" durcir 'OUI\nOUI\nOUI\nOUI\n'
+verifie "durcir, tout accepté : trois fichiers" [ "$(poses)" = 3 ]
+verifie "SSH par clé : vu par le portail" point "SSH du serveur" ok "par clé seulement"
+verifie "correctifs automatiques : vus par le portail" point "Correctifs automatiques" ok "s'installent seuls"
+verifie "noyau durci" [ "$(cat "$tmp/noyau/"{fs.suid_dumpable,kernel.kptr_restrict} | tr '\n' ' ')" = "0 2 " ]
+echo 0 >"$tmp/noyau/kernel.dmesg_restrict"
+verifie "second passage : seulement ce qui manque" durcir 'OUI\n'
+verifie "second passage : les premières valeurs d'avant restent" [ "$(grep -c '^#avant ' "$R/etc/sysctl.d/90-vigilium.conf") $(grep -c 'avant fs.suid_dumpable=2' "$R/etc/sysctl.d/90-vigilium.conf")" = "3 1" ]
+verifie "retour en arrière" durcir '' --annuler
+verifie "retour en arrière : plus aucun fichier, valeurs remises" [ "$(poses) $(cat "$tmp/noyau/"{fs.suid_dumpable,kernel.kptr_restrict} | tr '\n' ' ')" = "0 2 1 " ]
+verifie "retour en arrière deux fois : sans effet" durcir '' --annuler
+refuse "option inconnue refusée" durcir '' --autre
+mv "$tmp/bin/getent.dns" "$tmp/bin/getent"
+rm "$tmp/bin/sshd" "$tmp/bin/sysctl"
 
 # ------------------------------------------------------------------------------ serveur de temps
 

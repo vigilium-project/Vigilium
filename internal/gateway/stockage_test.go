@@ -54,7 +54,7 @@ func TestStockageDetail(t *testing.T) {
 		t.Errorf("le relevé devait être refait : %v", out)
 	}
 	// Une purge ne laisse pas d'enregistrement « manquant ».
-	if err := e.g.effacerEnregistrement(context.Background(), 1, "vnc-1.rec"); err != nil {
+	if err := e.g.effacerEnregistrement(context.Background(), 1, "vnc-1.rec", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	e.g.releve = nil

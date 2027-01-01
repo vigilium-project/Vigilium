@@ -78,7 +78,7 @@ func TestRehome(t *testing.T) {
 
 	t.Run("succès : adresse, réseaux et secret re-scellés pour la nouvelle adresse, journalisé", func(t *testing.T) {
 		e, secret := prepRehome(t)
-		st, out := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24"})
+		st, out := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24", "Secret": "ancien"})
 		if st != 200 {
 			t.Fatalf("attendu 200, reçu %d %v", st, out)
 		}
@@ -98,7 +98,7 @@ func TestRehome(t *testing.T) {
 
 	t.Run("adresse IP sans réseau : son propre /32 ; boucle locale toujours refusée", func(t *testing.T) {
 		e, secret := prepRehome(t)
-		if st, out := e.rehome(secret, map[string]string{"Host": "10.0.0.7"}); st != 200 || out["nets"] != "10.0.0.7/32" {
+		if st, out := e.rehome(secret, map[string]string{"Host": "10.0.0.7", "Secret": "ancien"}); st != 200 || out["nets"] != "10.0.0.7/32" {
 			t.Errorf("sans réseau : %d %v, attendu 200 et 10.0.0.7/32", st, out)
 		}
 		e2, secret2 := prepRehome(t)
@@ -131,7 +131,7 @@ func TestRehome(t *testing.T) {
 	t.Run("refusé : rotation de mot de passe en attente", func(t *testing.T) {
 		e, secret := prepRehome(t)
 		e.exec(`UPDATE accounts SET secret_pending_enc=? WHERE id=1`, e.g.Vault.Seal(vault.AccountContext(1, "svc", "127.0.0.0/8"), []byte("nouveau")))
-		if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24"}); st != 409 {
+		if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24", "Secret": "ancien"}); st != 409 {
 			t.Errorf("attendu 409, reçu %d", st)
 		}
 		if h, _, _ := e.etatCible(t); h != "127.0.0.1" {
@@ -142,7 +142,7 @@ func TestRehome(t *testing.T) {
 	t.Run("refusé : compte partagé avec une autre cible", func(t *testing.T) {
 		e, secret := prepRehome(t)
 		e.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,account_id) VALUES(3,'AUTRE-SSH','127.0.0.9',22,'none',0,'ssh',1)`)
-		if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24"}); st != 409 {
+		if st, _ := e.rehome(secret, map[string]string{"Host": "10.0.0.5", "Nets": "10.0.0.0/24", "Secret": "ancien"}); st != 409 {
 			t.Errorf("attendu 409 (compte partagé), reçu %d", st)
 		}
 	})

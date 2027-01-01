@@ -74,7 +74,8 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 	// La cible, son port SSH, et le compte relié par le lien DIRECT machines.account_id.
 	var name, host string
 	var acc int64
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,host,coalesce(account_id,0) FROM machines WHERE id=?`, in.Machine).Scan(&name, &host, &acc); err != nil {
+	var anciens bool
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,host,coalesce(account_id,0),ssh_anciens FROM machines WHERE id=?`, in.Machine).Scan(&name, &host, &acc, &anciens); err != nil {
 		reply(w, 400, map[string]string{"error": "cible inconnue"})
 		return
 	}
@@ -120,8 +121,13 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 
 	var accName, username, networks string
 	var curBox, pendBox []byte
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc FROM accounts WHERE id=?`, acc).Scan(&accName, &username, &networks, &curBox, &pendBox); err != nil {
+	var fiche int64
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc,coffre_fiche FROM accounts WHERE id=?`, acc).Scan(&accName, &username, &networks, &curBox, &pendBox, &fiche); err != nil {
 		reply(w, 400, map[string]string{"error": "aucun compte cible pour cette cible"})
+		return
+	}
+	if fiche != 0 {
+		reply(w, 409, map[string]string{"error": "mot de passe tenu par TeamPass : il se change dans TeamPass, le bastion n'y écrit jamais"})
 		return
 	}
 	if strings.TrimSpace(username) == "" {
@@ -129,17 +135,9 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compte partagé : tourner casserait les autres usages. Refus si le compte sert AILLEURS :
-	// (a) une AUTRE machine le référence directement, ou (b) une autorisation portant ce compte
-	// couvre (mgroup_members) une autre machine à account_id NULL, qui l'utilise par le repli
-	// compteCible. Une autorisation qui a gardé son account_id après la migration 12 ne bloque pas
-	// à elle seule : seule la desserte réelle d'une autre cible compte.
-	var autres int
-	if err := g.DB.QueryRowContext(ctx, `SELECT
-  (SELECT count(*) FROM machines WHERE account_id=? AND id<>?)
-+ (SELECT count(*) FROM grants g JOIN mgroup_members mm ON mm.group_id=g.mgroup_id
-     JOIN machines m ON m.id=mm.machine_id
-     WHERE g.account_id=? AND m.account_id IS NULL AND m.id<>?)`, acc, in.Machine, acc, in.Machine).Scan(&autres); err != nil {
+	// Compte partagé : tourner casserait les autres usages.
+	autres, err := g.autresCibles(ctx, acc, in.Machine)
+	if err != nil {
 		g.fail(w, err)
 		return
 	}
@@ -155,6 +153,7 @@ func (g *Gateway) accountRotate(w http.ResponseWriter, r *http.Request) {
 		Adresse:    fmt.Sprintf("%s:%d", host, sshPort),
 		Nom:        name,
 		MachineID:  in.Machine,
+		Anciens:    anciens,
 		Store:      store,
 		User:       username,
 		Commande:   rotation.Chpasswd(username),
@@ -267,10 +266,24 @@ func (g *Gateway) compteVerrou(id int64) *sync.Mutex {
 }
 
 // promouvoir fait de secret le secret courant du compte et vide l'attente. Le scellement dépend de
-// l'identifiant et des réseaux : s'ils ont changé entre-temps, rien n'est écrit.
+// l'identifiant et des réseaux : s'ils ont changé entre-temps, rien n'est écrit. Un mot de passe tenu par le
+// bastion remplace le lien avec une fiche TeamPass.
 func (g *Gateway) promouvoir(ctx context.Context, acc int64, user, nets string, secret []byte) error {
-	return g.ecrireCompte(ctx, `UPDATE accounts SET secret_enc=?, secret_pending_enc=NULL WHERE id=? AND username=? AND networks=?`,
+	return g.ecrireCompte(ctx, `UPDATE accounts SET secret_enc=?, secret_pending_enc=NULL, coffre_fiche=0, coffre_sceau=NULL WHERE id=? AND username=? AND networks=?`,
 		g.Vault.Seal(vault.AccountContext(acc, user, nets), secret), acc, user, nets)
+}
+
+// autresCibles compte les équipements, autres que celui-ci, qui se servent d'un compte : (a) une autre machine
+// le référence directement, ou (b) une autorisation portant ce compte couvre une autre machine sans compte, qui
+// l'utilise par le repli compteCible. Une autorisation qui a gardé son compte après la migration 12 ne compte
+// pas à elle seule : seule la desserte réelle d'une autre cible compte.
+func (g *Gateway) autresCibles(ctx context.Context, acc, machine int64) (n int, err error) {
+	err = g.DB.QueryRowContext(ctx, `SELECT
+  (SELECT count(*) FROM machines WHERE account_id=? AND id<>?)
++ (SELECT count(*) FROM grants g JOIN mgroup_members mm ON mm.group_id=g.mgroup_id
+     JOIN machines m ON m.id=mm.machine_id
+     WHERE g.account_id=? AND m.account_id IS NULL AND m.id<>?)`, acc, machine, acc, machine).Scan(&n)
+	return n, err
 }
 
 // ecrireCompte exécute une mise à jour qui doit toucher UN compte exactement.

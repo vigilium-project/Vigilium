@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vigilium-project/vigilium/internal/echange"
 )
 
 // verif est un point contrôlé, affiché sur la page « Mise à jour ». Etat vaut ok, info, attention (à
@@ -57,10 +59,20 @@ func (p *Portal) verifs(c *req) ([]verif, error) {
 			"Sur le serveur : sudo systemctl enable --now bastion-verifs.timer && sudo systemctl start bastion-verifs")
 	}
 
-	if code, _, err := c.call("/stockage", map[string]any{}); err != nil || code != 200 {
+	affaibli := echange.Affaibli(os.Getenv("GODEBUG"))
+	if code, out, err := c.call("/stockage", map[string]any{}); err != nil || code != 200 {
 		ajouter("defaut", "Passerelle", "elle ne répond pas au portail", "Sur le serveur : sudo systemctl status bastion-gateway")
 	} else {
 		ajouter("ok", "Passerelle", "elle répond au portail", "")
+		if a, _ := out["affaibli"].(string); a != "" && !strings.Contains(affaibli, a) {
+			affaibli = strings.TrimPrefix(affaibli+", "+a, ", ")
+		}
+	}
+	if affaibli != "" {
+		ajouter("defaut", "Réglage du chiffrement", "la variable GODEBUG affaiblit TLS : "+affaibli, "La retirer des services bastion-gateway et bastion-portal, puis les redémarrer")
+	}
+	if c.r.TLS != nil {
+		ajouter("info", "Chiffrement de votre connexion", echange.Phrase(echange.TLS(*c.r.TLS)), "")
 	}
 
 	switch ch := p.state(); {

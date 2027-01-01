@@ -82,6 +82,7 @@ type OptionsSSH struct {
 	Adresse    string     // étiquette « host:port » pour la poignée de main (jamais re-résolue)
 	Nom        string     // nom de la cible (journal)
 	MachineID  int64      // identité de la cible pour l'épinglage de clé d'hôte
+	Anciens    bool       // accepter aussi les algorithmes SHA-1 : réglage de l'équipement
 	Store      bssh.Store // magasin de clés d'hôte connues (réutilise l'épinglage existant)
 	User       string     // compte de service dont on change le secret
 	Commande   CommandeChangement
@@ -115,12 +116,14 @@ func (p *PousseurSSH) Protocole() string { return "ssh" }
 // clientCfg construit la configuration SSH cliente durcie pour s'authentifier par mot de passe,
 // avec l'épinglage de clé d'hôte du paquet internal/ssh. Jamais d'InsecureIgnoreHostKey.
 func (p *PousseurSSH) clientCfg(ctx context.Context, secret Secret) *gossh.ClientConfig {
-	return &gossh.ClientConfig{
+	cfg := &gossh.ClientConfig{
 		User:            p.o.User,
 		Auth:            []gossh.AuthMethod{gossh.Password(string(secret))},
 		HostKeyCallback: bssh.VerifierCle(ctx, p.o.Store, p.o.MachineID, p.o.Nom, p.o.Audit),
 		BannerCallback:  func(string) error { return nil }, // bannière ignorée
 	}
+	bssh.Regler(cfg, p.o.Anciens)
+	return cfg
 }
 
 // ouvrir établit la connexion SSH (poignée de main + authentification) sur une connexion fraîche

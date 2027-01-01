@@ -51,7 +51,7 @@ func envMiB(k string, defMiB uint64) uint64 {
 // capFichier est le plafond d'un fichier transféré, en octets (BASTION_FT_CAP, en Mio). Le défaut
 // est 100 Mio : une valeur de 0 coupe le transfert, et une valeur déjà posée est respectée.
 func capFichier() int64 {
-	return int64(envMiB("BASTION_FT_CAP", 100))
+	return int64(envMiB("BASTION_FT_CAP", 100)) //#nosec G115 -- plafond en Mio pose par l exploitant via variable d environnement
 }
 
 // envInt lit un entier dans une variable d'environnement.
@@ -80,6 +80,7 @@ func main() {
 	var err error
 	switch cmd {
 	case "gateway":
+		protegerMemoire()
 		err = runGateway(ctx)
 	case "genkey":
 		fmt.Println(vault.NewKey())
@@ -91,7 +92,10 @@ func main() {
 		err = verify(ctx)
 	case "vault-verify":
 		err = coffreVerify(ctx, os.Args[2:], os.Stdin, os.Stdout)
+	case "vault-rotate":
+		err = coffreRotate(ctx, os.Args[2:], os.Stdout)
 	case "portal":
+		protegerMemoire()
 		err = runPortal(ctx)
 	case "user-add", "user-reset", "user-unlock", "user-disable", "user-enable", "full-admin-grant", "full-admin-revoke":
 		err = console(ctx, cmd, os.Args[2:])
@@ -112,6 +116,7 @@ const usage = `usage :
   bastion backup FICHIER              copie cohérente de la base (sans sqlite3)
   bastion audit-verify                contrôle du journal
   bastion vault-verify FICHIER CLE    contrôle que la clé du coffre ouvre cette sauvegarde
+  bastion vault-rotate FICHIER_CLE    change la clé du coffre (passerelle arrêtée), clé neuve écrite dans FICHIER_CLE
   bastion user-add LOGIN "NOM"        crée un compte, sans aucun droit
   bastion user-reset LOGIN            nouveau mot de passe provisoire, TOTP à refaire
   bastion user-unlock LOGIN           efface les blocages après trop d'essais
@@ -197,11 +202,14 @@ func runGateway(ctx context.Context) error {
 			slog.Warn("BASTION_RESEAUX contient une plage /0 : anti-SSRF web sans compte quasi illimité, à éviter", "plage", s)
 		}
 	}
+	if err := g.PreparerReperes(ctx); err != nil {
+		return err
+	}
 	// Transfert de fichiers (modèle courtier) : plafond par défaut de 100 Mio (voir capFichier). 0 coupe
 	// le transfert ; le droit FileSend/FileRecv reste requis par autorisation.
 	g.FichierDir = env("BASTION_FT_DIR", filepath.Join(dataDir(), "transfert"))
 	g.FichierCap = capFichier()
-	g.FichierQuota = int64(envMiB("BASTION_FT_QUOTA", 2048))
+	g.FichierQuota = int64(envMiB("BASTION_FT_QUOTA", 2048)) //#nosec G115 -- quota en Mio pose par l exploitant via variable d environnement
 	if err := g.PreparerFichiers(); err != nil {
 		return err
 	}
@@ -246,7 +254,9 @@ func runGateway(ctx context.Context) error {
 	go sdnotify.Watchdog(ctx)
 	go g.SurveillerDisque(ctx)
 	go g.SurveillerWeb(ctx)
+	go g.SurveillerJournal(ctx)
 	go g.PurgerEnregistrements(ctx)
+	go g.SurveillerSyslog(ctx)
 	slog.Info("passerelle prête", "socket", sock, "version", version, "commit", commit)
 	sdnotify.Ready()
 	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {

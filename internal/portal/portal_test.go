@@ -333,7 +333,7 @@ func TestPagesAndReaders(t *testing.T) {
 	s.exec(`INSERT INTO ugroups VALUES(1,'g')`)
 	s.exec(`INSERT INTO mgroups(id,name) VALUES(1,'m')`)
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'pc','10.0.0.5',5900,'mslogon',0)`)
-	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
+	s.exec(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,timeframe_id) VALUES(1,'<script>x</script>',1,1,1)`)
 	s.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(1,'<script>x</script>','<script>x</script>','<script>x','<script>x','192.0.2.1',0,'<script>x',?,'ssh')`, time.Now().Unix())
 	for _, route := range s.p.guarded {
@@ -342,9 +342,10 @@ func TestPagesAndReaders(t *testing.T) {
 		if method == "POST" {
 			// /password, /logout, /profil/* et l'envoi d'un code e-mail pour une action sensible sont en
 			// libre-service (chacun gère son compte, ses clés, ou demande un code à sa propre adresse) :
-			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal et /audit/export
-			// l'envoie : ils demandent le droit de le lire (TestVerifierJournal, journal_test.go).
-			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && path != "/audit/verifier" && path != "/audit/export" && !strings.HasPrefix(path, "/profil/") {
+			// ils ne sont pas soumis à un droit d'écriture. /audit/verifier relit le journal, /audit/export
+			// et /conformite/export l'exportent : ils demandent le droit de le lire, pas de l'écrire
+			// (TestVerifierJournal journal_test.go, TestConformiteDroits conformite_test.go).
+			if path != "/password" && path != "/logout" && path != "/mfa/email/send-sensible" && path != "/audit/verifier" && path != "/audit/export" && path != "/conformite/export" && !strings.HasPrefix(path, "/profil/") {
 				if w := s.do(reader, "POST", path, "do=delete&name=x"); w.Code != 403 {
 					t.Errorf("%s par un lecteur : %d", route, w.Code)
 				}
@@ -507,6 +508,107 @@ func TestCreationCibleParType(t *testing.T) {
 	s.d.QueryRow(`SELECT count(*) FROM machines WHERE name='sanssch'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("cible Web invalide créée quand même : %d", n)
+	}
+}
+
+// L'option « chiffrer le flux vers la cible (VeNCrypt) » d'une fiche VNC écrit machines.vnc_chiffre,
+// que la passerelle lit pour bâtir le tunnel TLS épinglé. La case suit la sémantique d'une case à
+// cocher : présente = activée, absente = désactivée. On vérifie la création (avec et sans) puis la
+// bascule par édition dans les deux sens.
+func TestCibleVNCChiffre(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull) // rôle 1 : targets=2 (édition)
+
+	lire := func(name string) int {
+		t.Helper()
+		var v int
+		if err := s.d.QueryRow(`SELECT vnc_chiffre FROM machines WHERE name=?`, name).Scan(&v); err != nil {
+			t.Fatalf("lecture vnc_chiffre de %q : %v", name, err)
+		}
+		return v
+	}
+
+	// Création avec la case cochée.
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=vnc&name=tiger&host=10.0.0.9&port=5900&auth=none&vnc_chiffre=1"); w.Code != 303 {
+		t.Fatalf("création VNC chiffrée : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 1 {
+		t.Fatalf("vnc_chiffre attendu 1 à la création, obtenu %d", v)
+	}
+
+	// Création sans la case : défaut 0.
+	if w := s.do(admin, "POST", "/targets", "do=machine&kind=vnc&name=clair&host=10.0.0.10&port=5900&auth=none"); w.Code != 303 {
+		t.Fatalf("création VNC en clair : %d %s", w.Code, w.Body)
+	}
+	if v := lire("clair"); v != 0 {
+		t.Fatalf("vnc_chiffre attendu 0 sans la case, obtenu %d", v)
+	}
+
+	// Édition de la cible chiffrée sans soumettre la case (décochée) : repasse à 0.
+	var id int64
+	if err := s.d.QueryRow(`SELECT id FROM machines WHERE name='tiger'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.do(admin, "POST", fmt.Sprintf("/targets/%d", id), "name=tiger&kind=vnc&host=10.0.0.9&port=5900&auth=none"); w.Code != 303 {
+		t.Fatalf("édition (décocher) : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 0 {
+		t.Fatalf("vnc_chiffre attendu 0 après décochage, obtenu %d", v)
+	}
+
+	// Ré-édition avec la case cochée : repasse à 1.
+	if w := s.do(admin, "POST", fmt.Sprintf("/targets/%d", id), "name=tiger&kind=vnc&host=10.0.0.9&port=5900&auth=none&vnc_chiffre=1"); w.Code != 303 {
+		t.Fatalf("édition (cocher) : %d %s", w.Code, w.Body)
+	}
+	if v := lire("tiger"); v != 1 {
+		t.Fatalf("vnc_chiffre attendu 1 après cochage, obtenu %d", v)
+	}
+}
+
+// Le panneau d'inspection/épinglage du certificat VeNCrypt n'apparaît que pour une cible VNC dont le
+// chiffrement est activé. L'inspection appelle la passerelle (/cible/empreinte-vnc) et propose
+// l'empreinte lue ; l'épinglage puis le retrait écrivent la même table machine_certs que les
+// consoles web.
+func TestCibleVNCInspectionEpinglage(t *testing.T) {
+	s := setup(t)
+	admin := s.user(1, 1, auth.StageFull) // rôle 1 : targets=2 (édition)
+	s.exec(`INSERT INTO accounts(id,name,username,networks) VALUES(1,'c','adm','127.0.0.1/32')`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,vnc_chiffre,account_id) VALUES(1,'poste','127.0.0.1',5900,'none',0,'vnc',1,1)`)
+	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,vnc_chiffre) VALUES(2,'clair','127.0.0.2',5900,'none',0,'vnc',0)`)
+
+	const fp = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+
+	// Le panneau n'apparaît que si le chiffrement est activé.
+	if b := s.do(admin, "GET", "/targets/1", "").Body.String(); !strings.Contains(b, "Certificat du poste VNC") {
+		t.Fatal("panneau d'épinglage VNC absent alors que le chiffrement est activé")
+	}
+	if b := s.do(admin, "GET", "/targets/2", "").Body.String(); strings.Contains(b, "Certificat du poste VNC") {
+		t.Fatal("panneau d'épinglage VNC présent alors que le chiffrement est désactivé")
+	}
+
+	// Inspection : la passerelle renvoie l'empreinte, la page la propose à l'épinglage.
+	recus := s.repond(200, map[string]any{"empreinte": fp, "expire": 1900000000})
+	w := s.do(admin, "POST", "/targets/1", "do=inspect-vnc")
+	if b := w.Body.String(); w.Code != 200 || !strings.Contains(b, fp) || !strings.Contains(b, "Épingler cette empreinte") {
+		t.Fatalf("inspection VNC : %d, empreinte proposée absente", w.Code)
+	}
+	if len(*recus) != 1 || !strings.HasPrefix((*recus)[0], "/cible/empreinte-vnc ") {
+		t.Fatalf("appel passerelle attendu sur /cible/empreinte-vnc : %q", *recus)
+	}
+
+	// Épinglage : écrit machine_certs.
+	s.do(admin, "POST", "/targets/1", "do=pin&fingerprint="+fp+"&expires=1900000000")
+	var n int
+	s.d.QueryRow(`SELECT count(*) FROM machine_certs WHERE machine_id=1 AND fingerprint=?`, fp).Scan(&n)
+	if n != 1 {
+		t.Fatalf("empreinte non épinglée : %d", n)
+	}
+
+	// Retrait : supprime la ligne.
+	s.do(admin, "POST", "/targets/1", "do=unpin&fingerprint="+fp)
+	s.d.QueryRow(`SELECT count(*) FROM machine_certs WHERE machine_id=1`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("empreinte non retirée : %d", n)
 	}
 }
 
@@ -1357,7 +1459,7 @@ func TestConsoleOuverture(t *testing.T) {
 	s.exec(`INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme) VALUES(1,'bmc','10.0.0.9',443,'none',0,'web','https')`)
 	s.exec(`INSERT INTO machine_web(machine_id,port,enabled) VALUES(1,443,1)`)
 	s.exec(`INSERT INTO mgroup_members VALUES(1,1)`)
-	s.exec(`INSERT INTO accounts VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
+	s.exec(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'a','x','10.0.0.0/24',NULL,NULL)`)
 	// Cible Web : la console est servie parce que le TYPE de la cible est « web », pas par un bit.
 	s.exec(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,account_id,timeframe_id,features,max_min) VALUES(1,'web',1,1,1,1,0,90)`)
 

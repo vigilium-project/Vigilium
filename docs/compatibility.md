@@ -39,6 +39,15 @@ Le portail exige TLS 1.3. Une clé FIDO2 demande que le bastion soit joint par u
 
 Les clients VNC et SSH d'un poste ne servent pas : la session s'ouvre dans le navigateur.
 
+En SSH, le bastion n'accepte plus d'algorithme fondé sur SHA-1, sauf
+[exception par équipement](administration/maintenance.md#anciens-équipements-ssh).
+
+## Coffre de mots de passe
+
+| Logiciel | Essayé automatiquement | Non essayé automatiquement |
+| --- | --- | --- |
+| TeamPass 3, par son API | Serveur simulé, d'après la documentation officielle | Un vrai TeamPass |
+
 ## Transferts de fichiers
 
 | Cible | Il faut | Essayé automatiquement |

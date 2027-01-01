@@ -81,7 +81,8 @@ défaut.
 
 ### Plage des équipements
 
-Elle limite les adresses que les consoles **web** peuvent atteindre. Elle se règle dans le portail, page **Paramètres**, par un
+Elle limite les adresses que les consoles **web** peuvent atteindre, qu'un compte leur soit relié ou non, et les postes VNC sans mot
+de passe dès qu'elle est réglée. Elle se règle dans le portail, page **Paramètres**, par un
 administrateur complet, avec un nouveau code à chaque changement. **Vide, toutes les consoles web sont refusées.** Indiquer les
 seuls réseaux d'administration, par exemple `192.168.1.0/24`. Une plage plus large que `/8` est refusée.
 
@@ -183,8 +184,40 @@ dans **Réglages SMTP**, page réservée à l'administrateur complet. Enregistre
    activé, et la cause d'un échec s'affiche.
 4. Activer l'envoi, puis essayer avec un compte sans privilège avant d'y passer d'autres comptes.
 
+Le mot de passe est lié au serveur, au port, à la sécurité et à l'identifiant : changer l'un d'eux oblige à le ressaisir.
+
 Envois limités à un par minute et cinq par heure, par personne et par usage. Garder un administrateur complet **en
 TOTP** : si la messagerie tombe, les comptes en e-mail seul ne se connectent plus.
+
+## Coffre TeamPass
+
+Facultatif, page **Paramètres**, réservé à l'administrateur complet. Demande **TeamPass 3** et son API. Le bastion lit seulement :
+il n'écrit rien dans TeamPass.
+
+**Dans TeamPass** (menus de la [documentation officielle](https://documentation.teampass.net/api/api-basic.md)) :
+
+1. Activer l'API et créer une clé d'API réservée au bastion.
+2. Créer un compte réservé au bastion, **non administrateur**, en **lecture seule** sur les seuls dossiers des équipements. TeamPass
+   refuse les fiches à un compte administrateur.
+3. Autoriser ce compte à se servir de l'API : ce n'est pas le cas par défaut.
+
+**Dans le bastion** :
+
+| Champ | Valeur |
+| --- | --- |
+| Adresse | `https://` et le nom ou l'adresse de TeamPass. HTTP est refusé |
+| Réseau | Le plus étroit possible. Obligatoire avec un nom DNS. Le serveur du bastion lui-même est refusé |
+| Empreinte | *Lire le certificat*, puis comparer avec celle du serveur TeamPass. À refaire à chaque renouvellement du certificat |
+| Compte, mot de passe, clé d'API | Ceux créés plus haut. Chiffrés, jamais réaffichés. Changer l'adresse, le réseau, l'empreinte ou le compte oblige à les ressaisir |
+
+Changer l'**adresse** rend nuls les liens déjà faits : dans un autre TeamPass, le même numéro de fiche désigne un autre mot de passe.
+La page dit combien d'équipements sont à relier de nouveau ; leur accès est refusé d'ici là. Un essai de restauration les signale aussi.
+
+*Lancer l'essai* interroge vraiment TeamPass ; *Lire la fiche* montre le nom et l'identifiant d'une fiche, avec un nouveau code. Relier ensuite chaque équipement :
+[mots de passe tenus par TeamPass](docs/administration/maintenance.md#mots-de-passe-tenus-par-teampass).
+
+Le bastion interroge TeamPass une demande à la fois. S'il refuse le compte, le bastion attend une minute avant tout nouvel essai,
+pour ne pas le faire verrouiller.
 
 ## Rôles et permissions
 

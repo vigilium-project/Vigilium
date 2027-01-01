@@ -51,6 +51,32 @@ func (c cleSSH) empreinte() string {
 
 // cleSSH lit la clé retenue et contrôle le sceau de sa validation.
 func (g *Gateway) cleSSH(ctx context.Context, machine int64) (cleSSH, error) {
+	c, connue, err := g.cleSSHRepere(ctx, machine)
+	if err != nil || !c.validee() || connue {
+		return c, err
+	}
+	g.repMu.Lock()
+	defer g.repMu.Unlock()
+	return c, g.noterCle(machine, c.repere(machine)) // validée avant que les repères n'existent
+}
+
+// repere est ce qui désigne cette validation, et aucune autre.
+func (c cleSSH) repere(machine int64) string {
+	return empreinteDe([]byte(vault.CleSSHContext(machine, c.cle, c.par, c.le)))
+}
+
+// cleSSHRepere lit la clé retenue, et refuse ce qui est plus ancien que la dernière validation constatée.
+func (g *Gateway) cleSSHRepere(ctx context.Context, machine int64) (c cleSSH, connue bool, err error) {
+	g.repMu.RLock()
+	defer g.repMu.RUnlock()
+	attendu := g.rep.Cles[machine]
+	if c, err = g.cleSSHBase(ctx, machine); err == nil && attendu != "" && c.repere(machine) != attendu {
+		err = errCleAlteree
+	}
+	return c, attendu != "", err
+}
+
+func (g *Gateway) cleSSHBase(ctx context.Context, machine int64) (cleSSH, error) {
 	var c cleSSH
 	err := g.DB.QueryRowContext(ctx, `SELECT key,valide_par,valide_le,sceau FROM ssh_host_keys WHERE machine_id=?`, machine).Scan(&c.cle, &c.par, &c.le, &c.sceau)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -172,9 +198,15 @@ func (g *Gateway) cleSSHValider(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
+	g.repMu.Lock()
+	defer g.repMu.Unlock()
 	if _, err := g.DB.ExecContext(ctx, `INSERT INTO ssh_host_keys(machine_id,algo,key,fingerprint,first_seen,valide_par,valide_le,sceau) VALUES(?1,?2,?3,?4,?5,?6,?5,?7)
  ON CONFLICT(machine_id) DO UPDATE SET first_seen=CASE WHEN key=?3 THEN first_seen ELSE ?5 END,algo=?2,key=?3,fingerprint=?4,valide_par=?6,valide_le=?5,sceau=?7`,
 		p.machine, presentee.Type(), cle, fp, le, p.sess.Name, g.sceller(vault.CleSSHContext(p.machine, cle, p.sess.Name, le))); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if err := g.noterCle(p.machine, cleSSH{cle: cle, par: p.sess.Name, le: le}.repere(p.machine)); err != nil {
 		g.fail(w, err)
 		return
 	}
@@ -209,8 +241,8 @@ func (g *Gateway) cleDebut(w http.ResponseWriter, r *http.Request, in *cleDemand
 		return nil, 0, false
 	}
 	p := &plan{sess: s, machine: in.Machine}
-	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,s.port,a.networks FROM machines m JOIN machine_ssh s ON s.machine_id=m.id JOIN accounts a ON a.id=m.account_id
- WHERE m.id=? AND m.kind='ssh'`, in.Machine).Scan(&p.mName, &p.host, &p.port, &p.networks)
+	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,s.port,a.networks,m.ssh_anciens FROM machines m JOIN machine_ssh s ON s.machine_id=m.id JOIN accounts a ON a.id=m.account_id
+ WHERE m.id=? AND m.kind='ssh'`, in.Machine).Scan(&p.mName, &p.host, &p.port, &p.networks, &p.anciens)
 	if errors.Is(err, sql.ErrNoRows) {
 		refusAcces(w, "Enregistrez d'abord les identifiants de cette cible SSH : ils donnent le réseau où elle peut être jointe.")
 		return nil, 0, false
@@ -234,10 +266,14 @@ func (g *Gateway) clePresentee(w http.ResponseWriter, r *http.Request, p *plan) 
 		refusAcces(w, "Inspection impossible : "+texte+".")
 		return nil, false
 	}
-	cle, err := ssh.LireCle(up, p.host)
+	cle, err := ssh.LireCle(up, p.host, p.anciens)
 	if err != nil {
 		slog.Warn("inspection de clé SSH", "machine", p.mName, "err", err)
-		refusAcces(w, "Inspection impossible : la cible n'a pas présenté de clé SSH.")
+		texte := ssh.SansAccord(err)
+		if texte == "" {
+			texte = "la cible n'a pas présenté de clé SSH"
+		}
+		refusAcces(w, "Inspection impossible : "+texte+".")
 		return nil, false
 	}
 	return cle, true

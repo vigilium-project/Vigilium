@@ -158,7 +158,7 @@ func TestSMTPSave(t *testing.T) {
 		if en != 1 || host != "smtp.test" {
 			t.Fatalf("réglages non écrits : enabled=%d host=%q", en, host)
 		}
-		pw, err := e.g.Vault.Open(vault.SMTPContext(), enc)
+		pw, err := e.g.Vault.Open(vault.SMTPContext("smtp.test", 587, "starttls", "u"), enc)
 		if err != nil || string(pw) != "motdepasse" {
 			t.Fatalf("mot de passe mal scellé : %q (%v)", pw, err)
 		}
@@ -293,7 +293,28 @@ func TestTOTPBeginAntiEscalade(t *testing.T) {
 		}
 	})
 
-	t.Run("compte 'both' sans TOTP : inscription autorisée", func(t *testing.T) {
+	t.Run("compte 'both' sans TOTP : le code reçu par e-mail d'abord", func(t *testing.T) {
+		e, mem := prepEmail(t)
+		e.exec(`UPDATE users SET mfa_kind='both' WHERE id=1`)
+		if st, out := e.postJSON("/totp/begin", `{"User":1}`); st != 428 || out["secret"] != nil {
+			t.Fatalf("sans code : %d %v", st, out)
+		}
+		if st, _ := e.postJSON("/email-code/send", `{"User":1}`); st != 200 {
+			t.Fatalf("envoi : %d", st)
+		}
+		if st, _ := e.postJSON("/totp/begin", `{"User":1,"Code":"abcdef"}`); st != 401 {
+			t.Fatalf("mauvais code : %d", st)
+		}
+		js := `{"User":1,"Code":"` + codeDe(t, mem) + `"}`
+		if st, out := e.postJSON("/totp/begin", js); st != 200 || out["secret"] == nil {
+			t.Fatalf("bon code : %d %v", st, out)
+		}
+		if st, _ := e.postJSON("/totp/begin", js); st != 401 {
+			t.Fatalf("code resservi : %d", st)
+		}
+	})
+
+	t.Run("compte 'both' sans TOTP, envoi d'e-mail non configuré : inscription autorisée", func(t *testing.T) {
 		e := setup(t)
 		e.exec(`UPDATE users SET mfa_kind='both' WHERE id=1`)
 		if st, out := e.postJSON("/totp/begin", `{"User":1}`); st != 200 || out["secret"] == nil {

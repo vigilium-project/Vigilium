@@ -184,10 +184,14 @@ func Forgive(ctx context.Context, d *sql.DB, key string) error {
 	return err
 }
 
+// PrefixeConnue marque, dans les compteurs d'essais, une adresse d'où une personne s'est déjà connectée. Elle
+// est gardée trente jours, les autres compteurs un seul.
+const PrefixeConnue = "connue|"
+
 // Purge retire les sessions, tickets et compteurs expirés.
 func Purge(ctx context.Context, d *sql.DB) {
 	n := time.Now().Unix()
 	d.ExecContext(ctx, `DELETE FROM tickets WHERE expires<?`, n)
-	d.ExecContext(ctx, `DELETE FROM throttle WHERE last<?`, n-86400)
+	d.ExecContext(ctx, `DELETE FROM throttle WHERE last<?1 AND (last<?2 OR substr(key,1,length(?3))<>?3)`, n-86400, n-30*86400, PrefixeConnue)
 	d.ExecContext(ctx, `DELETE FROM web_sessions WHERE created<? OR last_seen<?`, n-int64(AbsoluteTimeout.Seconds()), n-int64(IdleTimeout.Seconds()))
 }

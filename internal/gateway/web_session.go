@@ -76,6 +76,9 @@ FROM web_tokens t LEFT JOIN vnc_sessions s ON s.id=t.session_id LEFT JOIN machin
 	if p.sess, err = auth.Lookup(ctx, g.DB, a.session); err != nil {
 		return p, err
 	}
+	if p.sess != nil {
+		a.personne = p.sess.UserID
+	}
 	now := time.Now()
 	switch {
 	case fermee:
@@ -211,6 +214,11 @@ func (g *Gateway) suivreWeb(ctx context.Context, p *plan, act *activiteWeb, coup
 		q, err := g.webControle(ctx, p.web.hash)
 		if err == nil {
 			err = g.adresseEncorePermise(ctx, q, act)
+		}
+		// Le droit « Clavier et souris » n'est jugé qu'au début d'une requête : une connexion continue
+		// ouverte avec ce droit ne doit pas lui survivre.
+		if err == nil && q.grant.Features.Has(access.Input) != p.grant.Features.Has(access.Input) {
+			err = finWeb("droits modifiés")
 		}
 		var fin finWeb
 		switch {
@@ -367,5 +375,5 @@ func (g *Gateway) inscrireAction(ctx context.Context, p *plan, ip string, r *htt
 		return nil
 	}
 	return audit.Log(ctx, g.DB, p.sess.Name, ip, "session.web.action",
-		fmt.Sprintf("n° %d, %s %s %s%s", p.web.session, p.mName, r.Method, cheminWeb(r), nature))
+		fmt.Sprintf("n° %d, %s %s %s%s", p.web.session, p.mName, r.Method, abreger(cheminWeb(r)), nature))
 }

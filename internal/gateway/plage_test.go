@@ -20,7 +20,13 @@ func (g *Gateway) regler(t *testing.T, reseaux string) {
 	if g.Vault == nil {
 		g.Vault, _ = vault.FromKey(vault.NewKey())
 	}
-	g.exec(t, `UPDATE plage_equipements SET reseaux=?,sceau=? WHERE id=1`, reseaux, g.Vault.Seal(vault.PlageContext(), []byte(reseaux)))
+	sceau := g.Vault.Seal(vault.PlageContext(), []byte(reseaux))
+	g.exec(t, `UPDATE plage_equipements SET reseaux=?,sceau=? WHERE id=1`, reseaux, sceau)
+	g.repMu.Lock()
+	defer g.repMu.Unlock()
+	if err := g.noterPlage(sceau); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (e *env) plage() string {
@@ -146,7 +152,7 @@ func TestPlageModifieeEnBase(t *testing.T) {
 			g.exec(t, `UPDATE plage_equipements SET sceau=?`, autre.Seal(vault.PlageContext(), []byte("127.0.0.1/32")))
 		},
 		"sceau d'un autre secret": func() {
-			g.exec(t, `UPDATE plage_equipements SET sceau=?`, g.Vault.Seal(vault.SMTPContext(), []byte("127.0.0.1/32")))
+			g.exec(t, `UPDATE plage_equipements SET sceau=?`, g.Vault.Seal(vault.SMTPContextAncien(), []byte("127.0.0.1/32")))
 		},
 		"sceau vide": func() { g.exec(t, `UPDATE plage_equipements SET sceau=x''`) },
 	} {
@@ -161,10 +167,28 @@ func TestPlageModifieeEnBase(t *testing.T) {
 	if w := g.demande(jeton); w.Code != 403 || !strings.Contains(w.Body.String(), "Paramètres") {
 		t.Errorf("plage vide : %d %s", w.Code, w.Body)
 	}
-	// Un compte cible garde ses propres réseaux.
+	// Un compte cible ne dispense pas de la plage : ses réseaux s'y ajoutent, sans la remplacer.
 	g.exec(t, `UPDATE grants SET account_id=1 WHERE id=1`)
+	if w := g.demande(jeton); w.Code != 403 {
+		t.Errorf("console avec compte, plage vide : %d", w.Code)
+	}
+	g.regler(t, "10.0.0.0/8")
+	if w := g.demande(jeton); w.Code == 200 || !strings.Contains(w.Body.String(), "hors de la plage") {
+		t.Errorf("console avec compte, hors de la plage : %d %s", w.Code, w.Body)
+	}
+	g.regler(t, "127.0.0.1/32")
 	if w := g.demande(jeton); w.Code != 200 {
-		t.Errorf("console avec compte : %d %s", w.Code, w.Body)
+		t.Errorf("console avec compte, dans la plage : %d %s", w.Code, w.Body)
+	}
+	// Une valeur plus ancienne, pourtant bien scellée, ne revient pas.
+	var ancien []byte
+	if err := g.DB.QueryRow(`SELECT sceau FROM plage_equipements`).Scan(&ancien); err != nil {
+		t.Fatal(err)
+	}
+	g.regler(t, "10.0.0.0/8")
+	g.exec(t, `UPDATE plage_equipements SET reseaux='127.0.0.1/32',sceau=?`, ancien)
+	if w := g.demande(jeton); w.Code != 403 || !strings.Contains(w.Body.String(), "modifiée hors du bastion") {
+		t.Errorf("ancienne plage remise en base : %d %s", w.Code, w.Body)
 	}
 }
 

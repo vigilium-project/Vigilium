@@ -45,8 +45,10 @@ CREATE TABLE machines(
   kind TEXT NOT NULL DEFAULT 'vnc' CHECK(kind IN('vnc','ssh','web')),
   scheme TEXT NOT NULL DEFAULT '' CHECK(scheme IN('','http','https')),
   ultravnc INTEGER NOT NULL DEFAULT 0,
+  vnc_chiffre INTEGER NOT NULL DEFAULT 0, -- chiffrer le flux VNC par VeNCrypt (TLS) quand la cible le propose
   account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-  dossier TEXT NOT NULL DEFAULT '') STRICT;
+  dossier TEXT NOT NULL DEFAULT '',
+  ssh_anciens INTEGER NOT NULL DEFAULT 0, echange TEXT NOT NULL DEFAULT '', echange_le INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE TABLE mgroups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
   need_reason INTEGER NOT NULL DEFAULT 0, need_mfa INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE TABLE mgroup_members(
@@ -54,7 +56,12 @@ CREATE TABLE mgroup_members(
   machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE, PRIMARY KEY(group_id,machine_id)) STRICT;
 CREATE TABLE accounts(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, username TEXT NOT NULL DEFAULT '',
-  networks TEXT NOT NULL, secret_enc BLOB, secret_pending_enc BLOB) STRICT;
+  networks TEXT NOT NULL, secret_enc BLOB, secret_pending_enc BLOB,
+  coffre_fiche INTEGER NOT NULL DEFAULT 0, coffre_sceau BLOB) STRICT;
+CREATE TABLE coffre(id INTEGER PRIMARY KEY CHECK(id=1), actif INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '',
+  empreinte TEXT NOT NULL DEFAULT '', reseaux TEXT NOT NULL DEFAULT '', login TEXT NOT NULL DEFAULT '',
+  secret_enc BLOB, maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO coffre(id) VALUES(1);
 CREATE TABLE timeframes(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, hours TEXT NOT NULL) STRICT;
 CREATE TABLE grants(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, enabled INTEGER NOT NULL DEFAULT 1,
@@ -193,7 +200,7 @@ CREATE TABLE audit(
   event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
 CREATE INDEX audit_ts ON audit(ts);
 -- les seuls événements lus par le tableau de bord et le centre d'alertes (evAlertes, internal/portal/alertes.go).
-CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','coffre.echec','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'journal en ajout seul'); END;
 
@@ -223,7 +230,18 @@ CREATE TABLE fond_connexion(
 -- qu'un autre fait arrive. Le journal, lui, n'est jamais touché.
 CREATE TABLE alertes_vues(
   cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
-PRAGMA user_version=22;
+-- dernier numéro donné, par sorte de fiche : un numéro d'équipement ne sert jamais deux fois.
+CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
+INSERT INTO numeros VALUES('machine',0);
+-- réglages de l'envoi du journal d'audit vers un collecteur syslog distant (TCP+TLS, RFC 5424). Désactivé
+-- au départ. ca_cert : PEM du CA ou du certificat épinglé du collecteur (vide = racines système). envoye :
+-- id du dernier événement transmis, pour reprendre sans trou ni doublon après un redémarrage.
+CREATE TABLE syslog(
+  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+  host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
+  ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO syslog(id) VALUES(1);
+PRAGMA user_version=27;
 `
 
 // Open ouvre (ou crée) la base. Le fichier est partagé par le groupe système « bastion ».
@@ -258,7 +276,7 @@ func Open(path string) (*sql.DB, error) {
 
 // latestVersion est la version courante du schéma. Le schéma « frais » ci-dessus la pose
 // directement ; une base plus ancienne est amenée à cette version par les migrations.
-const latestVersion = 22
+const latestVersion = 27
 
 // migrations[v] fait passer la base de la version v à v+1. À compléter à chaque évolution.
 var migrations = map[int]string{
@@ -411,6 +429,36 @@ CREATE INDEX vnc_sessions_debut ON vnc_sessions(started);`,
   cle TEXT PRIMARY KEY, fait TEXT NOT NULL, par TEXT NOT NULL, le INTEGER NOT NULL) STRICT;
 CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','connexion.administrateur_complet','connexion.refusee','session.refusee','session.ssh.refusee','session.web.refusee');
 CREATE INDEX vnc_sessions_ouvertes ON vnc_sessions(started) WHERE ended IS NULL;`,
+	// Numéro du dernier équipement créé, pour ne jamais redonner celui d'un équipement supprimé. L'index des
+	// alertes est refait pour couvrir quatre événements de plus : il ne contient aucune donnée propre, le journal
+	// n'est que lu. Réversible par restauration de la sauvegarde.
+	22: `CREATE TABLE numeros(nom TEXT PRIMARY KEY, dernier INTEGER NOT NULL) STRICT;
+INSERT INTO numeros SELECT 'machine',coalesce(max(id),0) FROM machines;
+DROP INDEX audit_alertes;
+CREATE INDEX audit_alertes ON audit(ts,event) WHERE event IN('acces.debloque','acces.refuse','cible.echange_affaibli','coffre.echec','connexion.administrateur_complet','connexion.refusee','enregistrement.dossier_refuse','journal.repere_different','session.refusee','session.ssh.refusee','session.web.refusee');`,
+	// Échange de clés obtenu avec chaque équipement, affiché sur sa fiche, et exception « anciens algorithmes SSH »
+	// (décochée partout). Colonnes ajoutées, rien d'existant n'est touché.
+	23: `ALTER TABLE machines ADD COLUMN ssh_anciens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machines ADD COLUMN echange TEXT NOT NULL DEFAULT '';
+ALTER TABLE machines ADD COLUMN echange_le INTEGER NOT NULL DEFAULT 0;`,
+	// Coffre TeamPass : une table pour ses réglages (désactivé), et le lien éventuel d'un compte avec une fiche.
+	24: `CREATE TABLE coffre(id INTEGER PRIMARY KEY CHECK(id=1), actif INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '',
+  empreinte TEXT NOT NULL DEFAULT '', reseaux TEXT NOT NULL DEFAULT '', login TEXT NOT NULL DEFAULT '',
+  secret_enc BLOB, maj INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO coffre(id) VALUES(1);
+ALTER TABLE accounts ADD COLUMN coffre_fiche INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN coffre_sceau BLOB;`,
+	// Journal distant : une table pour les réglages de l'envoi du journal d'audit vers un collecteur
+	// syslog (TCP+TLS), désactivé au départ. Table nouvelle, rien d'existant n'est touché. Réversible
+	// par restauration de la sauvegarde.
+	25: `CREATE TABLE syslog(
+  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+  host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 6514,
+  ca_cert TEXT NOT NULL DEFAULT '', envoye INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO syslog(id) VALUES(1);`,
+	// Chiffrement VNC en option (VeNCrypt/TLS), activé par cible. Les cibles existantes restent
+	// en clair (défaut 0).
+	26: `ALTER TABLE machines ADD COLUMN vnc_chiffre INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // backfillLienCompte relie chaque cible au compte de ses autorisations quand il n'y en a qu'UN

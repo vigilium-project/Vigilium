@@ -46,7 +46,9 @@ func FromKey(s string) (*Vault, error) {
 
 // Seal lie le secret à son contexte : recopié ailleurs, il devient illisible.
 func (v *Vault) Seal(context string, plain []byte) []byte {
-	n := make([]byte, v.aead.NonceSize(), v.aead.NonceSize()+len(plain)+v.aead.Overhead())
+	// Tranche du nonce seul ; Seal y ajoute le chiffré et agrandit au besoin. Pas de calcul de
+	// capacité (somme d'entiers) qui puisse théoriquement déborder : sortie identique, nonce || chiffré.
+	n := make([]byte, v.aead.NonceSize())
 	rand.Read(n)
 	return v.aead.Seal(n, n, plain, []byte(context))
 }
@@ -71,9 +73,29 @@ func AccountContext(id int64, username, networks string) string {
 
 func TOTPContext(uid int64) string { return fmt.Sprintf("totp|%d", uid) }
 
-// SMTPContext lie le mot de passe du serveur SMTP à un contexte fixe : recopié ailleurs (autre
-// champ, autre base), le secret devient illisible. Il n'existe qu'un seul mot de passe SMTP.
-func SMTPContext() string { return "smtp|mot-de-passe" }
+// SMTPContext lie le mot de passe SMTP au serveur et à l'identifiant pour lesquels il a été saisi : un portail
+// compromis ne peut pas le faire envoyer à un autre serveur en changeant les réglages dans la base.
+func SMTPContext(hote string, port int, securite, utilisateur string) string {
+	return fmt.Sprintf("smtp|%q|%d|%q|%q", hote, port, securite, utilisateur)
+}
+
+// SMTPContextAncien est celui d'avant la v0.14.0, relu une seule fois pour relier le mot de passe à son serveur.
+func SMTPContextAncien() string { return "smtp|mot-de-passe" }
+
+// ReperesContext est celui du fichier des repères de la passerelle.
+func ReperesContext() string { return "reperes|passerelle" }
+
+// CoffreContext lie le mot de passe et la clé d'API du bastion dans TeamPass à la destination choisie, et au
+// choix de s'en servir ou non : TeamPass désactivé ne se réactive pas depuis la base.
+func CoffreContext(actif bool, url, empreinte, reseaux, login string) string {
+	return PreuveContext("coffre", actif, url, empreinte, reseaux, login)
+}
+
+// LienCoffreContext lie un compte cible à une fiche d'un TeamPass précis, pour cet identifiant et ces réseaux
+// seulement : dans un autre TeamPass, le même numéro désigne un autre mot de passe.
+func LienCoffreContext(url string, compte int64, login, reseaux string, fiche int64) string {
+	return PreuveContext("coffre-lien", url, compte, login, reseaux, fiche)
+}
 
 // PlageContext lie la plage des équipements à un contexte fixe : aucun autre secret du coffre ne peut
 // en tenir lieu, et elle ne peut tenir lieu d'aucun autre.
@@ -117,7 +139,7 @@ func (r *Recorder) block(p []byte, last bool) error {
 	b := r.v.Seal(recCtx(r.name, r.n, last), p)
 	r.n++
 	var h [4]byte
-	binary.BigEndian.PutUint32(h[:], uint32(len(b)))
+	binary.BigEndian.PutUint32(h[:], uint32(len(b))) //#nosec G115 -- longueur d une trame en memoire bornee
 	frame := append(h[:], b...)
 	if _, err := r.w.Write(frame); err != nil {
 		return err

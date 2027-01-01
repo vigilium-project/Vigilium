@@ -56,10 +56,18 @@ func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
 	// Les compteurs portent sur le nom saisi, que le compte existe ou non : le blocage ne
 	// révèle donc pas quels comptes existent.
 	byUserIP, byIP, byUser := "login|"+name+"|"+ip, "ip|"+ip, "user|"+name
+	connue, err := p.adresseConnue(ctx, name, ip)
+	if err != nil {
+		oops(err)
+		return
+	}
 	for _, k := range []struct {
 		key  string
 		free int64
 	}{{byIP, 20}, {byUserIP, 5}, {byUser, 50}} {
+		if k.key == byUser && connue {
+			continue
+		}
 		wait, err := auth.Reserve(ctx, p.db, k.key, k.free)
 		if err != nil {
 			oops(err)
@@ -135,7 +143,7 @@ func (p *Portal) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// Pour l'adresse, on n'efface que cet essai : un compte valide ne doit pas servir à remettre
 	// à zéro les essais faits sur les autres.
-	if err := auth.Clear(ctx, p.db, byUserIP, byUser); err != nil {
+	if err := errors.Join(auth.Clear(ctx, p.db, byUserIP, byUser), p.noterAdresse(ctx, name, ip)); err != nil {
 		oops(err)
 		return
 	}
@@ -159,16 +167,36 @@ func (p *Portal) totpPage(c *req) error {
 	}
 	if kind == "email" {
 		// Compte dont le facteur est l'e-mail seul : page d'envoi et de saisie du code, jamais d'inscription TOTP.
-		return p.write(c.w, 200, "mfacourriel", map[string]any{"Err": "", "Sent": false, "Totp": false})
+		return p.write(c.w, 200, "mfacourriel", map[string]any{"Err": "", "Sent": false, "Totp": false, "Inscrire": false})
 	}
 	// Courriel : un compte à deux facteurs ('both') peut aussi recevoir un code par e-mail ; on propose le lien.
 	cle := p.Fido != nil && p.aDesCles(c.ctx(), c.s.UserID)
 	if c.s.TOTPOK {
 		return p.write(c.w, 200, "totp", map[string]any{"Err": "", "Enroll": false, "QR": nil, "Secret": "", "Cle": cle, "Courriel": kind == "both"})
 	}
-	code, out, err := c.call("/totp/begin", map[string]any{"User": c.s.UserID})
+	return c.inscrireTOTP(kind, "")
+}
+
+// inscrireTOTP montre le QR code d'inscription. Un compte aux deux facteurs doit d'abord donner le code reçu
+// par e-mail : la passerelle répond alors 428 (code à fournir), 401 (refusé) ou 429 (trop d'essais).
+func (c *req) inscrireTOTP(kind, saisi string) error {
+	p, cle := c.p, c.p.Fido != nil && c.p.aDesCles(c.ctx(), c.s.UserID)
+	code, out, err := c.call("/totp/begin", map[string]any{"User": c.s.UserID, "Code": saisi})
 	if err != nil {
 		return err
+	}
+	switch texte := ""; code {
+	case http.StatusTooManyRequests, http.StatusUnauthorized:
+		if err := c.audit("connexion.refusee", "code e-mail refusé"); err != nil {
+			return err
+		}
+		texte = "Code refusé. Demandez un nouveau code et réessayez."
+		if out["wait"] != nil {
+			texte = "Trop d'essais. Réessayez dans quelques minutes."
+		}
+		fallthrough
+	case http.StatusPreconditionRequired:
+		return p.write(c.w, map[bool]int{true: 200, false: code}[texte == ""], "mfacourriel", map[string]any{"Err": texte, "Sent": texte != "", "Totp": false, "Inscrire": true})
 	}
 	uri, _ := out["uri"].(string)
 	if code != 200 || uri == "" {
@@ -247,7 +275,7 @@ func (p *Portal) mfaEmailPage(c *req) error {
 		http.Redirect(c.w, c.r, "/totp", http.StatusSeeOther)
 		return nil
 	}
-	return p.write(c.w, 200, "mfacourriel", map[string]any{"Err": "", "Sent": false, "Totp": kind == "both"})
+	return p.write(c.w, 200, "mfacourriel", map[string]any{"Err": "", "Sent": false, "Totp": kind == "both" && c.f("inscrire") == "", "Inscrire": c.f("inscrire") != "" && kind == "both" && !c.s.TOTPOK})
 }
 
 // mfaEmailSend fait envoyer un code de connexion par la passerelle, pour un compte à facteur e-mail
@@ -263,7 +291,7 @@ func (p *Portal) mfaEmailSend(c *req) error {
 	}
 	code, out, err := c.call("/email-code/send", map[string]any{"User": c.s.UserID})
 	if b := bad(""); errors.As(err, &b) {
-		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": string(b), "Sent": false, "Totp": kind == "both"})
+		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": string(b), "Sent": false, "Totp": kind == "both" && c.f("inscrire") == "", "Inscrire": c.f("inscrire") != "" && kind == "both" && !c.s.TOTPOK})
 	}
 	if err != nil {
 		return err
@@ -273,9 +301,9 @@ func (p *Portal) mfaEmailSend(c *req) error {
 		if e, _ := out["error"].(string); e != "" {
 			msg = e
 		}
-		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": msg, "Sent": false, "Totp": kind == "both"})
+		return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": msg, "Sent": false, "Totp": kind == "both" && c.f("inscrire") == "", "Inscrire": c.f("inscrire") != "" && kind == "both" && !c.s.TOTPOK})
 	}
-	return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": "", "Sent": true, "Totp": kind == "both"})
+	return p.write(c.w, http.StatusOK, "mfacourriel", map[string]any{"Err": "", "Sent": true, "Totp": kind == "both" && c.f("inscrire") == "", "Inscrire": c.f("inscrire") != "" && kind == "both" && !c.s.TOTPOK})
 }
 
 // mfaEmailVerify valide le code de connexion reçu par e-mail, puis élève la session comme le TOTP.
@@ -300,7 +328,7 @@ func (p *Portal) mfaEmailVerify(c *req) error {
 		if out["wait"] != nil {
 			text = "Trop d'essais. Réessayez dans quelques minutes."
 		}
-		return p.write(c.w, http.StatusUnauthorized, "mfacourriel", map[string]any{"Err": text, "Sent": true, "Totp": kind == "both"})
+		return p.write(c.w, http.StatusUnauthorized, "mfacourriel", map[string]any{"Err": text, "Sent": true, "Totp": kind == "both" && c.f("inscrire") == "", "Inscrire": c.f("inscrire") != "" && kind == "both" && !c.s.TOTPOK})
 	}
 	stage, to := c.apresMFA()
 	return c.elevate(stage, to)

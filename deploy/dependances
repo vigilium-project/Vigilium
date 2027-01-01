@@ -16,3 +16,4 @@ openssl      -         openssl
 getent       -         libc-bin
 timedatectl  -         systemd
 ip           -         iproute2
+sysctl       -         procps

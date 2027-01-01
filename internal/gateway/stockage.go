@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/vigilium-project/vigilium/internal/access"
+	"github.com/vigilium-project/vigilium/internal/echange"
 )
 
 const (
@@ -67,11 +69,11 @@ func (g *Gateway) relever(ctx context.Context) (*releveStockage, error) {
 	l := &releveStockage{quand: time.Now(), sessions: []int64{}}
 	presents := make(map[string]bool, len(entrees))
 	for _, e := range entrees {
-		if e.IsDir() {
+		if e.IsDir() || strings.HasPrefix(e.Name(), fichierReperes) {
 			continue
 		}
 		if info, err := e.Info(); err == nil {
-			l.octets += uint64(info.Size())
+			l.octets += uint64(info.Size()) //#nosec G115 -- taille de fichier renvoyee par le systeme, positive
 			l.nombre++
 			presents[e.Name()] = true
 		}
@@ -166,7 +168,7 @@ func (g *Gateway) stockage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, map[string]any{"octets": l.octets, "nombre": l.nombre, "manquants": l.manquants, "sessions_manquantes": l.sessions,
-		"releve": l.quand.Unix(), "libres": libres, "total": total, "jours": g.KeepDays, "tailles": tailles})
+		"releve": l.quand.Unix(), "libres": libres, "total": total, "jours": g.KeepDays, "tailles": tailles, "affaibli": echange.Affaibli(os.Getenv("GODEBUG"))})
 }
 
 // espace rend l'espace libre et l'espace total utilisables, en octets, comme df : la part que le système
@@ -176,6 +178,6 @@ func espace(dir string) (libres, total uint64, err error) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, 0, err
 	}
-	bloc := uint64(st.Bsize)
+	bloc := uint64(st.Bsize) //#nosec G115 -- taille de bloc renvoyee par statfs
 	return st.Bavail * bloc, (st.Blocks - st.Bfree + st.Bavail) * bloc, nil
 }

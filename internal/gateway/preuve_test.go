@@ -33,13 +33,13 @@ func (g *Gateway) resceller(t *testing.T, base interface {
 		preuve []byte
 	}
 	var consoles, deblocages []sceau
-	l, err := base.Query(`SELECT hash,web_hash,machine_id,grant_id,reason,mfa,started,expires,hote FROM web_tokens`)
+	l, err := base.Query(`SELECT hash,web_hash,machine_id,grant_id,reason,mfa,started,expires,hote,coalesce((SELECT user_id FROM web_sessions WHERE hash=web_hash),0) FROM web_tokens`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for l.Next() {
 		var a acces
-		if err := l.Scan(&a.hash, &a.session, &a.machine, &a.grant, &a.motif, &a.facteur, &a.debut, &a.expire, &a.hote); err != nil {
+		if err := l.Scan(&a.hash, &a.session, &a.machine, &a.grant, &a.motif, &a.facteur, &a.debut, &a.expire, &a.hote, &a.personne); err != nil {
 			t.Fatal(err)
 		}
 		consoles = append(consoles, sceau{a.hash, g.sceller(contexteConsole(a))})
@@ -160,7 +160,7 @@ func TestTicketFalsifie(t *testing.T) {
 		e.exec(`INSERT INTO tickets(hash,web_hash,machine_id,grant_id,reason,mfa,expires,preuve) VALUES(?,?,1,1,'',?,?,?)`, hash, auth.Hash(e.tok), mfa, expire, preuve)
 	}
 	expire := time.Now().Unix() + 15
-	a := acces{hash: hash, session: auth.Hash(e.tok), machine: 1, grant: 1, expire: expire}
+	a := acces{hash: hash, session: auth.Hash(e.tok), personne: 1, machine: 1, grant: 1, expire: expire}
 	sansFacteur := e.g.sceller(e.g.contexteBref("ticket", a))
 	a.facteur = true
 	valable := e.g.sceller(e.g.contexteBref("ticket", a))

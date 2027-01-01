@@ -36,42 +36,91 @@ const (
 // plageEquipements rend la plage en vigueur, normalisée si elle vient de l'interface, et dit si elle en
 // vient. RaisonPlageAlteree : la valeur en base n'a pas été écrite par la passerelle.
 func (g *Gateway) plageEquipements(ctx context.Context) (reseaux string, interfaceWeb bool, err error) {
-	var sceau []byte
+	reseaux, sceau, apprise, err := g.plageRepere(ctx)
+	if err != nil {
+		return "", true, err
+	}
+	if sceau != nil && !apprise {
+		g.repMu.Lock()
+		defer g.repMu.Unlock()
+		if g.rep.Plage == "" { // réglée avant que les repères n'existent
+			return reseaux, true, g.noterPlage(sceau)
+		}
+	}
+	return reseaux, sceau != nil, nil
+}
+
+// plageRepere lit la plage, et refuse une valeur plus ancienne que la dernière constatée, même bien scellée.
+func (g *Gateway) plageRepere(ctx context.Context) (reseaux string, sceau []byte, apprise bool, err error) {
+	g.repMu.RLock()
+	defer g.repMu.RUnlock()
+	reseaux, sceau, err = g.plageBase(ctx)
+	if err == nil && g.rep.Plage != "" && empreinteDe(sceau) != g.rep.Plage {
+		return "", nil, true, RaisonPlageAlteree
+	}
+	return reseaux, sceau, g.rep.Plage != "", err
+}
+
+func (g *Gateway) plageBase(ctx context.Context) (reseaux string, sceau []byte, err error) {
 	if err := g.DB.QueryRowContext(ctx, `SELECT reseaux,sceau FROM plage_equipements WHERE id=1`).Scan(&reseaux, &sceau); err != nil {
-		return "", false, err
+		return "", nil, err
 	}
 	if sceau == nil {
 		if reseaux != "" {
-			return "", true, RaisonPlageAlteree
+			return "", nil, RaisonPlageAlteree
 		}
-		return strings.TrimSpace(g.ReseauxGlobal), false, nil
+		return strings.TrimSpace(g.ReseauxGlobal), nil, nil
 	}
 	if g.Vault == nil {
-		return "", true, RaisonPlageAlteree
+		return "", nil, RaisonPlageAlteree
 	}
 	clair, err := g.Vault.Open(vault.PlageContext(), sceau)
 	if err != nil || string(clair) != reseaux {
-		return "", true, RaisonPlageAlteree
+		return "", nil, RaisonPlageAlteree
 	}
-	return reseaux, true, nil
+	return reseaux, sceau, nil
 }
 
-// reseauxWeb pose sur le plan les réseaux opposables à une console web : ceux du compte cible de
-// l'autorisation, ou à défaut la plage des équipements. Une plage vide est un refus.
+// reseauxWeb pose sur le plan les réseaux opposables à une console web : la plage des équipements, et en plus
+// ceux du compte cible quand il y en a un. Ceux du compte ne suffisent pas : aucun secret n'est ouvert pour
+// une console, donc rien ne prouve que le portail ne les a pas élargis. Une plage vide est un refus. Seule
+// exception, pour ne pas fermer les consoles d'un serveur en place : tant que la plage n'a jamais été réglée,
+// ni dans l'interface ni par BASTION_RESEAUX, les réseaux du compte valent seuls.
 func (g *Gateway) reseauxWeb(ctx context.Context, p *plan, compte int64) error {
-	if compte != 0 {
-		p.sansCompte = false
-		return g.DB.QueryRowContext(ctx, `SELECT name,networks FROM accounts WHERE id=?`, compte).Scan(&p.account, &p.networks)
-	}
-	p.sansCompte, p.networks = true, ""
-	reseaux, _, err := g.plageEquipements(ctx)
+	p.sansCompte, p.networks, p.plage = compte == 0, "", nil
+	reseaux, interfaceWeb, err := g.plageEquipements(ctx)
 	if err != nil {
+		return err
+	}
+	if compte != 0 {
+		if err := g.DB.QueryRowContext(ctx, `SELECT name,networks FROM accounts WHERE id=?`, compte).Scan(&p.account, &p.networks); err != nil {
+			return err
+		}
+		if reseaux == "" && !interfaceWeb {
+			return nil
+		}
+		p.plage = &reseaux
+	}
+	if reseaux == "" {
+		return RaisonPlageVide
+	}
+	if compte == 0 {
+		p.networks = reseaux
+	}
+	return nil
+}
+
+// reseauxSansCompte pose la plage des équipements sur une session VNC sans compte (poste sans mot de passe),
+// dès qu'elle est réglée dans l'interface. Avant cela, seules les adresses toujours interdites le restent.
+func (g *Gateway) reseauxSansCompte(ctx context.Context, p *plan) error {
+	reseaux, interfaceWeb, err := g.plageEquipements(ctx)
+	if err != nil || !interfaceWeb {
 		return err
 	}
 	if reseaux == "" {
 		return RaisonPlageVide
 	}
-	p.networks = reseaux
+	p.sansCompte, p.plage = true, &reseaux
 	return nil
 }
 
@@ -202,13 +251,19 @@ func (g *Gateway) plageSave(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
-	res, err := g.DB.ExecContext(ctx, `UPDATE plage_equipements SET reseaux=?,sceau=?,maj=? WHERE id=1`,
-		nouvelle, g.Vault.Seal(vault.PlageContext(), []byte(nouvelle)), time.Now().Unix())
-	if err == nil {
-		if n, _ := res.RowsAffected(); n != 1 {
-			err = fmt.Errorf("plage des équipements : ligne absente")
+	err = func() error {
+		g.repMu.Lock()
+		defer g.repMu.Unlock()
+		sceau := g.Vault.Seal(vault.PlageContext(), []byte(nouvelle))
+		res, err := g.DB.ExecContext(ctx, `UPDATE plage_equipements SET reseaux=?,sceau=?,maj=? WHERE id=1`, nouvelle, sceau, time.Now().Unix())
+		if err != nil {
+			return err
 		}
-	}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return fmt.Errorf("plage des équipements : ligne absente")
+		}
+		return g.noterPlage(sceau)
+	}()
 	if err != nil {
 		if e := audit.Log(ctx, g.DB, s.Name, clientIP(r), "plage.modifiee.annule", ""); e != nil {
 			slog.Error("journal", "err", e)

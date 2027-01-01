@@ -7,6 +7,7 @@ package gateway
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -31,10 +32,12 @@ import (
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/confiance"
 	"github.com/vigilium-project/vigilium/internal/courriel"
 	"github.com/vigilium-project/vigilium/internal/rfb"
 	"github.com/vigilium-project/vigilium/internal/ssh"
 	"github.com/vigilium-project/vigilium/internal/vault"
+	"github.com/vigilium-project/vigilium/internal/webproxy"
 )
 
 const (
@@ -76,6 +79,17 @@ type Gateway struct {
 	majMu                                  sync.Mutex
 
 	resoudre func(ctx context.Context, reseau, nom string) ([]netip.Addr, error) // résolution DNS, remplacée en test ; nil = celle du système
+
+	echanges   sync.Map     // dernier échange de clés vu, par équipement (voir noterEchange)
+	codeMu     sync.Mutex   // une pose de code e-mail à la fois (voir codeEnvoyer)
+	repMu      sync.RWMutex // protège rep (voir reperes.go)
+	rep        reperes
+	repFichier string
+
+	coffreMu       sync.Mutex     // protège les trois suivants (voir coffre.go)
+	coffrePause    time.Time      // TeamPass a refusé le compte du bastion : aucun essai avant cette heure
+	coffreTour     chan struct{}  // une seule lecture à la fois dans TeamPass
+	coffreLectures map[string]int // lectures en cours ou en attente, par personne
 
 	plageMu sync.Mutex // un seul changement de la plage des équipements à la fois (voir plage.go)
 
@@ -145,11 +159,19 @@ func (g *Gateway) Handler() http.Handler {
 	m.HandleFunc("POST /email-notice", g.emailNotice)
 	m.HandleFunc("POST /smtp/save", g.smtpSave)
 	m.HandleFunc("POST /smtp/tester", g.smtpTester)
+	m.HandleFunc("POST /syslog/save", g.syslogSave)
+	m.HandleFunc("POST /syslog/tester", g.syslogTester)
 	m.HandleFunc("POST /plage", g.plageLire)
 	m.HandleFunc("POST /plage/save", g.plageSave)
+	m.HandleFunc("POST /coffre", g.coffreLire)
+	m.HandleFunc("POST /coffre/inspecter", g.coffreInspecter)
+	m.HandleFunc("POST /coffre/save", g.coffreSave)
+	m.HandleFunc("POST /coffre/tester", g.coffreTester)
+	m.HandleFunc("POST /coffre/lier", g.coffreLier)
 	m.HandleFunc("POST /cible/cle-ssh", g.cleSSHLire)
 	m.HandleFunc("POST /cible/cle-ssh/valider", g.cleSSHValider)
-	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte) // inspection du cert d'une console web (première confiance)
+	m.HandleFunc("POST /cible/empreinte", g.webEmpreinte)     // inspection du cert d'une console web (première confiance)
+	m.HandleFunc("POST /cible/empreinte-vnc", g.vncEmpreinte) // inspection du cert VeNCrypt d'une cible VNC (première confiance)
 	m.HandleFunc("POST /stockage", g.stockage)
 	m.HandleFunc("POST /fichier/ouvrir", g.fichierOuvrir)
 	m.HandleFunc("POST /fichier/liste", g.fichierListe)
@@ -212,16 +234,22 @@ func (g *Gateway) fail(w http.ResponseWriter, err error) {
 // ---- TOTP : le secret ne quitte la passerelle qu'une fois, à l'inscription.
 
 func (g *Gateway) totpBegin(w http.ResponseWriter, r *http.Request) {
-	var in struct{ User int64 }
+	var in struct {
+		User int64
+		Code string
+	}
 	if !body(w, r, &in) {
 		return
 	}
 	// Anti-escalade exigée CÔTÉ PASSERELLE (invariant) : l'inscription d'un TOTP n'est ouverte qu'à un
 	// compte dont les facteurs incluent le TOTP ('totp' ou 'both'). Un compte en e-mail seul ne peut pas
 	// s'ajouter un TOTP de lui-même : l'administrateur seul décide des facteurs d'un compte.
-	var name string
-	if err := g.DB.QueryRowContext(r.Context(), `SELECT name FROM users WHERE id=? AND totp_ok=0 AND disabled=0 AND mfa_kind IN('totp','both')`, in.User).Scan(&name); err != nil {
+	var name, kind string
+	if err := g.DB.QueryRowContext(r.Context(), `SELECT name,mfa_kind FROM users WHERE id=? AND totp_ok=0 AND disabled=0 AND mfa_kind IN('totp','both')`, in.User).Scan(&name, &kind); err != nil {
 		reply(w, 409, map[string]string{"error": "TOTP déjà configuré ou non prévu pour ce compte"})
+		return
+	}
+	if kind == "both" && !g.codeAvantTOTP(w, r, in.User, in.Code) {
 		return
 	}
 	k, err := totp.Generate(totp.GenerateOpts{Issuer: "Bastion", AccountName: name, SecretSize: 20})
@@ -402,7 +430,10 @@ type plan struct {
 	machineAccount    int64
 	max               time.Duration
 	web               jetonWeb // console web seulement
-	sansCompte        bool     // networks vient de la plage des équipements, pas d'un compte
+	anciens           bool     // algorithmes SSH en SHA-1 acceptés pour cet équipement
+	sansCompte        bool     // aucun compte cible
+	plage             *string  // plage des équipements, opposée en plus des réseaux du compte ; nil : non opposée
+	vncChiffre        bool     // chiffrer le flux VNC par VeNCrypt (TLS), réglé sur la fiche cible
 }
 
 // compteCible donne l'id du compte à utiliser pour cette session : celui relié à la cible
@@ -440,8 +471,8 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		return p, access.ErrDenied
 	}
 	p.machine, p.reason = a.machine, a.motif
-	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0) FROM machines WHERE id=?`, p.machine).
-		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount); err != nil {
+	if err = g.DB.QueryRowContext(ctx, `SELECT name,host,port,auth,allow_weak,kind,scheme,coalesce(account_id,0),ssh_anciens,vnc_chiffre FROM machines WHERE id=?`, p.machine).
+		Scan(&p.mName, &p.host, &p.port, &p.mode, &p.weak, &p.kind, &p.scheme, &p.machineAccount, &p.anciens, &p.vncChiffre); err != nil {
 		return p, err
 	}
 	if p.grant, err = g.droits(ctx, s.UserID, a.grant, p.machine); err != nil {
@@ -465,9 +496,11 @@ func (g *Gateway) autoriser(ctx context.Context, r *http.Request) (*plan, error)
 		if err != nil {
 			return p, errors.New("aucun compte cible pour cette cible")
 		}
-		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
+		if p.secret, err = g.secretCompte(ctx, acc, p.user, p.networks, box, s.Name, clientIP(r)); err != nil {
 			return p, err
 		}
+	} else if p.kind == "vnc" {
+		return p, g.reseauxSansCompte(ctx, p)
 	}
 	return p, nil
 }
@@ -509,6 +542,11 @@ func (g *Gateway) dial(ctx context.Context, p *plan) (net.Conn, error) {
 func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bool) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
+	// Le port vient de la base (table machines) ou d'une table de ports dédiée ; il est borné ici avant
+	// toute conversion en uint16, pour qu'une valeur hors plage soit refusée plutôt que repliée.
+	if port < 1 || port > 65535 {
+		return nil, refusCible{rfb.Refused{Msg: "port de la cible invalide"}, RaisonRefusee}
+	}
 	resoudre := g.resoudre
 	if resoudre == nil {
 		resoudre = net.DefaultResolver.LookupNetIP
@@ -521,16 +559,16 @@ func (g *Gateway) dialPort(ctx context.Context, p *plan, port int, enforceNet bo
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if !g.allowedEx(ip, p, enforceNet) {
-			if e, ok := err.(refusCible); ok && e.raison == RaisonInterdite && g.allowedEx(ip, p, false) {
-				if e.raison = RaisonHorsCompte; p.sansCompte {
-					e.raison = RaisonHorsPlage
+			if e, ok := err.(refusCible); ok && e.raison == RaisonInterdite && g.allowedEx(ip, &plan{}, false) {
+				if e.raison = RaisonHorsCompte; p.sansCompte || p.plage != nil && !InNetworks(*p.plage, ip) {
+					e.raison, e.Msg = RaisonHorsPlage, "adresse interdite : hors de la plage des équipements réglée dans les Paramètres"
 				}
 				err = e
 			}
 			continue
 		}
 		var d net.Dialer
-		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String())
+		c, e := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String()) //#nosec G115 -- port borné à [1,65535] ci-dessus
 		if e == nil {
 			return c, nil
 		}
@@ -550,6 +588,9 @@ func (g *Gateway) allowedEx(ip netip.Addr, p *plan, enforceNet bool) bool {
 			return false
 		}
 	} else if !ip.IsGlobalUnicast() {
+		return false
+	}
+	if p.plage != nil && !InNetworks(*p.plage, ip) {
 		return false
 	}
 	if !enforceNet {
@@ -619,7 +660,7 @@ func freeBytes(dir string) (uint64, error) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, err
 	}
-	return st.Bavail * uint64(st.Bsize), nil
+	return st.Bavail * uint64(st.Bsize), nil //#nosec G115 -- taille de bloc renvoyee par statfs
 }
 
 // SurveillerDisque émet une alarme dans le journal (donc chez le collecteur distant) quand
@@ -684,10 +725,15 @@ func (g *Gateway) PurgerEnregistrements(ctx context.Context) {
 
 // effacerEnregistrement retire le fichier puis sa mention. Les deux vont ensemble : un relevé fait entre
 // les deux annoncerait un enregistrement manquant.
-func (g *Gateway) effacerEnregistrement(ctx context.Context, id int64, fichier string) error {
+func (g *Gateway) effacerEnregistrement(ctx context.Context, id int64, fichier string, seuil time.Time) error {
 	g.recMu.Lock()
 	defer g.recMu.Unlock()
-	if err := os.Remove(filepath.Join(g.RecDir, filepath.Base(fichier))); err != nil && !os.IsNotExist(err) {
+	chemin := filepath.Join(g.RecDir, filepath.Base(fichier))
+	// La date de fin vient de la base, que le portail écrit aussi : le fichier doit être vieux lui-même.
+	if i, err := os.Lstat(chemin); err == nil && i.ModTime().After(seuil) {
+		return errors.New("le fichier est plus récent que la durée de conservation : gardé")
+	}
+	if err := os.Remove(chemin); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	_, err := g.DB.ExecContext(ctx, `UPDATE vnc_sessions SET recording='' WHERE id=?`, id)
@@ -698,9 +744,9 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	if g.KeepDays <= 0 {
 		return
 	}
-	seuil := time.Now().AddDate(0, 0, -g.KeepDays).Unix()
+	seuil := time.Now().AddDate(0, 0, -g.KeepDays)
 	rows, err := g.DB.QueryContext(ctx, `SELECT id, recording FROM vnc_sessions
-		WHERE ended IS NOT NULL AND ended < ? AND hold = 0 AND recording <> ''`, seuil)
+		WHERE ended IS NOT NULL AND ended < ? AND hold = 0 AND recording <> ''`, seuil.Unix())
 	if err != nil {
 		slog.Error("purge des enregistrements", "err", err)
 		return
@@ -718,13 +764,106 @@ func (g *Gateway) purgeOnce(ctx context.Context) {
 	}
 	rows.Close()
 	for _, v := range liste {
-		if err := g.effacerEnregistrement(ctx, v.id, v.file); err != nil {
+		if err := g.effacerEnregistrement(ctx, v.id, v.file, seuil); err != nil {
 			slog.Error("purge d'un enregistrement", "session", v.id, "err", err)
 			continue
 		}
 		audit.Log(ctx, g.DB, "système", "", "enregistrement.supprime",
 			fmt.Sprintf("enregistrement de la session n° %d supprimé après %d jours de conservation", v.id, g.KeepDays))
 	}
+}
+
+// tlsVNC construit la configuration TLS d'épinglage pour le chiffrement VeNCrypt d'une cible VNC,
+// ou nil si le chiffrement n'est pas activé pour cette cible (comportement en clair inchangé).
+// Le magasin vide est refusé (confiance.ErrVide) : rien n'est accepté tant que l'administrateur
+// n'a pas vérifié et épinglé le certificat de la cible (refus par défaut, comme les consoles web).
+func (g *Gateway) tlsVNC(ctx context.Context, p *plan) (*tls.Config, error) {
+	if !p.vncChiffre || p.kind != "vnc" {
+		return nil, nil
+	}
+	mag, err := g.webMagasin(ctx, p.machine)
+	if err != nil {
+		return nil, err
+	}
+	if mag.Vide() {
+		return nil, confiance.ErrVide
+	}
+	return webproxy.ConfigTLS(p.host, mag, nil)
+}
+
+// vncInspecter ouvre une connexion d'INSPECTION vers le serveur VeNCrypt d'une cible VNC (dial
+// anti-SSRF, poignée RFB puis VeNCrypt jusqu'à la poignée TLS, qui capture le certificat feuille et
+// s'interrompt) et rend son empreinte SHA-256 ainsi que sa date d'expiration (NotAfter). À n'utiliser
+// que pour la première confiance : montrer l'empreinte à l'administrateur avant épinglage. Aucune
+// donnée ne transite ; la poignée TLS est volontairement refusée (webproxy.ErrInspection).
+func (g *Gateway) vncInspecter(ctx context.Context, p *plan) (confiance.Empreinte, time.Time, error) {
+	var zero confiance.Empreinte
+	// Sous le délai du portail (15 s), pour qu'il reçoive la raison au lieu d'abandonner avant.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	raw, err := g.dialPort(ctx, p, p.port, true)
+	if err != nil {
+		return zero, time.Time{}, err
+	}
+	defer raw.Close()
+	cfg, insp := webproxy.ConfigInspection(p.host)
+	err = rfb.InspecterVeNCrypt(raw, cfg) // renvoie webproxy.ErrInspection ; le certificat est capturé au passage
+	if insp.Feuille == nil {
+		if err == nil || errors.Is(err, webproxy.ErrInspection) {
+			err = confiance.ErrSansCert
+		}
+		return zero, time.Time{}, err
+	}
+	return confiance.Calculer(insp.Feuille), insp.Feuille.NotAfter, nil
+}
+
+// vncEmpreinte lit et renvoie l'empreinte SHA-256 du certificat présenté par le serveur VeNCrypt
+// d'une cible VNC (première confiance), pour que l'administrateur la vérifie puis l'épingle au
+// portail. Jamais d'épinglage automatique : ce point ne fait que LIRE l'empreinte. Réservé au droit
+// « targets » (édition). Aucune donnée ne transite (vncInspecter interrompt la poignée). L'anti-SSRF
+// reste exigé : la cible est jointe via les réseaux de son compte, comme pour un accès ; un compte
+// relié est donc nécessaire (il donne le réseau où la cible peut être jointe).
+func (g *Gateway) vncEmpreinte(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s, err := g.session(r)
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	niveau := 0
+	if s != nil {
+		if niveau, err = access.Level(ctx, g.DB, s.UserID, "targets"); err != nil {
+			g.fail(w, err)
+			return
+		}
+	}
+	if niveau < access.Edit {
+		reply(w, 403, map[string]string{"error": "accès refusé"})
+		return
+	}
+	var in struct{ Machine int64 }
+	if !body(w, r, &in) {
+		return
+	}
+	p := &plan{sess: s, machine: in.Machine}
+	err = g.DB.QueryRowContext(ctx, `SELECT m.name,m.host,m.port,a.networks FROM machines m JOIN accounts a ON a.id=m.account_id WHERE m.id=? AND m.kind='vnc'`, in.Machine).
+		Scan(&p.mName, &p.host, &p.port, &p.networks)
+	if errors.Is(err, sql.ErrNoRows) {
+		reply(w, 400, map[string]string{"error": "enregistrez d'abord les identifiants de cette cible VNC : ils donnent le réseau où elle peut être jointe"})
+		return
+	}
+	if err != nil {
+		g.fail(w, err)
+		return
+	}
+	emp, exp, err := g.vncInspecter(ctx, p)
+	if err != nil {
+		slog.Warn("inspection VNC", "machine", in.Machine, "err", err)
+		repondreRaison(w, 502, raisonWeb(err))
+		return
+	}
+	audit.Log(ctx, g.DB, s.Name, clientIP(r), "cible.cert_inspecte", fmt.Sprintf("machine %d (VNC) : %s", in.Machine, emp.String()))
+	reply(w, 200, map[string]any{"empreinte": emp.String(), "expire": exp.Unix()})
 }
 
 func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip string) string {
@@ -739,6 +878,13 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 		audit.Log(ctx, g.DB, name, ip, "session.echec", p.mName+" : "+msg)
 		return msg
 	}
+	tlsCfg, err := g.tlsVNC(ctx, p)
+	if err != nil {
+		if errors.Is(err, confiance.ErrVide) {
+			return refused(rfb.Refused{Msg: "chiffrement VNC activé, mais aucun certificat de la cible n'est encore épinglé : inspectez et épinglez-le d'abord"})
+		}
+		return refused(err)
+	}
 	up, err := g.dial(ctx, p)
 	if err != nil {
 		return refused(err)
@@ -747,13 +893,21 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 	stop := context.AfterFunc(ctx, func() { up.Close() })
 	defer stop()
 	up.SetDeadline(time.Now().Add(consentTimeout))
-	init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
-		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)"})
+	fluxCible, init, method, ultra, err := rfb.Connect(up, rfb.Options{Mode: p.mode, AllowWeak: p.weak, User: p.user,
+		Password: string(p.secret), Info: p.sess.Display + " (via le bastion)", TLS: tlsCfg})
 	clear(p.secret)
 	if err != nil {
 		return refused(err)
 	}
 	up.SetDeadline(time.Time{})
+
+	// flux est la connexion à relayer : la connexion brute, ou le canal TLS si VeNCrypt a été
+	// négocié. up reste la connexion brute, gardée pour l'échéance et la fermeture (fermer up
+	// interrompt aussi le canal TLS qui s'appuie dessus).
+	flux, ok := fluxCible.(net.Conn)
+	if !ok {
+		flux = up
+	}
 
 	// Journal et enregistrement d'abord : s'ils échouent, la session n'a pas lieu.
 	res, err := g.DB.ExecContext(ctx, `INSERT INTO vnc_sessions(user_name,machine_name,account_name,grant_name,ip,features,reason,started,protocole) VALUES(?,?,?,?,?,?,?,?,'vnc')`,
@@ -788,7 +942,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 				return refused(rfb.Refused{Msg: "espace disque insuffisant pour l'enregistrement"})
 			}
 		}
-		f, err := os.OpenFile(filepath.Join(g.RecDir, recFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := g.creerEnregistrement(ctx, recFile)
 		if err != nil {
 			g.end(ctx, id, "enregistrement impossible")
 			return refused(err)
@@ -815,7 +969,7 @@ func (g *Gateway) run(ctx context.Context, ws *websocket.Conn, p *plan, ip strin
 			slog.Warn("audit chat", "session", id, "err", err)
 		}
 	}
-	reason := g.relay(ctx, ws, up, init, p, id, ip, rec, logChat)
+	reason := g.relay(ctx, ws, flux, init, p, id, ip, rec, logChat)
 	closeRec() // ferme l'enregistrement avant d'en publier l'empreinte
 	if rec != nil && recOK {
 		// Empreinte du fichier d'enregistrement, émise dans le journal donc déportée hors du
@@ -885,8 +1039,8 @@ func (g *Gateway) toBrowser(up net.Conn, down net.Conn, rec *vault.Recorder, sta
 		n, err := up.Read(buf[4:])
 		if n > 0 {
 			if rec != nil {
-				ms := uint32(time.Since(start).Milliseconds())
-				buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms)
+				ms := uint32(time.Since(start).Milliseconds())                                     //#nosec G115 -- duree de session bornee
+				buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms) //#nosec G115 -- encodage gros-boutiste d une duree, octets masques
 				if _, err := rec.Write(buf[:4+n]); err != nil {
 					slog.Error("enregistrement", "err", err)
 					return "enregistrement impossible"
@@ -1030,6 +1184,8 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 			msg = e.Msg
 		} else if t := texteCle(err); t != "" {
 			msg = t
+		} else if t := ssh.SansAccord(err); t != "" {
+			msg = t
 		} else {
 			slog.Warn("ssh", "machine", p.mName, "err", err)
 		}
@@ -1050,7 +1206,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 	if strings.TrimSpace(p.user) == "" {
 		return refused(rfb.Refused{Msg: "le compte cible n'a pas d'identifiant (nom d'utilisateur), requis pour SSH"})
 	}
-	secret, err := g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box)
+	secret, err := g.secretCompte(ctx, acc, p.user, p.networks, box, name, ip)
 	if err != nil {
 		return refused(err)
 	}
@@ -1076,6 +1232,8 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 		User:       p.user,
 		MotDePasse: string(p.secret),
 		Audit:      func(ev, det string) { audit.Log(context.WithoutCancel(ctx), g.DB, name, ip, ev, det) },
+		Anciens:    p.anciens,
+		Echange:    func(e string) { g.noterEchange(ctx, p.machine, p.mName, name, ip, e) },
 		Colonnes:   cols,
 		Lignes:     lignes,
 	})
@@ -1123,7 +1281,7 @@ func (g *Gateway) runSSH(ctx context.Context, ws *websocket.Conn, p *plan, ip st
 				return refused(rfb.Refused{Msg: "espace disque insuffisant pour l'enregistrement"})
 			}
 		}
-		f, err := os.OpenFile(filepath.Join(g.RecDir, recFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := g.creerEnregistrement(ctx, recFile)
 		if err != nil {
 			g.end(ctx, id, "enregistrement impossible")
 			return refused(err)
@@ -1197,8 +1355,8 @@ func (g *Gateway) relaySSH(ctx context.Context, ws *websocket.Conn, cli *ssh.Cli
 			n, err := cli.Sortie.Read(buf[4:])
 			if n > 0 {
 				if rec != nil {
-					ms := uint32(time.Since(start).Milliseconds())
-					buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms)
+					ms := uint32(time.Since(start).Milliseconds())                                     //#nosec G115 -- duree de session bornee
+					buf[0], buf[1], buf[2], buf[3] = byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms) //#nosec G115 -- encodage gros-boutiste d une duree, octets masques
 					if _, werr := rec.Write(buf[:4+n]); werr != nil {
 						slog.Error("enregistrement", "session", id, "err", werr)
 						why <- "enregistrement impossible"

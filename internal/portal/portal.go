@@ -28,6 +28,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
+	"github.com/vigilium-project/vigilium/internal/echange"
 	"github.com/vigilium-project/vigilium/internal/fido"
 	"github.com/vigilium-project/vigilium/internal/fond"
 	"github.com/vigilium-project/vigilium/internal/gateway"
@@ -147,6 +148,7 @@ func (p *Portal) Handler() http.Handler {
 	m.HandleFunc("POST /login", p.login)
 	m.HandleFunc("GET /totp", p.stage(auth.StageMFA, p.totpPage))
 	m.HandleFunc("POST /totp", p.stage(auth.StageMFA, p.totp))
+	m.HandleFunc("POST /totp/inscrire", p.stage(auth.StageMFA, p.totpInscrire))
 	// Second facteur par clé FIDO2 (facultatif, à la place du code TOTP). Cérémonie WebAuthn menée
 	// côté portail, pendant l'étape MFA, avant toute session complète.
 	m.HandleFunc("POST /mfa/webauthn/begin", p.stage(auth.StageMFA, p.mfaWebauthnBegin))
@@ -213,6 +215,8 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /releve", "recordings", 1, p.releve)
 	on("GET /audit", "audit", 1, p.auditPage)
 	on("POST /audit/export", "audit", 1, p.auditExport) // lecture : POST parce que l'export s'inscrit au journal
+	on("GET /conformite", "audit", 1, p.conformitePage)
+	on("POST /conformite/export", "audit", 1, p.conformiteExport) // POST : l'export s'inscrit au journal
 	on("GET /users", "users", 1, p.usersPage)
 	on("POST /users", "users", 2, p.usersPost)
 	on("GET /users/{id}", "users", 1, p.userPage)
@@ -231,6 +235,8 @@ func (p *Portal) Handler() http.Handler {
 	on("GET /grants", "grants", 1, p.grantsPage)
 	on("GET /grants/{id}", "grants", 1, p.grantPage)
 	on("POST /grants/{id}", "grants", 2, p.grantPost)
+	on("GET /revue", "grants", 1, p.revuePage)
+	on("POST /revue", "grants", 2, p.revueMarquer) // marque la revue trimestrielle des habilitations au journal
 	on("GET /roles", "roles", 1, p.rolesPage)
 	on("POST /roles", "roles", 2, p.rolesPost)
 	// Réservées à l'administrateur complet.
@@ -242,6 +248,9 @@ func (p *Portal) Handler() http.Handler {
 	on("POST /smtp", access.Full, access.View, p.smtpPost)
 	on("GET /parametres", access.Full, access.View, p.parametresPage)
 	on("POST /parametres/plage", access.Full, access.View, p.plagePost)
+	on("POST /parametres/coffre", access.Full, access.View, p.coffrePost)
+	on("POST /parametres/coffre/tester", access.Full, access.View, p.coffreTester)
+	on("POST /parametres/syslog", access.Full, access.View, p.syslogPost)
 	on("POST /mfa/email/send-sensible", "", 0, p.mfaEmailSensible) // envoi d'un code e-mail pour une action sensible (session complète)
 
 	relais := func(prefixe string) http.Handler {
@@ -346,6 +355,11 @@ func (p *Portal) guard(next, consoles http.Handler) http.Handler {
 			// La console relayée est une application tierce (la cible) : elle porte ses propres
 			// en-têtes de sécurité et peut recevoir de gros corps (firmware). On ne lui impose donc
 			// ni la CSP stricte du portail — qui la casserait — ni le plafond de corps de 64 Kio.
+			if _, err := r.Cookie(gateway.WebCookie); err == nil {
+				// Envoi d'un microcode ou téléchargement par la page de l'équipement : les délais du portail le
+				// couperaient. La passerelle, elle, refuse aussitôt une requête sans console valable.
+				allonger(w)
+			}
 			consoles.ServeHTTP(w, r)
 			return
 		}
@@ -676,9 +690,60 @@ func (c *req) smtpTester() error {
 	if code != http.StatusOK {
 		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
 	} else {
-		c.say("Message d'essai accepté par le serveur SMTP. Vérifiez votre boîte de réception, et les indésirables.", false)
+		texte := "Message d'essai accepté par le serveur SMTP. Vérifiez votre boîte de réception, et les indésirables."
+		if e, _ := out["echange"].(string); e != "" {
+			texte += " Connexion : " + e + "."
+		}
+		c.say(texte, false)
 	}
 	http.Redirect(c.w, c.r, "/smtp", http.StatusSeeOther)
+	return nil
+}
+
+// syslogPost relaie les réglages à la passerelle, qui seule les écrit et exige un facteur frais. Le
+// réglage vit dans la page Paramètres (section « Journal distant »), pas d'entrée de menu à part.
+func (p *Portal) syslogPost(c *req) error {
+	if c.f("do") == "tester" {
+		return c.syslogTester()
+	}
+	port := c.num("port")
+	if port < 1 || port > 65535 { // la passerelle le revérifie ; ici, avant toute conversion
+		return bad("Port invalide.")
+	}
+	in := map[string]any{
+		"Enabled": c.on("enabled"),
+		"Host":    c.f("host"),
+		"Port":    int(port),
+		"Ca":      c.r.PostFormValue("ca"),
+		"Code":    c.f("code"),
+		"Facteur": c.f("facteur"),
+	}
+	code, out, err := c.call("/syslog/save", in)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Réglages refusés : %v.", out["error"]), true)
+	} else {
+		c.say("Réglages du journal distant enregistrés.", false)
+	}
+	http.Redirect(c.w, c.r, "/parametres#syslog", http.StatusSeeOther)
+	return nil
+}
+
+// syslogTester demande à la passerelle une ligne d'essai vers le collecteur enregistré et rend la cause
+// exacte d'un échec.
+func (c *req) syslogTester() error {
+	code, out, err := c.callDelai("/syslog/tester", map[string]any{}, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		c.say(fmt.Sprintf("Essai échoué : %v.", out["error"]), true)
+	} else {
+		c.say("Message d'essai accepté par le collecteur.", false)
+	}
+	http.Redirect(c.w, c.r, "/parametres#syslog", http.StatusSeeOther)
 	return nil
 }
 
@@ -1048,7 +1113,7 @@ var featureNames = []feature{
 }
 
 var permNames = []struct{ Key, Name string }{
-	{"users", "Utilisateurs et groupes"}, {"targets", "Équipements et groupes"},
+	{"users", "Utilisateurs et groupes"}, {"targets", "Équipements et groupes"}, {"accounts", "Identifiants des équipements"},
 	{"grants", "Autorisations"}, {"sessions", "Sessions en cours, les couper"},
 	{"recordings", "Relire un enregistrement"}, {"audit", "Journal d'audit"}, {"roles", "Rôles"}, {"connect", "Se connecter à une cible autorisée"},
 }
@@ -1075,7 +1140,7 @@ var funcs = template.FuncMap{
 	"initiales": initiales,
 	"opts":      func(l []row, sel any) options { return options{l, sel} },
 	"newmachine": func() row {
-		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "dossier": ""}
+		return row{"name": "", "host": "", "port": int64(5900), "auth": "mslogon", "allow_weak": int64(0), "kind": "vnc", "scheme": "", "ultravnc": int64(0), "ssh_anciens": int64(0), "vnc_chiffre": int64(0), "dossier": ""}
 	},
 	"when": func(ts any) string {
 		n, _ := ts.(int64)
@@ -1093,15 +1158,16 @@ var funcs = template.FuncMap{
 	},
 	"has": func(f any, bit access.Features) bool {
 		n, _ := f.(int64)
-		return access.Features(n).Has(bit)
+		return access.Features(n).Has(bit) //#nosec G115 -- bits d autorisation lus en base
 	},
-	"features":  func(f int64) []string { return features(access.Features(f)) },
-	"milliers":  func(n int) string { return milliers(int64(n)) },
-	"actions":   func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
-	"instant":   func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },
-	"accord":    accord,
-	"entier":    func(n int) int64 { return int64(n) },
-	"ligneVide": func() ligne { return ligne{} },
+	"features":      func(f int64) []string { return features(access.Features(f)) }, //#nosec G115 -- bits d autorisation lus en base
+	"milliers":      func(n int) string { return milliers(int64(n)) },
+	"actions":       func(s row, p map[string]int) map[string]any { return map[string]any{"S": s, "P": p} },
+	"instant":       func(ts int64) string { return time.Unix(ts, 0).Format("15:04:05") },
+	"accord":        accord,
+	"entier":        func(n int) int64 { return int64(n) },
+	"ligneVide":     func() ligne { return ligne{} },
+	"phraseEchange": func(v any) string { return echange.Phrase(fmt.Sprint(v)) },
 	"dash": func(v any) any {
 		if v == nil || v == "" {
 			return "Aucun"

@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vigilium-project/vigilium/internal/echange"
 )
 
 // Securite indique comment la connexion vers le serveur SMTP est chiffrée.
@@ -57,6 +59,8 @@ type SMTP struct {
 	// Utile quand le relais SMTP interne présente un certificat signé par une autorité privée.
 	// nil = autorités système. La vérification du certificat n'est JAMAIS désactivée.
 	RacinesDeConfiance *x509.CertPool
+	// Echange reçoit l'échange de clés TLS obtenu avec le serveur (peut être nil).
+	Echange func(string)
 }
 
 // Envoyer transmet un message à une seule adresse. dest et sujet ne doivent pas contenir de
@@ -108,6 +112,9 @@ func (s SMTP) Envoyer(ctx context.Context, dest, sujet, corps string) error {
 	// Garde-fou : ne rien envoyer si le canal n'est pas effectivement chiffré.
 	if st, ok := c.TLSConnectionState(); !ok || !st.HandshakeComplete {
 		return errors.New("canal SMTP non chiffré ; envoi refusé")
+	}
+	if st, _ := c.TLSConnectionState(); s.Echange != nil {
+		s.Echange(echange.TLS(st))
 	}
 	if s.Utilisateur != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.Utilisateur, s.MotDePasse, s.Hote)); err != nil {
@@ -175,7 +182,7 @@ func GenererCode(n int) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		b.WriteByte(byte('0' + d.Int64()))
+		b.WriteByte(byte('0' + d.Int64())) //#nosec G115 -- chiffre aleatoire entre 0 et 9
 	}
 	return b.String(), nil
 }

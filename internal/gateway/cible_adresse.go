@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/vigilium-project/vigilium/internal/access"
@@ -86,7 +87,7 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Machine                 int64
 		Host, Nets, Motif, Code string
-		Facteur                 string
+		Facteur, Secret         string
 	}
 	if !body(w, r, &in) {
 		return
@@ -131,6 +132,24 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Hors des réseaux actuels, le mot de passe enregistré ne suit pas : la personne le ressaisit. Un portail
+	// compromis, qui relaierait un vrai code, ne peut donc pas faire envoyer le secret à une autre machine.
+	// Il n'est pas comparé à l'ancien : la réponse dirait s'il est bon.
+	var actuels string
+	var secret bool
+	if err := g.DB.QueryRowContext(ctx, `SELECT networks,secret_enc IS NOT NULL FROM accounts WHERE id=?`, acc).Scan(&actuels, &secret); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if secret && in.Secret == "" && !reseauxInclus(nets, actuels) {
+		reply(w, 400, map[string]string{"error": "la nouvelle adresse est hors des réseaux actuels du compte : ressaisissez le mot de passe de la cible"})
+		return
+	}
+	if len(in.Secret) > 63 {
+		reply(w, 400, map[string]string{"error": "mot de passe trop long : 63 octets au plus"})
+		return
+	}
+
 	// Une seule modification du compte à la fois, comme la rotation et la saisie du secret.
 	verrou := g.compteVerrou(acc)
 	if !verrou.TryLock() {
@@ -141,9 +160,15 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 
 	var accName, user, networks string
 	var curBox, pendBox []byte
-	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc FROM accounts WHERE id=?`, acc).
-		Scan(&accName, &user, &networks, &curBox, &pendBox); err != nil {
+	var fiche int64
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,username,networks,secret_enc,secret_pending_enc,coffre_fiche FROM accounts WHERE id=?`, acc).
+		Scan(&accName, &user, &networks, &curBox, &pendBox, &fiche); err != nil {
 		reply(w, 400, map[string]string{"error": "compte relié introuvable"})
+		return
+	}
+	if fiche != 0 {
+		// Le lien vaut pour les réseaux actuels : le refaire est la ressaisie du secret.
+		reply(w, 409, map[string]string{"error": "mot de passe tenu par TeamPass : retirez le lien avec la fiche, changez l'adresse, puis reliez de nouveau"})
 		return
 	}
 	if pendBox != nil {
@@ -151,12 +176,8 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Compte partagé : changer ses réseaux toucherait les autres cibles qui s'en servent. Refus, comme la rotation.
-	var autres int
-	if err := g.DB.QueryRowContext(ctx, `SELECT
-  (SELECT count(*) FROM machines WHERE account_id=? AND id<>?)
-+ (SELECT count(*) FROM grants g JOIN mgroup_members mm ON mm.group_id=g.mgroup_id
-     JOIN machines m ON m.id=mm.machine_id
-     WHERE g.account_id=? AND m.account_id IS NULL AND m.id<>?)`, acc, in.Machine, acc, in.Machine).Scan(&autres); err != nil {
+	autres, err := g.autresCibles(ctx, acc, in.Machine)
+	if err != nil {
 		g.fail(w, err)
 		return
 	}
@@ -174,9 +195,12 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 			g.fail(w, err)
 			return
 		}
+		etatSecret = "re-scellé pour les nouveaux réseaux"
+		if in.Secret != "" {
+			plain, etatSecret = []byte(in.Secret), "mot de passe ressaisi"
+		}
 		newBox = g.Vault.Seal(vault.AccountContext(acc, user, nets), plain)
 		clear(plain)
-		etatSecret = "re-scellé pour les nouveaux réseaux"
 	}
 
 	detail := fmt.Sprintf("%s : %s vers %s, réseaux %s, %s ; empreinte SSH conservée ; motif : %s", name, oldHost, host, nets, etatSecret, in.Motif)
@@ -200,6 +224,20 @@ func (g *Gateway) targetRehome(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]any{"host": host, "nets": nets})
 }
 
+// reseauxInclus dit si chaque réseau de la première liste tient dans un réseau de la seconde.
+func reseauxInclus(nouveaux, actuels string) bool {
+	for _, s := range strings.Fields(strings.ReplaceAll(nouveaux, ",", " ")) {
+		n, err := netip.ParsePrefix(s)
+		if err != nil || !slices.ContainsFunc(strings.Fields(strings.ReplaceAll(actuels, ",", " ")), func(t string) bool {
+			a, err := netip.ParsePrefix(t)
+			return err == nil && a.Bits() <= n.Bits() && a.Contains(n.Addr())
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 // rehomeRefus signale une modification refusée par la base (concurrence), sans erreur interne.
 type rehomeRefus string
 
@@ -221,7 +259,7 @@ func (g *Gateway) changerAdresse(ctx context.Context, machine int64, oldHost, ho
 	if n, _ := res.RowsAffected(); n != 1 {
 		return rehomeRefus("changement concurrent : réessayez")
 	}
-	res, err = tx.ExecContext(ctx, `UPDATE accounts SET networks=?, secret_enc=? WHERE id=? AND networks=? AND secret_pending_enc IS NULL`,
+	res, err = tx.ExecContext(ctx, `UPDATE accounts SET networks=?, secret_enc=? WHERE id=? AND networks=? AND secret_pending_enc IS NULL AND coffre_fiche=0`,
 		nets, newBox, acc, networks)
 	if err != nil {
 		return err

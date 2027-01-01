@@ -93,7 +93,7 @@ func connect(t *testing.T, types []byte, o Options) (string, error) {
 	defer a.Close()
 	go ultra(t, b, types, `DOM\svc`, "Motdepasse")
 	o.Info = "Aé"
-	init, m, _, err := Connect(a, o)
+	_, init, m, _, err := Connect(a, o)
 	if err == nil && string(init[24:]) != "pc" {
 		t.Errorf("ServerInit %q", init)
 	}
@@ -132,14 +132,14 @@ func TestDetecteUltra(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
 	go ultra(t, b, []byte{secMsLogon4}, `DOM\svc`, "Motdepasse")
-	if _, _, u, err := Connect(a, Options{Mode: "mslogon", User: `DOM\svc`, Password: "Motdepasse", Info: "Aé"}); err != nil || !u {
+	if _, _, _, u, err := Connect(a, Options{Mode: "mslogon", User: `DOM\svc`, Password: "Motdepasse", Info: "Aé"}); err != nil || !u {
 		t.Fatalf("UltraVNC non détecté : ultra=%v err=%v", u, err)
 	}
 	// Cible VNC simple (TigerVNC/x11vnc) : VncAuth seul → fonctions masquées.
 	c, d := net.Pipe()
 	defer c.Close()
 	go plainVNC(d)
-	if _, _, u, err := Connect(c, Options{Mode: "vnc", Password: "Motdepasse"}); err != nil || u {
+	if _, _, _, u, err := Connect(c, Options{Mode: "vnc", Password: "Motdepasse"}); err != nil || u {
 		t.Fatalf("VNC simple pris pour UltraVNC : ultra=%v err=%v", u, err)
 	}
 }

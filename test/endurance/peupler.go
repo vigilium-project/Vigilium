@@ -42,7 +42,7 @@ func populate(ctx context.Context) {
 	run(`INSERT INTO machines(id,name,host,port,auth,allow_weak) VALUES(1,'PC-ACCUEIL','127.0.0.1',?1,'vnc',0),(2,'PC-COMPTA','127.0.0.1',?1,'vnc',0),(3,'SRV-DIRECTION','127.0.0.1',?1,'vnc',0)`, *target)
 	run(`INSERT INTO mgroups(id,name) VALUES(1,'Accueil'),(2,'Comptabilité'),(3,'Direction')`)
 	run(`INSERT INTO mgroup_members VALUES(1,1),(2,2),(3,3)`)
-	run(`INSERT INTO accounts VALUES(1,'support-vnc','','127.0.0.0/16',?,NULL)`, key.Seal(vault.AccountContext(1, "", "127.0.0.0/16"),
+	run(`INSERT INTO accounts(id,name,username,networks,secret_enc,secret_pending_enc) VALUES(1,'support-vnc','','127.0.0.0/16',?,NULL)`, key.Seal(vault.AccountContext(1, "", "127.0.0.0/16"),
 		[]byte(strings.TrimSpace(string(must(os.ReadFile(filepath.Join(*dir, "vncpass"))))))))
 	run(`INSERT INTO timeframes VALUES(3,'Fermée','0,0,0,0,0,0,0')`)
 	run(`INSERT INTO grants(id,name,ugroup_id,mgroup_id,account_id,timeframe_id,features,need_reason,need_mfa) VALUES

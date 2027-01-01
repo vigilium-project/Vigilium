@@ -194,7 +194,7 @@ creer_certificat() {
 	! ipv4 "$1" || noms="IP:$1"
 	(
 		umask 077
-		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -sha256 \
+		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 825 -sha256 \
 			-subj "/CN=Vigilium" -addext "subjectAltName=$noms" -addext "extendedKeyUsage=serverAuth" \
 			-keyout "$2/key.pem" -out "$2/cert.pem" 2>/dev/null
 	) || return 1

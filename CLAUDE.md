@@ -34,11 +34,12 @@ Toute modification doit préserver ces invariants (détaillés en section 2 de
 1. Le portail ne charge jamais la clé du coffre ; seul lien portail → passerelle = la
    socket Unix.
 2. Anti-SSRF systématique : tout accès à une cible passe par `dialPort` / `InNetworks`,
-   jamais relâché. Les réseaux viennent du compte cible ; pour un accès **web sans
-   compte**, ils viennent de la plage des équipements, écrite et scellée par la seule passerelle (page
-   Paramètres), ou de `BASTION_RESEAUX` tant qu'elle n'a jamais été réglée ; un sceau faux vaut refus,
-   une plage vide aussi (échec fermé). La boucle locale et les adresses non « global unicast »
-   restent bloquées dans tous les cas.
+   jamais relâché. Les réseaux viennent du compte cible ; tout accès **web**, avec ou
+   sans compte, doit en plus être dans la plage des équipements, écrite et scellée par la seule passerelle (page
+   Paramètres), ou dans `BASTION_RESEAUX` tant qu'elle n'a jamais été réglée ; un sceau faux vaut refus,
+   une plage vide aussi (échec fermé). Seule exception : ni l'une ni l'autre jamais réglée, les réseaux du
+   compte valent seuls. Aucun secret ne change de destination sans être ressaisi (cible, SMTP, TeamPass).
+   La boucle locale et les adresses non « global unicast » restent bloquées dans tous les cas.
 3. Validation des cibles par épinglage d'empreinte (certificats des consoles web, clé d'hôte SSH) ;
    refus par défaut, sauf une clé SSH jamais validée : signalée à l'écran et au journal, pas bloquée (choix explicite) ;
    jamais de vérification TLS/SSH désactivée.

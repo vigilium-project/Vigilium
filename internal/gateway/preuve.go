@@ -54,6 +54,7 @@ func (g *Gateway) prouve(contexte string, sceau []byte) bool {
 // acces est ce qu'une preuve d'ouverture atteste.
 type acces struct {
 	hash, session  string // empreintes du jeton et de la session du portail
+	personne       int64  // à qui la session appartient
 	machine, grant int64
 	motif          string
 	facteur        bool // facteur frais présenté
@@ -65,11 +66,11 @@ type acces struct {
 // mémoire des jetons consommés ne survit pas à un redémarrage.
 func (g *Gateway) contexteBref(genre string, a acces) string {
 	g.instanceUne.Do(func() { g.instance = auth.Token() })
-	return vault.PreuveContext(genre, g.instance, a.hash, a.session, a.machine, a.grant, a.motif, a.facteur, a.expire)
+	return vault.PreuveContext(genre, g.instance, a.hash, a.session, a.personne, a.machine, a.grant, a.motif, a.facteur, a.expire)
 }
 
 func contexteConsole(a acces) string {
-	return vault.PreuveContext("console", a.hash, a.session, a.machine, a.grant, a.motif, a.facteur, a.debut, a.expire, a.hote)
+	return vault.PreuveContext("console", a.hash, a.session, a.personne, a.machine, a.grant, a.motif, a.facteur, a.debut, a.expire, a.hote)
 }
 
 func contexteDeblocage(user, grant, machine int64, motif string, cree, expire int64) string {
@@ -207,7 +208,7 @@ func (g *Gateway) accesOuvrir(w http.ResponseWriter, r *http.Request) {
 		table, genre, vie = "web_handoff", "passage", passageVie
 	}
 	jeton := auth.Token()
-	a := acces{hash: auth.Hash(jeton), session: s.Hash, machine: in.Machine, grant: in.Grant, motif: motif,
+	a := acces{hash: auth.Hash(jeton), session: s.Hash, personne: s.UserID, machine: in.Machine, grant: in.Grant, motif: motif,
 		facteur: d.NeedMFA, expire: time.Now().Add(vie).Unix()}
 	if _, err := g.DB.ExecContext(ctx, `INSERT INTO `+table+`(hash,web_hash,machine_id,grant_id,reason,mfa,expires,preuve) VALUES(?,?,?,?,?,?,?,?)`,
 		a.hash, a.session, a.machine, a.grant, a.motif, a.facteur, a.expire, g.sceller(g.contexteBref(genre, a))); err != nil {
@@ -228,6 +229,11 @@ func (g *Gateway) prendre(ctx context.Context, table, genre, jeton string) (acce
 		return a, access.ErrDenied
 	}
 	if err != nil {
+		return a, err
+	}
+	// La personne vient de la session, et le sceau dit pour qui l'accès a été accordé : une session changée de
+	// main entre les deux ne vaut rien.
+	if err := g.DB.QueryRowContext(ctx, `SELECT user_id FROM web_sessions WHERE hash=?`, a.session).Scan(&a.personne); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return a, err
 	}
 	if !g.prouve(g.contexteBref(genre, a), sceau) {
@@ -268,7 +274,7 @@ func (g *Gateway) consoleOuvrir(w http.ResponseWriter, r *http.Request) {
 		g.fail(w, err)
 		return
 	}
-	if s == nil || s.Stage != auth.StageFull {
+	if s == nil || s.Stage != auth.StageFull || s.UserID != a.personne {
 		refusAcces(w, "session du portail terminée")
 		return
 	}

@@ -109,14 +109,14 @@ func ftHeader(contentType byte, contentParam uint16, size, length uint32) []byte
 // hors du champ length.
 func ftOffer(chemin []byte, fileSize uint64, date time.Time) []byte {
 	nom := append(append([]byte{}, chemin...), date.Format(",01/02/2006 15:04")...)
-	b := ftHeader(ftFileOffer, 0, uint32(fileSize), uint32(len(nom)))
+	b := ftHeader(ftFileOffer, 0, uint32(fileSize), uint32(len(nom))) //#nosec G115 -- longueur du nom bornee et taille scindee bas/haut a dessein par le protocole FT
 	b = append(b, nom...)
 	return binary.BigEndian.AppendUint32(b, uint32(fileSize>>32))
 }
 
 // ftFilePacketMsg construit un bloc de fichier non compressé (contentType 5, size 0).
 func ftFilePacketMsg(data []byte) []byte {
-	return append(ftHeader(ftFilePacket, 0, ftPacketRaw, uint32(len(data))), data...)
+	return append(ftHeader(ftFilePacket, 0, ftPacketRaw, uint32(len(data))), data...) //#nosec G115 -- longueur d un bloc de fichier en memoire borne
 }
 
 // ftEndOfFileMsg construit la fin de transfert (contentType 6, en-tête seul).
@@ -127,7 +127,7 @@ func ftEndOfFileMsg() []byte {
 // ftRequestMsg construit la demande de téléchargement d'un fichier du poste (contentType 3).
 // Le champ size à 0 demande des blocs non compressés, pour une reconstruction simple.
 func ftRequestMsg(name []byte) []byte {
-	return append(ftHeader(ftFileRequest, 0, 0, uint32(len(name))), name...)
+	return append(ftHeader(ftFileRequest, 0, 0, uint32(len(name))), name...) //#nosec G115 -- longueur d un nom de fichier en memoire borne
 }
 
 // jeter lit et jette n octets.
@@ -278,7 +278,7 @@ func (t *Transfert) Lister(dossier string, max int) ([]Entree, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := t.rw.Write(append(ftHeader(ftDirContentRequest, ftParamDossier|ftParamUnicode, 0, uint32(len(c))), c...)); err != nil {
+	if _, err := t.rw.Write(append(ftHeader(ftDirContentRequest, ftParamDossier|ftParamUnicode, 0, uint32(len(c))), c...)); err != nil { //#nosec G115 -- longueur d un chemin en memoire borne
 		return nil, err
 	}
 	var l []Entree
@@ -333,11 +333,11 @@ func lireEntree(b []byte, large bool) (Entree, bool) {
 	attributs := le.Uint32(b)
 	e := Entree{Dossier: attributs&attributDossier != 0, Lien: attributs&attributLien != 0}
 	if ft := uint64(le.Uint32(b[24:]))<<32 | uint64(le.Uint32(b[20:])); ft > 116444736000000000 {
-		e.Modifie = time.Unix(int64((ft-116444736000000000)/10000000), 0) // 100 ns depuis 1601
+		e.Modifie = time.Unix(int64((ft-116444736000000000)/10000000), 0) //#nosec G115 -- horodatage divise donc borne ; 100 ns depuis 1601
 	} else if ft > 0 && ft>>32 == 0 {
 		e.Modifie = time.Unix(int64(ft), 0) // LibVNCServer y met directement des secondes Unix
 	}
-	e.Taille = int64(uint64(le.Uint32(b[28:]))<<32 | uint64(le.Uint32(b[32:])))
+	e.Taille = int64(uint64(le.Uint32(b[28:]))<<32 | uint64(le.Uint32(b[32:]))) //#nosec G115 -- taille reconstruite depuis l en-tete FT du poste epingle
 	nom := b[tailleEntree:]
 	if large {
 		var u []uint16
@@ -370,7 +370,7 @@ func (t *Transfert) CreerDossier(dossier string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := t.rw.Write(append(ftHeader(ftCommand, ftParamCreer, 0, uint32(len(c))), c...)); err != nil {
+	if _, err := t.rw.Write(append(ftHeader(ftCommand, ftParamCreer, 0, uint32(len(c))), c...)); err != nil { //#nosec G115 -- longueur d un chemin en memoire borne
 		return err
 	}
 	ct, _, size, length, err := lireMessageFT(t.rw)
@@ -495,7 +495,7 @@ func (t *Transfert) Recevoir(chemin string, w io.Writer, max int64) (int64, erro
 	if size == ftAcceptErreur && haut == ftAcceptErreur {
 		return 0, ErrTransfertRefuse
 	}
-	if annonce := uint64(haut)<<32 | uint64(size); annonce > uint64(max) {
+	if annonce := uint64(haut)<<32 | uint64(size); annonce > uint64(max) { //#nosec G115 -- plafond positif configure
 		if _, err := rw.Write(ftHeader(ftFileHeader, 0, ftAcceptErreur, 0)); err != nil { // renoncer proprement
 			return 0, err
 		}
@@ -575,7 +575,7 @@ func depuisCP1252(b []byte) string {
 
 func versCP1252(r rune) (byte, bool) {
 	if r < 0x80 || r >= 0xa0 && r <= 0xff {
-		return byte(r), true
+		return byte(r), true //#nosec G115 -- rune bornee a 0xff juste au-dessus
 	}
 	for i, c := range cp1252 {
 		if c == r && c != 0 {

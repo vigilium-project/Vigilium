@@ -44,7 +44,7 @@ for f in "${docs[@]}"; do
 		[ -z "$chemin" ] || cible="$(realpath -m --relative-to=. "$(dirname "$f")/$chemin")"
 		if [ ! -e "$cible" ]; then
 			faute "$f : lien vers un fichier absent : $lien"
-		elif [[ "$lien" == *'#'* ]] && ! ancres "$cible" | grep -qxF -- "${lien#*#}"; then
+		elif [[ "$lien" == *'#'* ]] && ! grep -qxF -- "${lien#*#}" <<<"$(ancres "$cible")"; then
 			faute "$f : ancre absente : $lien"
 		fi
 	done < <(liens "$f")
@@ -63,7 +63,7 @@ while IFS=: read -r f adresse; do
 	chemin="${chemin%%#*}"
 	if [ ! -e "$chemin" ]; then
 		faute "$f : lien vers un fichier absent : $adresse"
-	elif [ -n "$ancre" ] && [[ "$chemin" == *.md ]] && ! ancres "$chemin" | grep -qxF -- "$ancre"; then
+	elif [ -n "$ancre" ] && [[ "$chemin" == *.md ]] && ! grep -qxF -- "$ancre" <<<"$(ancres "$chemin")"; then
 		faute "$f : ancre absente : $adresse"
 	fi
 done < <(git grep -ioIE 'https://github\.com/vigilium-project/vigilium/blob/main/[A-Za-z0-9_./#-]*[A-Za-z0-9_-]' -- . ':!internal/*_test.go')
@@ -86,7 +86,7 @@ done
 # shellcheck disable=SC2016 # accents graves littéraux
 mapfile -t motifs < <(grep -oE '`[a-z]+(\.[a-z_]+)*(\.\*|\*)?`' docs/administration/logs.md | tr -d '`' | grep -F . | sort -u)
 evenements="$(git grep -hoE '"[a-z]+(\.[a-z]+)*\.[a-z_]+"' -- 'cmd/*.go' 'internal/*.go' ':!*_test.go' ':!internal/rotation' | tr -d '"' |
-	grep -E '^(acces|action|alerte|autorisation|certificat|cible|cle|compte|connexion|enregistrement|fond|groupe|journal|maj|motdepasse|plage|role|secret|session|smtp|ssh|totp|utilisateur)\.' |
+	grep -E '^(acces|action|alerte|autorisation|certificat|cible|cle|coffre|compte|connexion|enregistrement|fond|groupe|journal|maj|motdepasse|plage|reperes|role|secret|session|smtp|ssh|totp|utilisateur)\.' |
 	grep -v exemple | sort -u)"
 for e in $evenements; do
 	trouve=

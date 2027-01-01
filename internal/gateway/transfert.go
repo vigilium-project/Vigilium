@@ -23,7 +23,6 @@ import (
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/chemin"
 	"github.com/vigilium-project/vigilium/internal/rfb"
-	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
 // ---- Transferts de fichiers (VNC et SSH)
@@ -347,9 +346,11 @@ func (g *Gateway) connecterDistant(v *vivante) (distant, net.Conn, error) {
 			Scan(&p.user, &p.networks, &box); err != nil {
 			return nil, nil, rfb.Refused{Msg: "aucun compte cible pour cette cible"}
 		}
-		if p.secret, err = g.Vault.Open(vault.AccountContext(acc, p.user, p.networks), box); err != nil {
+		if p.secret, err = g.secretCompte(v.ctx, acc, p.user, p.networks, box, p.sess.Name, v.ip); err != nil {
 			return nil, nil, err
 		}
+	} else if err := g.reseauxSansCompte(v.ctx, &p); err != nil {
+		return nil, nil, err
 	}
 	if p.kind == chemin.SSH {
 		return g.connecterSFTP(v, &p, dossier)
@@ -423,7 +424,9 @@ func (g *Gateway) fichierListe(w http.ResponseWriter, r *http.Request) {
 }
 
 // nom rend le chemin complet sur la cible, pour le journal.
-func (s *seance) nom(l []string) string { return chemin.Joindre(s.v.p.kind, s.d.Racine(), l...) }
+func (s *seance) nom(l []string) string {
+	return abreger(chemin.Joindre(s.v.p.kind, s.d.Racine(), l...))
+}
 
 func (g *Gateway) fichierDossier(w http.ResponseWriter, r *http.Request) {
 	var in struct{ S, Chemin string }
@@ -621,7 +624,7 @@ func (g *Gateway) archiver(ctx context.Context, s *seance, racine []string) (*fi
 	}
 	var tout []element
 	var ecartes []string
-	total := int64(64 << 10)
+	vues, total := 0, int64(64<<10)
 	for file := [][]string{racine}; len(file) > 0; file = file[1:] {
 		l := file[0]
 		var es []entree
@@ -635,6 +638,11 @@ func (g *Gateway) archiver(ctx context.Context, s *seance, racine []string) (*fi
 		for _, e := range es {
 			sous := append(append(make([]string, 0, len(l)+1), l...), e.Nom)
 			rel := path.Join(sous[len(racine)-1:]...)
+			// Toutes les entrées comptent, même écartées : des dossiers pleins de raccourcis ne doivent pas
+			// remplir la mémoire.
+			if vues++; vues > maxEntrees {
+				return nil, errTropEntrees
+			}
 			total += int64(3*len(rel) + 256)
 			_, err := chemin.Relatif(s.v.p.kind, strings.Join(sous, "/"))
 			switch {
@@ -648,7 +656,7 @@ func (g *Gateway) archiver(ctx context.Context, s *seance, racine []string) (*fi
 				continue
 			case e.Dossier:
 				file = append(file, sous)
-			case e.Taille > g.FichierCap:
+			case e.Taille < 0 || e.Taille > g.FichierCap:
 				ecartes = append(ecartes, rel+" : fichier trop grand")
 				continue
 			default:

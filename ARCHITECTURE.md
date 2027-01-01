@@ -115,13 +115,14 @@ au titre d'une seule. Détail : [utilisateurs et rôles](docs/administration/use
 
 - **Journal d'audit.** Chaque ligne contient l'empreinte SHA-256 de la précédente. La base refuse de modifier
   ou d'effacer une ligne. Chaque ligne part aussi en JSON dans journald, d'où elle peut rejoindre un
-  collecteur distant. Détail : [journaux](docs/administration/logs.md).
+  collecteur distant, soit par journald, soit par l'envoi intégré vers un collecteur syslog (TCP chiffré par
+  TLS, certificat du collecteur épinglé en option), réglable dans les paramètres. Détail : [journaux](docs/administration/logs.md).
 - **Enregistrements.** Chiffrés par blocs numérotés (XChaCha20-Poly1305) : un bloc modifié, déplacé ou manquant
   est détecté. L'empreinte du fichier est inscrite au journal. La sortie est enregistrée, jamais les frappes.
 
 ## Base de données
 
-SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (22 aujourd'hui). La
+SQLite, tables `STRICT`, mode WAL. Le schéma est versionné par `PRAGMA user_version` (27 aujourd'hui). La
 migration est automatique au démarrage et ne fait qu'ajouter. Il n'y a pas de migration inverse : revenir en
 arrière, c'est restaurer une sauvegarde.
 
@@ -140,6 +141,8 @@ Le dépôt suit l'usage de Go : `cmd/` pour le programme, `internal/` pour les p
 | `internal/courriel` | Envoi des codes et des avis par e-mail, toujours chiffré |
 | `internal/vault` | Chiffrement des secrets et des enregistrements |
 | `internal/rotation` | Changement du mot de passe d'une cible SSH, avec vérification et retour arrière |
+| `internal/coffre` | Lecture d'un mot de passe dans TeamPass, par son API, pour la passerelle seule |
+| `internal/echange` | Échange de clés obtenu en TLS et en SSH : hybride post-quantique ou non |
 | `internal/audit` | Journal chaîné |
 | `internal/rfb`, `internal/ssh` | Protocoles VNC et SSH vers les cibles |
 | `internal/chemin` | Noms et chemins des transferts de fichiers : seuls les chemins relatifs au dossier autorisé passent |

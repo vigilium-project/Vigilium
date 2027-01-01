@@ -43,7 +43,9 @@ Ouvert à qui peut lire le journal. Il réunit, sur 24 heures ou 7 jours :
 - les échecs de connexion répétés, les accès refusés, les déblocages exceptionnels et les connexions d'un administrateur complet ;
 - pour qui voit aussi la page **Santé du bastion** : passerelle ou base en défaut, disque, enregistrements manquants, certificats,
   services et heure du serveur ;
-- un journal modifié, signalé tant que sa chaîne est rompue.
+- un journal modifié, signalé tant que sa chaîne est rompue ;
+- une fin de journal différente de son repère, un dossier d'enregistrements refusé, un échange de clés affaibli vers un équipement,
+  un mot de passe non lu dans TeamPass.
 
 *Vu* retire l'alerte du compteur **pour tout le monde**, sans rien effacer : elle reste affichée avec le nom de la personne, et
 l'action est inscrite au journal. Un fait nouveau la fait reparaître. Un défaut qui dure est rappelé chaque jour.
@@ -66,6 +68,7 @@ apparaît aussi dans le bandeau en haut du portail.
 | Clé des versions, recherche sur GitHub | | Liste des signataires invalide ; recherche en échec |
 | Passerelle, journal d'audit | Pas de réponse ; chaîne rompue | |
 | Certificat du portail | Expiré, ou un nom du bastion y manque | Expire dans moins de 30 jours |
+| Serveur, réglage du chiffrement | Variable `GODEBUG` qui affaiblit TLS | SSH du serveur ouvert aux mots de passe. Correctifs automatiques coupés : simple information |
 | Correctifs Ubuntu | | Correctif de sécurité en attente, décompte arrêté |
 | Serveur de courriel | Un compte n'a que le code e-mail comme 2e facteur, mais l'envoi n'est pas configuré | |
 

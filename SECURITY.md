@@ -28,6 +28,14 @@ Indiquer :
 
 Ne joindre ni secret, ni base, ni enregistrement, ni adresse interne réelle.
 
+### Veille
+
+Chaque jour, un contrôle automatique compare la version publiée et le code en cours aux failles connues de Go et de ses
+bibliothèques. Un échec prévient le mainteneur. Il ne trouve que des failles déjà publiées, et ne remplace pas un audit.
+
+Une version qui corrige une faille de Vigilium le dit en tête de ses notes, avec la mention **Correctif de sécurité**. Le serveur ne
+l'installe jamais seul : la page **Mise à jour** ou `mettre-a-jour.sh --verifier --derniere` dit si elle est disponible.
+
 ### Traitement
 
 Le projet est tenu sur du temps personnel. Ces délais sont des objectifs, pas un engagement :

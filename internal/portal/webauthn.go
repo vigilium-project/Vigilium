@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -98,7 +99,9 @@ func (p *Portal) aDesCles(ctx context.Context, uid int64) bool {
 		return false
 	}
 	var n int
-	p.db.QueryRowContext(ctx, `SELECT count(*) FROM webauthn_creds WHERE user_id=?`, uid).Scan(&n)
+	if err := p.db.QueryRowContext(ctx, `SELECT count(*) FROM webauthn_creds WHERE user_id=?`, uid).Scan(&n); err != nil {
+		slog.Error("lecture des clés de sécurité", "err", err) // le code TOTP reste proposé
+	}
 	return n > 0
 }
 

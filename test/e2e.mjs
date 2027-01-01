@@ -371,6 +371,41 @@ await go(chef, '/sessions'); await couper(chef, chef.locator('tr', { hasText: 'S
 ok('session coupée : explorateur fermé', await y.waitForSelector('#files', { state: 'hidden', timeout: 10000 }).then(() => true, () => false));
 await y.close();
 
+// ---- Coffre TeamPass : faux serveur, avec les réponses décrites par la documentation officielle de son API
+const mdpCible = readFileSync(`${W}/vncpass`, 'utf8').trim(), demandes = [];
+execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', '/CN=teampass-essai', '-keyout', `${W}/tp.key`, '-out', `${W}/tp.crt`], { stdio: 'ignore' });
+const teampass = https.createServer({ key: readFileSync(`${W}/tp.key`), cert: readFileSync(`${W}/tp.crt`) }, (q, r) => {
+  let corps = ''; q.on('data', d => { corps += d; }); q.on('end', () => {
+    demandes.push(`${q.method} ${q.url}`); r.setHeader('Content-Type', 'application/json');
+    if (q.url === '/api/index.php/authorize') {
+      const j = JSON.parse(corps), bon = j.login === 'bastion' && j.password === 'mdp-teampass' && j.apikey === 'cle-teampass';
+      r.statusCode = bon ? 200 : 401; r.end(JSON.stringify(bon ? { token: 'jeton-essai', teampass_version: '3.2.5.3' } : { error: 'Login failed' })); return;
+    }
+    if (q.headers.authorization !== 'Bearer jeton-essai') { r.statusCode = 401; r.end('{}'); return; }
+    r.end(JSON.stringify(q.url.endsWith('?id=12') ? [{ id: 12, label: 'SRV-TEST-01', login: 'essai', pwd: mdpCible }] : []));
+  });
+});
+await new Promise(r => teampass.listen(0, '127.0.0.1', r));
+await go(chef, '/parametres');
+await chef.check('#coffre [name=actif]'); await chef.fill('#coffre [name=url]', `https://localhost:${teampass.address().port}`);
+await chef.fill('#coffre [name=reseaux]', '127.0.0.1/32'); await chef.fill('#coffre [name=login]', 'bastion');
+await chef.click('#coffre [value=inspecter]'); await chef.waitForSelector('#coffre [role=status]').catch(() => {});
+ok('TeamPass : certificat lu sans rien envoyer', /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(await chef.inputValue('#coffre [name=empreinte]')) && demandes.length === 0, await chef.textContent('main'));
+await chef.fill('#coffre [name=motdepasse]', 'mdp-teampass'); await chef.fill('#coffre [name=cle]', 'cle-teampass');
+await chef.fill('#coffre [name=code]', await code('chef')); await chef.locator('#coffre button', { hasText: 'Enregistrer' }).click();
+ok('TeamPass : réglages enregistrés', /enregistrés/.test(await flash(chef)), await flash(chef));
+await chef.fill('#tf', '12'); await chef.fill('#fiche [name=code]', await code('chef')); await chef.locator('button', { hasText: 'Lire la fiche' }).click();
+ok('TeamPass : essai réel, mot de passe jamais affiché', /SRV-TEST-01/.test(await flash(chef)) && !(await chef.content()).includes(mdpCible), await flash(chef));
+await chef.screenshot({ path: `${SHOTS}/parametres-teampass.png`, fullPage: true });
+await go(chef, '/targets'); await chef.locator('tr', { hasText: 'SRV-TEST-01' }).locator('a').click();
+await chef.fill('#cf', '12'); await chef.fill('#teampass [name=code]', await code('chef')); await chef.locator('#teampass button', { hasText: 'Relier' }).click();
+ok('TeamPass : équipement relié à une fiche', /fiche TeamPass n° 12/.test(await flash(chef)), await flash(chef));
+await chef.screenshot({ path: `${SHOTS}/cible-teampass.png`, fullPage: true });
+const lues = demandes.length, z = await explorateur(false);
+ok('TeamPass : session SSH ouverte avec le mot de passe de la fiche', (await listeCible(z)).join('|').includes('rapports') && demandes.length > lues, await z.textContent('#ftmsg'));
+await z.click('#end').catch(() => {}); await sleep(500); if (!z.isClosed()) await z.close();
+await new Promise(r => { teampass.close(r); teampass.closeAllConnections(); });
+
 // ---- Console web : mêmes conditions que VNC et SSH
 const recu = [];
 const equipement = http.createServer((q, r) => {
@@ -537,7 +572,7 @@ ok('relecture complète', /fin de l'enregistrement/.test(await rp.textContent('#
 await go(carl, '/audit');
 await carl.screenshot({ path: `${SHOTS}/journal.png`, fullPage: true });
 const log = await carl.textContent('main');
-for (const e of ['session.fichiers_ouverts', 'ssh.cle_non_validee', 'cible.cle_ssh_validee', 'session.fichier', 'groupe_cibles.conditions', 'session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'autorisation.modifiee', 'plage.modifiee'])
+for (const e of ['session.fichiers_ouverts', 'ssh.cle_non_validee', 'cible.cle_ssh_validee', 'session.fichier', 'coffre.modifie', 'coffre.essai', 'coffre.lien', 'groupe_cibles.conditions', 'session.web.ouverte', 'session.web.fermee', 'session.web.requete', 'session.ouverte', 'session.fermee', 'session.coupee', 'enregistrement.relu', 'autorisation.modifiee', 'plage.modifiee'])
   ok(`journal : ${e}`, log.includes(e));
 await go(carl, '/audit?q=connexion.administrateur_complet'); // trop ancien pour la première page
 ok('journal : recherche d\'un événement ancien', await carl.locator('main tr', { hasText: 'connexion.administrateur_complet' }).count() > 0);

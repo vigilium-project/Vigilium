@@ -35,12 +35,21 @@ func TestPurgeEnregistrements(t *testing.T) {
 	e.exec(`INSERT INTO vnc_sessions(id,user_name,machine_name,account_name,grant_name,ip,features,reason,started,ended,recording,hold) VALUES(12,'alex','m','a','g','10.0.0.1',0,'',0,NULL,'encours.rec',0)`) // en cours → gardé
 	e.exec(ins, 13, recent, "recent.rec", 0)                                                                                                                                                                   // récent → gardé
 
+	// Une date de fin écrite dans la base par un autre que la passerelle : le fichier, lui, est récent.
+	ecrireRec(t, dir, "fausse-date.rec")
+	e.exec(ins, 14, vieux, "fausse-date.rec", 0)
+	for _, n := range []string{"vieux.rec", "gele.rec", "encours.rec"} {
+		if err := os.Chtimes(filepath.Join(dir, n), time.Time{}, time.Unix(vieux, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	e.g.purgeOnce(context.Background())
 
 	if _, err := os.Stat(filepath.Join(dir, "vieux.rec")); !os.IsNotExist(err) {
 		t.Error("l'enregistrement vieux et non gelé n'a pas été supprimé")
 	}
-	for _, n := range []string{"gele.rec", "encours.rec", "recent.rec"} {
+	for _, n := range []string{"gele.rec", "encours.rec", "recent.rec", "fausse-date.rec"} {
 		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
 			t.Errorf("%s a été supprimé à tort", n)
 		}

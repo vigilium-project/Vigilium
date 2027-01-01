@@ -91,11 +91,19 @@ Une console web n'est pas filmée : chaque page et chaque action sont inscrites 
 3. Si la cible est déclarée par un nom DNS, indiquer son réseau autorisé, le plus étroit possible.
 4. L'ajouter à un groupe d'équipements. Sans groupe ni autorisation, il n'est ouvert à personne.
 
+Le mot de passe peut aussi rester dans TeamPass : [comment relier un équipement](docs/administration/maintenance.md#mots-de-passe-tenus-par-teampass).
+
 Utiliser sur la cible un compte réservé au bastion, avec les seuls droits utiles. Pour changer son mot de passe :
 [maintenance](docs/administration/maintenance.md#mot-de-passe-dune-cible).
 
 **Console web en HTTPS** : ouvrir la fiche, *Inspecter le certificat*, comparer l'empreinte affichée avec celle lue
 sur l'équipement lui-même, puis *Épingler cette empreinte*. Sans cela, l'accès reste refusé.
+
+**Chiffrer un poste VNC (VeNCrypt)** : sur un serveur VNC qui propose VeNCrypt (TigerVNC, x11vnc), cocher
+*Chiffrer le flux vers la cible (VeNCrypt)* sur la fiche, puis *Inspecter le certificat*, comparer l'empreinte avec
+celle du poste et *Épingler cette empreinte*. Sans empreinte épinglée, l'accès chiffré reste refusé. Un poste
+UltraVNC classique ne propose pas VeNCrypt : laisser l'option décochée, le flux vers le poste reste en clair (le
+trafic entre le navigateur et le bastion est, lui, toujours chiffré en HTTPS).
 
 **Serveur SSH** : ouvrir la fiche, *Inspecter la clé*, comparer l'empreinte avec celle lue sur le serveur lui-même, puis valider avec un
 motif et un nouveau code. Tant que ce n'est pas fait, la connexion reste possible, avec un avertissement et une ligne au journal.
@@ -165,6 +173,12 @@ sauvegarde, dépendances, certificat. Chaque défaut est suivi de ce qu'il faut 
   [contrôler une copie](docs/administration/logs.md#chercher-et-exporter).
 - **Sessions**, *Relire* : relecture d'une session enregistrée, en lecture seule. La relecture est elle-même
   inscrite au journal.
+- **Rapport de conformité** : sur une période (30 jours, 3 mois, 12 mois), un récapitulatif des connexions, des
+  codes d'authentification par e-mail, des sessions ouvertes, des accès refusés et des déblocages, ventilé par
+  personne. *Exporter en CSV* inscrit l'empreinte du fichier au journal, comme l'export du journal.
+- **Revue des habilitations** : la liste des autorisations en cours, avec la date de la dernière revue. Au-delà
+  d'un trimestre, la page signale qu'elle est à refaire. *Marquer les habilitations comme revues* inscrit une
+  preuve au journal.
 
 Signification des événements : [journaux](docs/administration/logs.md#principaux-événements).
 

@@ -1,0 +1,78 @@
+# Veille de sécurité : une faille peut être publiée dans une dépendance, ou dans Go, sans que le code ait
+# bougé. Chaque jour, le code de main ET la dernière version publiée, celle qui est installée, sont comparés
+# à la base des failles de Go. Chaque samedi, les lecteurs de protocole reçoivent des données au hasard.
+#
+# Un échec envoie un courriel à la personne qui suit le dépôt. La suite à donner est dans SECURITY.md.
+name: Veille de sécurité
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+    - cron: "11 3 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  failles:
+    name: Failles publiées
+    if: github.event.schedule != '11 3 * * 6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # une faille dans l'une ne doit pas cacher l'état de l'autre
+      matrix:
+        cible: [main, version publiée]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Se placer sur la version publiée
+        if: matrix.cible != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          etiquette="$(gh api "repos/$DEPOT/releases/latest" --jq .tag_name)"
+          [[ "$etiquette" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version publiée illisible : $etiquette"; exit 1; }
+          git checkout --quiet --detach "refs/tags/$etiquette"
+          echo "Version contrôlée : $etiquette" >>"$GITHUB_STEP_SUMMARY"
+      # Avec la version de Go qui compile ce code-là : c'est sa bibliothèque standard qui est livrée.
+      - name: Failles connues dans le code appelé
+        run: |
+          version="$(sed -n 's/^go //p' go.mod)"
+          GOTOOLCHAIN="go$version" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  hasard:
+    name: Données au hasard
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '11 3 * * 6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        lecteur: [FuzzFilter, FuzzConnect, FuzzRecevoir]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Vingt minutes de données au hasard
+        env:
+          LECTEUR: ${{ matrix.lecteur }}
+        run: go test ./internal/rfb -run '^$' -fuzz "^${LECTEUR}\$" -fuzztime 20m
+      # L'entrée qui fait échouer n'est pas publiée : elle décrit une faille avant sa correction.
+      - name: Dire quoi faire
+        if: failure()
+        run: |
+          echo "Rejouer sur un poste : go test ./internal/rfb -fuzz ${{ matrix.lecteur }}" >>"$GITHUB_STEP_SUMMARY"

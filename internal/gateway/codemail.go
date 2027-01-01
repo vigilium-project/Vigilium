@@ -28,6 +28,7 @@ import (
 	"github.com/vigilium-project/vigilium/internal/audit"
 	"github.com/vigilium-project/vigilium/internal/auth"
 	"github.com/vigilium-project/vigilium/internal/courriel"
+	"github.com/vigilium-project/vigilium/internal/echange"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -80,13 +81,66 @@ func (g *Gateway) reglagesSMTP(ctx context.Context) (cfg courriel.SMTP, err erro
 		cfg.Securite = courriel.TLSDirect
 	}
 	if len(pwEnc) > 0 {
-		pw, err := g.Vault.Open(vault.SMTPContext(), pwEnc)
+		pw, err := g.Vault.Open(vault.SMTPContext(host, port, sec, user), pwEnc)
 		if err != nil {
-			return courriel.SMTP{}, err
+			return courriel.SMTP{}, errSMTPModifie
 		}
 		cfg.MotDePasse = string(pw)
 	}
 	return cfg, nil
+}
+
+var errSMTPModifie = errors.New("les réglages SMTP ont changé hors de la page Réglages SMTP : le mot de passe n'est pas envoyé, il est à saisir de nouveau")
+
+// lierSMTP lie à son serveur un mot de passe SMTP enregistré avant la v0.14.0, une seule fois : ensuite, un
+// ancien sceau remis en base ne vaut plus rien.
+func (g *Gateway) lierSMTP(ctx context.Context) error {
+	g.repMu.Lock()
+	defer g.repMu.Unlock()
+	if g.rep.SMTP {
+		return nil
+	}
+	var port int
+	var host, sec, user string
+	var boite []byte
+	if err := g.DB.QueryRowContext(ctx, `SELECT host,port,security,username,password_enc FROM smtp WHERE id=1`).Scan(&host, &port, &sec, &user, &boite); err != nil {
+		return err
+	}
+	if clair, err := g.Vault.Open(vault.SMTPContextAncien(), boite); err == nil {
+		if _, err := g.DB.ExecContext(ctx, `UPDATE smtp SET password_enc=? WHERE id=1`, g.Vault.Seal(vault.SMTPContext(host, port, sec, user), clair)); err != nil {
+			return err
+		}
+	}
+	g.rep.SMTP = true
+	return g.ecrireReperes()
+}
+
+// codeAvantTOTP exige un code de connexion reçu par e-mail avant qu'un compte aux deux facteurs, encore sans
+// TOTP, ne s'en inscrive un : sinon le mot de passe seul suffirait à prendre le compte. Sans envoi d'e-mail
+// configuré, le code ne peut pas arriver : l'inscription se fait comme pour un compte à TOTP seul.
+func (g *Gateway) codeAvantTOTP(w http.ResponseWriter, r *http.Request, user int64, code string) bool {
+	var actif bool
+	if err := g.DB.QueryRowContext(r.Context(), `SELECT s.enabled=1 AND u.email<>'' FROM smtp s, users u WHERE s.id=1 AND u.id=?`, user).Scan(&actif); err != nil {
+		g.fail(w, err)
+		return false
+	}
+	if !actif {
+		return true
+	}
+	if code == "" {
+		reply(w, 428, map[string]string{"error": "code de connexion reçu par e-mail exigé avant d'inscrire un TOTP"})
+		return false
+	}
+	ok, trop, wait, err := g.verifierCode(r.Context(), user, usageConnexion, code)
+	switch {
+	case err != nil:
+		g.fail(w, err)
+	case trop:
+		reply(w, 429, map[string]any{"error": "trop d'essais", "wait": wait})
+	case !ok:
+		reply(w, 401, map[string]string{"error": "code refusé"})
+	}
+	return err == nil && ok
 }
 
 // cadenceCode applique la cadence (délai minimal entre deux envois) et le plafond horaire d'envoi
@@ -155,9 +209,13 @@ func (g *Gateway) verifierCode(ctx context.Context, user int64, purpose, code st
 		}
 		return false, false, 0, nil
 	}
-	// Succès : un code ne sert qu'une fois.
-	if _, err := g.DB.ExecContext(ctx, `DELETE FROM email_codes WHERE user_id=? AND purpose=?`, user, purpose); err != nil {
+	// Succès : un code ne sert qu'une fois, même présenté deux fois au même instant.
+	res, err := g.DB.ExecContext(ctx, `DELETE FROM email_codes WHERE user_id=? AND purpose=? AND code_hash=?`, user, purpose, hash)
+	if err != nil {
 		return false, false, 0, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return false, false, 0, nil
 	}
 	if err := auth.Clear(ctx, g.DB, key); err != nil {
 		return false, false, 0, err
@@ -193,6 +251,8 @@ func (g *Gateway) codeEnvoyer(w http.ResponseWriter, r *http.Request, user int64
 		reply(w, 409, map[string]string{"error": "envoi e-mail non configuré"})
 		return
 	}
+	g.codeMu.Lock() // cadence puis pose : deux demandes au même instant ne passent pas toutes les deux
+	defer g.codeMu.Unlock()
 	now := time.Now()
 	winStart, winCount, tooSoon, tooMany, err := g.cadenceCode(ctx, user, purpose, now)
 	if err != nil {
@@ -409,6 +469,18 @@ func (g *Gateway) smtpSave(w http.ResponseWriter, r *http.Request) {
 		reply(w, 400, map[string]string{"error": "serveur et adresse d'expéditeur requis pour activer l'envoi"})
 		return
 	}
+	// Le mot de passe enregistré ne part que vers le serveur pour lequel il a été saisi : changer de serveur
+	// ou d'identifiant demande de le ressaisir. Dit avant le facteur, pour ne pas consommer de code.
+	var garde, meme bool
+	if err := g.DB.QueryRowContext(ctx, `SELECT length(coalesce(password_enc,x''))>0,host=? AND port=? AND security=? AND username=? FROM smtp WHERE id=1`,
+		in.Host, in.Port, in.Security, in.Username).Scan(&garde, &meme); err != nil {
+		g.fail(w, err)
+		return
+	}
+	if garde && !meme && !in.SetPassword {
+		reply(w, 400, map[string]string{"error": "le serveur ou l'identifiant change : cochez « Changer le mot de passe » et ressaisissez-le"})
+		return
+	}
 	if !g.facteurFrais(w, r, s.UserID, in.Code, in.Facteur) {
 		return
 	}
@@ -419,7 +491,7 @@ func (g *Gateway) smtpSave(w http.ResponseWriter, r *http.Request) {
 	if in.SetPassword {
 		var enc []byte
 		if in.Password != "" {
-			enc = g.Vault.Seal(vault.SMTPContext(), []byte(in.Password))
+			enc = g.Vault.Seal(vault.SMTPContext(in.Host, in.Port, in.Security, in.Username), []byte(in.Password))
 		}
 		_, err = g.DB.ExecContext(ctx, `UPDATE smtp SET enabled=?,host=?,port=?,security=?,sender=?,username=?,password_enc=? WHERE id=1`,
 			en, in.Host, in.Port, in.Security, in.Sender, in.Username, enc)
@@ -472,6 +544,10 @@ func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, err := g.reglagesSMTP(ctx)
+	if errors.Is(err, errSMTPModifie) {
+		reply(w, 409, map[string]string{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		g.fail(w, err)
 		return
@@ -492,6 +568,8 @@ func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
 	}
 	ctxEnvoi, fin := context.WithTimeout(ctx, 20*time.Second)
 	defer fin()
+	obtenu := ""
+	cfg.Echange = func(e string) { obtenu = e }
 	echec := g.envoyeur(cfg).Envoyer(ctxEnvoi, dest, "Essai d'envoi du bastion",
 		"Ce message confirme que le bastion peut envoyer des e-mails avec les réglages enregistrés.\n")
 	resultat := "envoyé"
@@ -513,7 +591,7 @@ func (g *Gateway) smtpTester(w http.ResponseWriter, r *http.Request) {
 	if err := auth.Clear(ctx, g.DB, cle); err != nil {
 		slog.Error("compteur d'essais SMTP", "err", err)
 	}
-	reply(w, 200, map[string]bool{"ok": true})
+	reply(w, 200, map[string]any{"ok": true, "echange": echange.Phrase(obtenu)})
 }
 
 // emailNotice envoie un avis à une adresse e-mail. Réservé à l'administration des comptes (droit 'users'

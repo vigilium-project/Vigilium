@@ -46,6 +46,9 @@ type Config struct {
 	ClePrivee  []byte // méthode clé privée au format PEM (nil = non proposée)
 	Passphrase []byte // passphrase de la clé privée (optionnelle)
 
+	Anciens bool         // accepter aussi les algorithmes SHA-1 : réglage de l'équipement
+	Echange func(string) // reçoit l'échange de clés obtenu (peut être nil)
+
 	Audit            func(event, detail string) // journalisation best-effort (peut être nil)
 	Colonnes, Lignes int                        // taille initiale du terminal (0 = défaut)
 	Delai            time.Duration              // délai de la poignée de main (0 = DelaiHandshake)
@@ -96,6 +99,7 @@ func connecter(ctx context.Context, cfg Config) (*gossh.Client, error) {
 		// La bannière éventuelle de la cible est ignorée (pas d'affichage, pas de parsing).
 		BannerCallback: func(string) error { return nil },
 	}
+	Regler(clientCfg, cfg.Anciens)
 
 	delai := cfg.Delai
 	if delai <= 0 {
@@ -107,6 +111,9 @@ func connecter(ctx context.Context, cfg Config) (*gossh.Client, error) {
 	if err != nil {
 		cfg.Conn.Close()
 		return nil, fmt.Errorf("connexion SSH à %s : %w", cfg.Nom, err)
+	}
+	if cfg.Echange != nil {
+		cfg.Echange(EchangeDe(conn))
 	}
 	// La session vit ensuite sans délai de transport (gérée par la passerelle en amont).
 	cfg.Conn.SetDeadline(time.Time{})

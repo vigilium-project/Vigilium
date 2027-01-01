@@ -295,6 +295,16 @@ func (p *Portal) userPost(c *req) error {
 			return err
 		}
 		l := c.ids("group")
+		if self {
+			// Un groupe ouvre des accès : personne ne se les donne.
+			miens, err := c.rows(`SELECT group_id FROM ugroup_members WHERE user_id=?`, id)
+			if err != nil {
+				return err
+			}
+			if len(miens) != len(l) || slices.ContainsFunc(miens, func(r row) bool { return !slices.Contains(l, r["group_id"].(int64)) }) {
+				return bad("Personne ne change ses propres groupes : demandez à un autre administrateur.")
+			}
+		}
 		if err := c.change("utilisateur.modifie", fmt.Sprintf("%s, « %s », groupes : %s", name, display, c.names("ugroups", l...)), func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(c.ctx(), `UPDATE users SET display=? WHERE id=?`, display, id); err != nil {
 				return err
@@ -381,21 +391,19 @@ func (p *Portal) userPost(c *req) error {
 				return bad("Annuaire inconnu : configurez-le d'abord dans le fichier des annuaires.")
 			}
 		}
-		if err := c.change("utilisateur.source", name+" : "+src, func(tx *sql.Tx) error {
-			if src == "local" {
-				// Retour en local : le compte doit refaire un mot de passe provisoire (son mot de
-				// passe vivait dans l'annuaire, le bastion n'en a pas).
-				_, e := tx.ExecContext(c.ctx(), `UPDATE users SET auth_source='local',must_change=1,pw_expires=? WHERE id=?`, time.Now().Add(tempLife).Unix(), id)
-				return e
+		pw, h := "", ""
+		if src == "local" {
+			// Retour en local : le mot de passe vivait dans l'annuaire, le bastion en donne un provisoire.
+			pw = TempPassword()
+			if h, err = auth.HashPassword(c.ctx(), pw); err != nil {
+				return err
 			}
-			// Source annuaire : pas de mot de passe local géré par le bastion ; on ferme ses sessions.
-			if _, e := tx.ExecContext(c.ctx(), `UPDATE users SET auth_source=?,must_change=0 WHERE id=?`, src, id); e != nil {
-				return e
-			}
-			_, e := tx.ExecContext(c.ctx(), `DELETE FROM web_sessions WHERE user_id=?`, id)
-			return e
-		}); err != nil {
+		}
+		if err := c.change("utilisateur.source", name+" : "+src, func(tx *sql.Tx) error { return changerSource(c.ctx(), tx, id, src, h) }); err != nil {
 			return err
+		}
+		if pw != "" {
+			return c.user(map[string]string{"Name": name, "Password": pw})
 		}
 	case "facteur":
 		// Deuxième facteur du compte, fixé par l'administrateur : TOTP, code e-mail, ou les deux (au
@@ -430,8 +438,7 @@ func (p *Portal) userPost(c *req) error {
 		ancienne, _ := old["email"].(string)
 		detail := fmt.Sprintf("%s : facteur=%s, e-mail sensible=%t", name, kind, sensible == 1)
 		if err := c.change("utilisateur.facteur", detail, func(tx *sql.Tx) error {
-			_, e := tx.ExecContext(c.ctx(), `UPDATE users SET email=?,mfa_kind=?,email_sensible=? WHERE id=?`, email, kind, sensible, id)
-			return e
+			return changerFacteurs(c.ctx(), tx, id, email, kind, sensible)
 		}); err != nil {
 			return err
 		}
@@ -450,7 +457,7 @@ func (p *Portal) userPost(c *req) error {
 // ---- Cibles
 
 func (p *Portal) targetsPage(c *req) error {
-	ms, err := c.rows(`SELECT m.id AS id,m.name AS name,m.host AS host,m.port AS port,m.auth AS auth,m.allow_weak AS allow_weak,m.kind AS kind,m.scheme AS scheme,m.ultravnc AS ultravnc,
+	ms, err := c.rows(`SELECT m.id AS id,m.name AS name,m.host AS host,m.port AS port,m.auth AS auth,m.allow_weak AS allow_weak,m.kind AS kind,m.scheme AS scheme,m.ultravnc AS ultravnc,m.ssh_anciens AS ssh_anciens,
  coalesce((SELECT group_concat(g.name,', ') FROM mgroup_members x JOIN mgroups g ON g.id=x.group_id WHERE x.machine_id=m.id),'') AS groups FROM machines m ORDER BY m.name`)
 	if err != nil {
 		return err
@@ -468,6 +475,8 @@ type machine struct {
 	port                           int64
 	weak                           bool
 	ultravnc                       bool
+	anciens                        bool // algorithmes SSH en SHA-1 acceptés
+	vncChiffre                     bool // flux VNC chiffré par VeNCrypt + TLS (cible TigerVNC/x11vnc)
 }
 
 // machine lit et valide une cible depuis le formulaire. Le TYPE (vnc, ssh ou web) décide des champs :
@@ -496,8 +505,13 @@ func (c *req) machine() (m machine, err error) {
 		// Poste UltraVNC : active les fonctions avancées même en authentification par mot de passe.
 		// MS-Logon implique déjà UltraVNC, donc le drapeau est surtout utile pour l'auth 'vnc'.
 		m.ultravnc = c.on("ultravnc") || m.auth == "mslogon"
+		// Chiffrement VeNCrypt + TLS vers la cible (opt-in). La passerelle refusera l'accès tant
+		// qu'aucune empreinte n'est épinglée : l'administrateur doit inspecter puis épingler le
+		// certificat de la cible. N'aide que les serveurs VNC qui proposent VeNCrypt (TigerVNC,
+		// x11vnc) ; un poste UltraVNC classique ne le propose pas et reste en clair.
+		m.vncChiffre = c.on("vnc_chiffre")
 	case "ssh":
-		m.auth = "none"
+		m.auth, m.anciens = "none", c.on("ssh_anciens")
 	case "web":
 		m.auth, m.scheme = "none", c.f("scheme")
 		if m.scheme != "http" && m.scheme != "https" {
@@ -539,13 +553,11 @@ func (p *Portal) targetsPost(c *req) error {
 		}
 		var mid int64
 		if err := c.change("cible.creee", fmt.Sprintf("%s (%s), %s:%d", m.name, m.kind, m.host, m.port), func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(c.ctx(), `INSERT INTO machines(name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier) VALUES(?,?,?,?,?,?,?,?,?)`,
-				m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier)
-			if err != nil {
+			if mid, err = numeroMachine(c.ctx(), tx); err != nil {
 				return err
 			}
-			mid, err = res.LastInsertId()
-			if err != nil {
+			if _, err = tx.ExecContext(c.ctx(), `INSERT INTO machines(id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,dossier,vnc_chiffre) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+				mid, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, m.vncChiffre); err != nil {
 				return err
 			}
 			// Le port de service vit aussi dans la table par protocole, que la passerelle lit.
@@ -639,7 +651,7 @@ func (p *Portal) targetPage(c *req) error { return c.target(nil) }
 // target affiche la page d'une cible. extra ajoute des valeurs ponctuelles au gabarit (p. ex. une
 // empreinte tout juste inspectée à proposer à l'épinglage).
 func (c *req) target(extra map[string]any) error {
-	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
+	m, err := c.one(`SELECT id,name,host,port,auth,allow_weak,kind,scheme,ultravnc,ssh_anciens,vnc_chiffre,echange,echange_le,dossier,coalesce((SELECT group_concat(group_id) FROM mgroup_members WHERE machine_id=machines.id),'') AS groups FROM machines WHERE id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -656,7 +668,7 @@ func (c *req) target(extra map[string]any) error {
 		return err
 	}
 	// Identifiants reliés à la cible (compte en coulisse), pour les afficher et les corriger ici.
-	cred, err := c.one(`SELECT coalesce(ac.username,'') AS username, (ac.secret_enc IS NOT NULL) AS ready, (ac.secret_pending_enc IS NOT NULL) AS pending, (mc.account_id IS NOT NULL) AS linked FROM machines mc LEFT JOIN accounts ac ON ac.id=mc.account_id WHERE mc.id=?`, c.id())
+	cred, err := c.one(`SELECT coalesce(ac.username,'') AS username, (ac.secret_enc IS NOT NULL) AS ready, coalesce(ac.coffre_fiche,0) AS fiche, (SELECT actif FROM coffre WHERE id=1) AS coffre, (ac.secret_pending_enc IS NOT NULL) AS pending, (mc.account_id IS NOT NULL) AS linked FROM machines mc LEFT JOIN accounts ac ON ac.id=mc.account_id WHERE mc.id=?`, c.id())
 	if err != nil {
 		return err
 	}
@@ -676,6 +688,50 @@ func (c *req) target(extra map[string]any) error {
 	return c.render("target", "targets", m["name"].(string), sous, d)
 }
 
+// creerCompteCible crée le compte d'un équipement qui n'en a pas et le relie, sans mot de passe.
+func (c *req) creerCompteCible(t map[string]any, user string) (id int64, err error) {
+	nets, err := reseauDepuisHote(t["host"].(string), c.f("acc_nets"))
+	if err != nil {
+		return 0, err
+	}
+	name := t["name"].(string)
+	return id, c.change("compte.cree", fmt.Sprintf("%s, réseaux %s", name, nets), func(tx *sql.Tx) error {
+		res, e := tx.ExecContext(c.ctx(), `INSERT INTO accounts(name,username,networks) VALUES(?,?,?)`, name, user, nets)
+		if e == nil {
+			id, e = res.LastInsertId()
+		}
+		if e == nil {
+			_, e = tx.ExecContext(c.ctx(), `UPDATE machines SET account_id=? WHERE id=?`, id, c.id())
+		}
+		return e
+	})
+}
+
+// coffreLier relie l'équipement à une fiche de TeamPass, ou retire le lien (numéro 0). La passerelle décide et
+// écrit tout : administrateur complet, facteur frais, fiche lue, identifiant comparé, compte créé au besoin.
+func (c *req) coffreLier() error {
+	if c.perms[access.Full] < access.Edit {
+		return bad("Relier un équipement à TeamPass est réservé à un administrateur complet.")
+	}
+	fiche := c.num("fiche")
+	if c.f("sens") == "retirer" {
+		fiche = 0
+	} else if fiche < 1 {
+		return bad("Indiquez le numéro de la fiche TeamPass.")
+	}
+	code, out, err := c.call("/coffre/lier", map[string]any{"Machine": c.id(), "Fiche": fiche, "Nets": c.f("acc_nets"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		return bad("Lien avec TeamPass refusé : " + raison(out, "code refusé") + ".")
+	}
+	if fiche == 0 {
+		return c.done("Lien avec TeamPass retiré : saisissez le mot de passe de l'équipement.", c.r.URL.Path)
+	}
+	return c.done(fmt.Sprintf("Mot de passe tenu par la fiche TeamPass n° %d, lu à chaque connexion.", fiche), c.r.URL.Path)
+}
+
 func (p *Portal) targetPost(c *req) error {
 	old, err := c.one(`SELECT name,host,kind,(account_id IS NOT NULL) AS liee FROM machines WHERE id=?`, c.id())
 	if err != nil {
@@ -685,7 +741,7 @@ func (p *Portal) targetPost(c *req) error {
 		// Changement d'adresse : seule voie, la passerelle revérifie droits, motif, facteur frais et réseaux,
 		// puis écrit tout en une fois (adresse, réseaux du compte, secret re-scellé).
 		code, out, err := c.call("/target/rehome", map[string]any{"Machine": c.id(), "Host": c.f("newhost"), "Nets": c.f("acc_nets"),
-			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur")})
+			"Motif": c.f("motif"), "Code": c.f("code"), "Facteur": c.f("facteur"), "Secret": c.r.PostFormValue("secret")})
 		if err != nil {
 			return err
 		}
@@ -754,6 +810,25 @@ func (p *Portal) targetPost(c *req) error {
 		exp, _ := out["expire"].(float64)
 		return c.target(map[string]any{"Inspected": fp, "Expire": int64(exp)})
 	}
+	if c.f("do") == "inspect-vnc" {
+		// Inspection VeNCrypt : la passerelle borne l'accès sur les réseaux du compte relié à la
+		// cible VNC (un compte est donc requis). L'empreinte lue est proposée à l'épinglage (do=pin),
+		// qui écrit la même table machine_certs que les consoles web.
+		code, out, err := c.call("/cible/empreinte-vnc", map[string]any{"Machine": c.id()})
+		if err != nil {
+			return err
+		}
+		if code != 200 {
+			msg, _ := out["error"].(string)
+			if msg == "" {
+				msg = "Inspection impossible."
+			}
+			return bad(msg)
+		}
+		fp, _ := out["empreinte"].(string)
+		exp, _ := out["expire"].(float64)
+		return c.target(map[string]any{"Inspected": fp, "Expire": int64(exp)})
+	}
 	if c.f("do") == "pin" {
 		fp := c.f("fingerprint")
 		if _, err := confiance.ParseEmpreinte(fp); err != nil {
@@ -772,6 +847,9 @@ func (p *Portal) targetPost(c *req) error {
 			return err
 		}
 		return c.done("Empreinte retirée.", c.r.URL.Path)
+	}
+	if c.f("do") == "coffre" {
+		return c.coffreLier()
 	}
 	if c.f("do") == "creds" {
 		// Identifiants saisis directement sur la fiche de la cible (SSH/VNC). Si la cible n'a pas
@@ -801,21 +879,7 @@ func (p *Portal) targetPost(c *req) error {
 			return bad("Renseignez l'identifiant et/ou le mot de passe à enregistrer.")
 		}
 		if aid == 0 {
-			nets, err := reseauDepuisHote(t["host"].(string), c.f("acc_nets"))
-			if err != nil {
-				return err
-			}
-			name := t["name"].(string)
-			if err := c.change("compte.cree", fmt.Sprintf("%s, réseaux %s", name, nets), func(tx *sql.Tx) error {
-				res, e := tx.ExecContext(c.ctx(), `INSERT INTO accounts(name,username,networks) VALUES(?,?,?)`, name, user, nets)
-				if e == nil {
-					aid, e = res.LastInsertId()
-				}
-				if e == nil {
-					_, e = tx.ExecContext(c.ctx(), `UPDATE machines SET account_id=? WHERE id=?`, aid, c.id())
-				}
-				return e
-			}); err != nil {
+			if aid, err = c.creerCompteCible(t, user); err != nil {
 				return err
 			}
 		} else {
@@ -829,7 +893,7 @@ func (p *Portal) targetPost(c *req) error {
 				// rotation est en attente, dont le secret deviendrait illisible. La condition est dans
 				// l'écriture elle-même : une rotation peut démarrer à tout instant côté passerelle.
 				ecrire = func(tx *sql.Tx) error {
-					r, err := tx.ExecContext(c.ctx(), `UPDATE accounts SET username=?,secret_enc=NULL WHERE id=? AND secret_pending_enc IS NULL`, user, aid)
+					r, err := tx.ExecContext(c.ctx(), `UPDATE accounts SET username=?,secret_enc=NULL,coffre_fiche=0,coffre_sceau=NULL WHERE id=? AND secret_pending_enc IS NULL`, user, aid)
 					if err != nil {
 						return err
 					}
@@ -858,6 +922,11 @@ func (p *Portal) targetPost(c *req) error {
 	if err != nil {
 		return err
 	}
+	if m.kind != old["kind"].(string) && old["liee"].(int64) == 1 {
+		// Passer par le type « web », dont l'adresse se corrige ici, éviterait le motif et le code exigés pour
+		// changer l'adresse d'un équipement dont le bastion détient le mot de passe.
+		return bad("Le type d'un équipement qui a des identifiants enregistrés ne se change pas : créez un nouvel équipement.")
+	}
 	if m.host != old["host"].(string) && old["liee"].(int64) == 1 && (old["kind"].(string) != "web" || m.kind != "web") {
 		// Un compte est relié : ses réseaux et son secret suivent l'adresse, et la passerelle seule peut les
 		// changer. Une cible sans compte, ou une console web (dont la passerelle n'envoie aucun secret et
@@ -882,8 +951,14 @@ func (p *Portal) targetPost(c *req) error {
 	if m.dossier != "" {
 		detail += ", dossier de transfert : " + m.dossier
 	}
+	if m.anciens {
+		detail += ", anciens algorithmes SSH acceptés"
+	}
+	if m.vncChiffre {
+		detail += ", VNC chiffré (VeNCrypt)"
+	}
 	if err := c.change("cible.modifiee", detail, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,dossier=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.dossier, c.id()); err != nil {
+		if _, err := tx.ExecContext(c.ctx(), `UPDATE machines SET name=?,host=?,port=?,auth=?,allow_weak=?,kind=?,scheme=?,ultravnc=?,ssh_anciens=?,dossier=?,vnc_chiffre=? WHERE id=?`, m.name, m.host, m.port, m.auth, m.weak, m.kind, m.scheme, m.ultravnc, m.anciens, m.dossier, m.vncChiffre, c.id()); err != nil {
 			return err
 		}
 		// Garder le port de service de la table par protocole en phase avec celui de la cible.
