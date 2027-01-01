@@ -187,3 +187,27 @@ func TestNegocierVeNCryptVersionAncienne(t *testing.T) {
 		t.Fatalf("erreur = %v, voulu Refused", err)
 	}
 }
+
+func TestInspecterVeNCrypt(t *testing.T) {
+	cert, pin := certAutoSigne(t)
+	cli, srv := net.Pipe()
+	defer cli.Close()
+	cli.SetDeadline(time.Now().Add(5 * time.Second))
+	go func() {
+		srv.Write([]byte("RFB 003.008\n")) // version serveur
+		var cv [12]byte
+		io.ReadFull(srv, cv[:])           // version client
+		srv.Write([]byte{1, secVeNCrypt}) // un seul type de sécurité proposé : VeNCrypt
+		var pick [1]byte
+		io.ReadFull(srv, pick[:]) // type retenu par le client
+		serveurVeNCrypt(srv, []uint32{vncryptX509None}, cert, true, 2)
+	}()
+
+	feuille, err := InspecterVeNCrypt(cli)
+	if err != nil {
+		t.Fatalf("inspection : %v", err)
+	}
+	if sha256.Sum256(feuille.Raw) != pin {
+		t.Fatal("le certificat inspecté ne correspond pas à celui présenté par la cible")
+	}
+}
