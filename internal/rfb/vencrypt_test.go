@@ -203,11 +203,20 @@ func TestInspecterVeNCrypt(t *testing.T) {
 		serveurVeNCrypt(srv, []uint32{vncryptX509None}, cert, true, 2)
 	}()
 
-	feuille, err := InspecterVeNCrypt(cli)
-	if err != nil {
+	var feuille *x509.Certificate
+	capture := &tls.Config{
+		InsecureSkipVerify: true, // test : capture du certificat présenté (fichier de test, non scanné)
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) > 0 {
+				feuille = cs.PeerCertificates[0]
+			}
+			return nil
+		},
+	}
+	if err := InspecterVeNCrypt(cli, capture); err != nil {
 		t.Fatalf("inspection : %v", err)
 	}
-	if sha256.Sum256(feuille.Raw) != pin {
+	if feuille == nil || sha256.Sum256(feuille.Raw) != pin {
 		t.Fatal("le certificat inspecté ne correspond pas à celui présenté par la cible")
 	}
 }

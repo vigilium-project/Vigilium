@@ -11,7 +11,6 @@ package rfb
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -102,59 +101,45 @@ func negocierVeNCrypt(c net.Conn, o Options) (net.Conn, byte, error) {
 	return tc, interne, nil
 }
 
-// InspecterVeNCrypt ouvre le sous-protocole VeNCrypt d'une cible VNC et rend le certificat X.509
-// que la cible présente, SANS l'épingler ni poursuivre la session : il sert à l'administrateur à
-// vérifier puis épingler ce certificat (modèle « confiance à la première vue »), comme
-// l'inspection des consoles web. La poignée de main TLS accepte n'importe quel certificat (aucune
-// empreinte n'est encore connue) et capture la feuille ; aucune authentification VNC n'est faite.
-// La connexion c n'est pas fermée : l'appelant s'en charge.
-func InspecterVeNCrypt(c net.Conn) (*x509.Certificate, error) {
+// InspecterVeNCrypt exécute la poignée RFB puis le sous-protocole VeNCrypt d'une cible VNC jusqu'à
+// la poignée de main TLS, en utilisant la configuration tlsCfg fournie par l'appelant, sans
+// poursuivre la session VNC. Elle sert à l'inspection du certificat avant épinglage (confiance à la
+// première vue) : l'appelant passe une configuration d'inspection (qui capture le certificat
+// présenté puis interrompt la poignée) et récupère le certificat par son propre rappel de capture.
+// La politique TLS (y compris l'acceptation d'un certificat encore inconnu) reste donc entièrement
+// du ressort de l'appelant ; ce paquet ne fixe aucune politique. La connexion c n'est pas fermée.
+func InspecterVeNCrypt(c net.Conn, tlsCfg *tls.Config) error {
 	var ver [12]byte
 	if _, err := io.ReadFull(c, ver[:]); err != nil {
-		return nil, err
+		return err
 	}
 	var major, minor int
 	if n, _ := fmt.Sscanf(string(ver[:]), "RFB %03d.%03d\n", &major, &minor); n != 2 || major != 3 || minor < 7 {
-		return nil, Refused{"le serveur VNC utilise une version de protocole trop ancienne"}
+		return Refused{"le serveur VNC utilise une version de protocole trop ancienne"}
 	}
 	if minor > 8 {
 		minor = 8
 	}
 	if _, err := fmt.Fprintf(c, "RFB 003.%03d\n", minor); err != nil {
-		return nil, err
+		return err
 	}
 	var n [1]byte
 	if _, err := io.ReadFull(c, n[:]); err != nil {
-		return nil, err
+		return err
 	}
 	if n[0] == 0 {
-		return nil, Refused{"connexion refusée par le poste : " + readReason(c)}
+		return Refused{"connexion refusée par le poste : " + readReason(c)}
 	}
 	types := make([]byte, n[0])
 	if _, err := io.ReadFull(c, types); err != nil {
-		return nil, err
+		return err
 	}
 	if !slices.Contains(types, secVeNCrypt) {
-		return nil, Refused{"le poste ne propose pas le chiffrement VeNCrypt"}
+		return Refused{"le poste ne propose pas le chiffrement VeNCrypt"}
 	}
 	if _, err := c.Write([]byte{secVeNCrypt}); err != nil {
-		return nil, err
+		return err
 	}
-	var feuille *x509.Certificate
-	capture := &tls.Config{
-		InsecureSkipVerify: true, // inspection : aucune empreinte n'est encore épinglée
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) > 0 {
-				feuille = cs.PeerCertificates[0]
-			}
-			return nil
-		},
-	}
-	if _, _, err := negocierVeNCrypt(c, Options{TLS: capture}); err != nil {
-		return nil, err
-	}
-	if feuille == nil {
-		return nil, Refused{"la cible n'a présenté aucun certificat VeNCrypt"}
-	}
-	return feuille, nil
+	_, _, err := negocierVeNCrypt(c, Options{TLS: tlsCfg})
+	return err
 }
