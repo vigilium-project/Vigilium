@@ -13,8 +13,10 @@ package gateway
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
+	"github.com/vigilium-project/vigilium/internal/access"
 	"github.com/vigilium-project/vigilium/internal/vault"
 )
 
@@ -159,6 +161,72 @@ func (g *Gateway) AmorcerDroits(ctx context.Context) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// reglesScellees vérifie que TOUTES les règles qui donnent à cet utilisateur l'accès à cette autorisation
+// vers cette cible portent un sceau valide : le droit « se connecter » (un rôle scellé portant la
+// permission connect=Edit elle-même scellée), l'autorisation, l'appartenance de l'utilisateur et de la
+// cible aux groupes de l'autorisation, et la plage horaire. Une seule règle non scellée ou altérée vaut
+// refus (échec fermé). C'est le pendant, pour les droits, des preuves d'accès de preuve.go. À appeler
+// depuis g.droits une fois l'accès accordé par access.Check.
+func (g *Gateway) reglesScellees(ctx context.Context, userID, grantID, machineID int64) error {
+	// 1) Droit « se connecter » : au moins un rôle de l'utilisateur, scellé, portant connect=Edit scellé.
+	rows, err := g.DB.QueryContext(ctx, `SELECT r.role_id FROM user_roles r
+JOIN role_perms p ON p.role_id=r.role_id WHERE r.user_id=? AND p.perm='connect' AND p.level=?`, userID, access.Edit)
+	if err != nil {
+		return err
+	}
+	connectOK := false
+	for rows.Next() {
+		var roleID int64
+		if err := rows.Scan(&roleID); err != nil {
+			rows.Close()
+			return err
+		}
+		if g.prouveRegle(ctx, "user_role", cle2(userID, roleID), ctxUserRole(userID, roleID)) &&
+			g.prouveRegle(ctx, "role_perm", cle2s(roleID, "connect"), ctxRolePerm(roleID, "connect", int64(access.Edit))) {
+			connectOK = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !connectOK {
+		return access.ErrDenied
+	}
+	// 2) L'autorisation et ses rattachements (groupes).
+	var name string
+	var enabled, ug, mg, tf, feat, nr, nm, rec, mx, idl int64
+	var acc sql.NullInt64
+	if err := g.DB.QueryRowContext(ctx, `SELECT name,enabled,ugroup_id,mgroup_id,account_id,timeframe_id,features,need_reason,need_mfa,record,max_min,idle_min FROM grants WHERE id=?`, grantID).
+		Scan(&name, &enabled, &ug, &mg, &acc, &tf, &feat, &nr, &nm, &rec, &mx, &idl); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return access.ErrDenied
+		}
+		return err
+	}
+	if !g.prouveRegle(ctx, "grant", cle1(grantID), ctxGrant(grantID, name, enabled, ug, mg, acc.Int64, tf, feat, nr, nm, rec, mx, idl)) {
+		return access.ErrDenied
+	}
+	if !g.prouveRegle(ctx, "ugroup_member", cle2(ug, userID), ctxUgroupMembre(ug, userID)) {
+		return access.ErrDenied
+	}
+	if !g.prouveRegle(ctx, "mgroup_member", cle2(mg, machineID), ctxMgroupMembre(mg, machineID)) {
+		return access.ErrDenied
+	}
+	// 3) La plage horaire de l'autorisation.
+	var hours string
+	if err := g.DB.QueryRowContext(ctx, `SELECT hours FROM timeframes WHERE id=?`, tf).Scan(&hours); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return access.ErrDenied
+		}
+		return err
+	}
+	if !g.prouveRegle(ctx, "timeframe", cle1(tf), ctxTimeframe(tf, hours)) {
+		return access.ErrDenied
+	}
+	return nil
 }
 
 func amorcerUn(ctx context.Context, tx *sql.Tx, requete string, scelle func(*sql.Rows) error) error {
